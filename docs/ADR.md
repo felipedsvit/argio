@@ -8,7 +8,7 @@
 
 O ArgIO deve editar e simular esquemas de comando em Windows, Linux e macOS. O catálogo prevê 19 categorias com necessidades distintas de desenho e simulação. A primeira versão precisa executar circuitos com relés, inclusive um circuito de selo, e preservar o esquema ao trocar de plataforma.
 
-Os registros abaixo propõem uma arquitetura para essa primeira versão. O repositório já contém o núcleo sem interface (domínio, catálogo, motor, leitura e gravação do formato) e uma janela mínima. Edição completa, gravação atômica, recuperação, interface e empacotamento ainda não foram implementados.
+Os registros abaixo propõem uma arquitetura para essa primeira versão. O repositório já contém o núcleo sem interface (domínio, catálogo, motor, formato, gravação atômica e cópias de recuperação) e uma janela mínima. Edição completa, salvamento automático, interface e empacotamento ainda não foram implementados.
 
 | ADR | Decisão | Estado |
 | --- | --- | --- |
@@ -58,7 +58,7 @@ Cada crate fica em `crates/<nome>`. A tabela indica como agrupar o código confo
 | `argio-domain` | Define `Document`, IDs, terminais, conexões, geometria e regras de integridade. Trata chaves de catálogo e de terminal como valores opacos. | `document`, `component`, `connection`, `geometry`, `identity` |
 | `argio-catalog` | Descreve tipos, terminais, parâmetros, símbolos e papéis elétricos em dados independentes da interface. Valida referências de acordo com essas definições. | `definitions`, `electrical_role`, `symbols`, `validation` |
 | `argio-simulation` | Valida a execução, compila as redes, calcula estados e produz diagnósticos vinculados aos IDs do documento. | `compiler`, `network`, `engine`, `session`, `diagnostics` |
-| `argio-storage` | Converte arquivos versionados, mede a saída, protege a gravação e gerencia arquivos de recuperação e preferências locais. | `format`, `migration`, `recovery`, `atomic_write`, `preferences` |
+| `argio-storage` | Converte arquivos versionados, mede a saída, protege a gravação e gerencia arquivos de recuperação e preferências locais. | `format`, `project`, `recovery`, `atomic_write`, `disk`, `fingerprint`, `migration`, `preferences` |
 | `argio-app` | Controla o documento ativo, recebe ações e coordena edições, histórico, sessão de simulação e pedidos de gravação. | `editor`, `actions`, `history`, `project`, `simulation`, `autosave` |
 | `argio-desktop` | Interpreta gestos e atalhos, desenha o esquema, integra janelas e diálogos, fornece acessibilidade e traduz os textos. | `canvas`, `panels`, `dialogs`, `accessibility`, `i18n` |
 
@@ -180,9 +180,14 @@ O circuito de selo ilustra por que a ordem importa. Quando S1 é solto, K1.2 já
 - **Evolução** — Qualquer mudança no que o arquivo aceita, inclusive um novo tipo de componente, incrementa `version`. O aplicativo lê a versão atual e as anteriores e grava a atual. Uma versão antiga do aplicativo recusa arquivos de versão nova.
 - **Tipos de arquivo** — `argio-storage` usa estruturas próprias para cada versão (DTO), separadas dos tipos do domínio, e converte uma versão na seguinte antes de construir o `Document`. Manter exemplos de cada versão para testar leitura e migração.
 - **Alteração externa** — Guardar o SHA-256 do conteúdo lido ou gravado. O hash padrão da biblioteca do Rust não serve, pois pode mudar entre versões e o valor é persistido na recuperação. Antes de salvar, comparar com o destino. Se diferir ou o arquivo tiver sumido, perguntar antes de sobrescrever. A verificação não elimina uma alteração feita entre a comparação e a substituição.
-- **Cópia anterior** — Antes de substituir um destino válido, preservar seu conteúdo em `<nome>.aio.bak`, também por gravação atômica. Se isso falhar, não substituir o destino.
+- **Cópia anterior** — Antes de substituir um destino válido, preservar seu conteúdo em `<nome>.aio.bak`, também por gravação atômica. Se isso falhar, não substituir o destino. Um destino corrompido não é copiado, para não apagar a última versão boa. Se o destino for um link, a cópia fica ao lado do arquivo apontado.
 
-**Recuperação** — Cada janela grava um arquivo próprio, `<id-da-sessão>.aio-recovery`, no diretório de dados do aplicativo. O envelope tem `format: "aio-recovery"`, versão, ID da sessão, caminho e hash do arquivo de origem (ausentes se nunca salvo), data e o documento `.aio`. O limite é o do documento mais 64 KiB. Cada sessão mantém um arquivo de trava com `File::try_lock`. Só são oferecidas, ou apagadas, cópias cuja trava possa ser obtida.
+**Recuperação** — Cada janela grava um arquivo próprio, `<id-da-sessão>.aio-recovery`, no diretório de dados do aplicativo. O envelope tem `format: "aio-recovery"`, versão, ID da sessão, caminho e hash do arquivo de origem (ausentes se nunca salvo), data e o documento `.aio`. O limite é o do documento mais 64 KiB. Cada sessão mantém um arquivo de trava, `<id-da-sessão>.lock`, com `File::try_lock`. Só são oferecidas, ou apagadas, cópias cuja trava possa ser obtida.
+
+- O ID nunca se repete: iniciar uma sessão com um ID que já tenha trava falha.
+- Ao encerrar, apagar primeiro a cópia e depois a trava. Uma trava sem cópia é inofensiva e pode sobrar após um encerramento à força.
+- Depois de recuperar, apagar a cópia antiga somente quando a nova sessão já tiver gravado a sua.
+- Omitir o caminho de origem se ele não for texto Unicode ou passar de 8 KiB. O documento é recuperado como nunca salvo.
 
 **Gravação atômica**
 
@@ -197,9 +202,13 @@ O circuito de selo ilustra por que a ordem importa. Quando S1 é solto, K1.2 já
 
 No Rust 1.100.1, `std::fs::rename` chama `MoveFileExW` com `MOVEFILE_REPLACE_EXISTING` no Windows. Uma chamada própria só acrescentaria `MOVEFILE_WRITE_THROUGH`, cuja garantia a [documentação](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-movefileexw) descreve em termos de cópia e exclusão. Esse ganho incerto não justifica manter código `unsafe` no projeto. A resistência a queda de energia na substituição no mesmo volume não deve ser presumida. Em pastas de rede ou sincronizadas, não há garantia de atomicidade.
 
+A troca de nome cria um arquivo novo no lugar do antigo. As permissões são copiadas, mas dono, ACLs, atributos estendidos e links físicos não são preservados. Um encerramento à força pode deixar um temporário `.argio-*.tmp` na pasta, sem afetar o destino.
+
 **Alternativas e consequências** — `ReplaceFileW` preserva mais atributos do arquivo original, mas tem estados de falha parcial que exigiriam recuperação própria. Um formato binário compacto reduziria o tamanho de alguns arquivos. JSON facilita inspecionar vínculos e comparar projetos de teste. Se projetos futuros incorporarem recursos grandes, reavaliar o formato usando medições de tamanho e tempo de abertura.
 
 **Verificação** — Executar [CA-06](PRD.md#cenários-de-aceite), testar uma versão futura, um arquivo acima do limite e uma falha de gravação em cada etapa da sequência, em Windows, Linux e macOS. Verificar que o último arquivo válido permanece legível.
+
+Em Linux, os testes fazem falhar cada operação da sequência e encerram processos à força durante a gravação. Sempre restou um arquivo completo. Queda de energia não foi testada. O código compila para Windows e macOS, mas os testes ainda não foram executados nesses sistemas.
 
 ## ADR-006 — Núcleo comum e distribuição por plataforma
 
@@ -439,7 +448,7 @@ O aplicativo não busca atualizações nem verifica assinaturas. Atualização a
 
 **Pendências**
 
-- **Windows** — Serviço ou certificado a definir. Preços, restrições e perguntas em aberto estão na [questão sobre o certificado](issues/certificado-windows.md). Um certificado em token USB mudaria a etapa 2, pois não pode ser usado nas máquinas do GitHub Actions.
+- **Windows** — Serviço ou certificado a definir. Preços, restrições e perguntas em aberto estão na [questão sobre o certificado](issues/certificado-windows.md), discutida na [issue nº 1](https://github.com/felipedsvit/argio/issues/1). Um certificado em token USB mudaria a etapa 2, pois não pode ser usado nas máquinas do GitHub Actions.
 - **macOS** — Conta Apple Developer.
 - **Repositório** — Público ou privado, o que define se o atestado estará disponível.
 

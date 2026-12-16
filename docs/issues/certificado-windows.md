@@ -1,7 +1,7 @@
 ---
 title: "Qual certificado usar para assinar os pacotes de Windows?"
 labels: question
-estado: rascunho, aguardando repositório no GitHub
+estado: "publicada em https://github.com/felipedsvit/argio/issues/1, onde a discussão continua"
 ---
 
 ## Pergunta

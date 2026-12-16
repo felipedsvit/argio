@@ -9,7 +9,7 @@ As versões são as publicadas em 16/12/2026. Os comandos do `minisign` e da esp
 | Ferramenta | Quando | Bloqueia |
 | --- | --- | --- |
 | `cargo fmt`, `cargo clippy` | Toda mudança | Sim |
-| `cargo deny` 0.22.3 | Toda mudança | Sim |
+| `cargo deny` 0.22 | Toda mudança | Sim |
 | Espera de 7 dias do Cargo | Toda atualização de dependência | Sim |
 | `criterion` | Antes de uma entrega e ao mexer no motor ou no leitor | Não |
 | `cargo-fuzz` 0.13.2 | Toda semana | Não; abre correção |
@@ -28,6 +28,16 @@ cargo deny check
 ```
 
 O `cargo deny` confere vulnerabilidades, licenças, origem e crates proibidos. Por isso, não é preciso rodar também `cargo audit` sobre o `Cargo.lock`.
+
+### Integração contínua
+
+O fluxo [`ci.yml`](../.github/workflows/ci.yml) executa esses comandos a cada envio ao GitHub: `clippy` e testes em Windows, Linux e macOS, formatação em Linux e `cargo deny` com as regras de [`deny.toml`](../deny.toml). As ações são fixadas por hash de commit, e o fluxo só pode ler o repositório.
+
+- Mudanças apenas em arquivos `.md`, `LICENSES/` ou `.claude/` não executam nada.
+- Um envio novo cancela a execução anterior da mesma branch.
+- Em repositório privado, os minutos consomem a franquia da conta e depois são cobrados. O minuto custa US$ 0,006 em Linux, US$ 0,010 em Windows e US$ 0,062 em macOS ([preços do GitHub](https://docs.github.com/en/billing/reference/actions-runner-pricing), consultados em 17/12/2026).
+
+O fluxo [`lembrete-eframe.yml`](../.github/workflows/lembrete-eframe.yml) abre uma issue em 22/12/2026 se o `eframe` ainda estiver na versão 0.38.0. Funciona somente depois de chegar à branch `master`. Apagar o arquivo ao cumprir a [ADR-013](ADR.md#adr-013--egui-0380-até-22122026).
 
 ### Espera de 7 dias
 
