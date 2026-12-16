@@ -1,0 +1,123 @@
+//! Abertura e salvamento de um arquivo de projeto.
+
+use crate::atomic_write::replace;
+use crate::disk::Disk;
+use crate::fingerprint::Fingerprint;
+use crate::format::{self, MAX_BYTES, ReadError, WriteError};
+use argio_domain::Document;
+use std::io;
+use std::path::{Path, PathBuf};
+
+/// Falha ao abrir um projeto.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum OpenError {
+    /// O arquivo não pôde ser lido.
+    #[error("could not read the file")]
+    Io(#[from] io::Error),
+    /// O arquivo foi lido, mas o conteúdo foi recusado.
+    #[error(transparent)]
+    Content(#[from] ReadError),
+}
+
+/// Falha ao salvar. O arquivo do usuário continua como estava.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum SaveError {
+    /// O documento não pôde ser convertido.
+    #[error(transparent)]
+    Encode(#[from] WriteError),
+    /// Outro programa alterou o arquivo. Perguntar antes de repetir com [`Expected::Anything`].
+    #[error("the file was changed by another program")]
+    Changed,
+    /// O arquivo sumiu. Perguntar antes de repetir com [`Expected::Anything`].
+    #[error("the file no longer exists")]
+    Missing,
+    /// A versão anterior não pôde ser guardada, e por isso o arquivo não foi substituído.
+    #[error("could not keep the previous version")]
+    Backup(#[source] io::Error),
+    /// O arquivo não pôde ser lido ou substituído.
+    #[error("could not write the file")]
+    Io(#[from] io::Error),
+}
+
+/// O que o destino deve conter para ser substituído sem perguntar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Expected {
+    /// O conteúdo que o aplicativo leu ou gravou por último.
+    Content(Fingerprint),
+    /// Qualquer conteúdo, ou nenhum: o usuário escolheu o destino ou confirmou a substituição.
+    Anything,
+}
+
+/// Resultado de um salvamento em que o conteúdo novo já está no destino.
+#[derive(Debug)]
+#[must_use]
+pub struct Saved {
+    /// Valor para o próximo [`Expected::Content`].
+    pub fingerprint: Fingerprint,
+    /// Presente se o sistema não confirmou a gravação no dispositivo. O projeto continua pendente.
+    pub unconfirmed: Option<io::Error>,
+}
+
+/// Abre um projeto. O documento ainda precisa passar pelo catálogo.
+///
+/// # Errors
+///
+/// [`OpenError`] separa a falha de leitura do conteúdo recusado.
+pub fn open<D: Disk>(disk: &D, path: &Path) -> Result<(Document, Fingerprint), OpenError> {
+    // Um byte além do limite basta para que o leitor recuse o tamanho.
+    let bytes = disk.read(path, MAX_BYTES + 1)?;
+    Ok((format::read(&bytes)?, Fingerprint::of(&bytes)))
+}
+
+/// Salva um projeto com gravação atômica.
+///
+/// Se o destino contiver um projeto válido, ele é guardado antes em [`backup_path`]. Uma alteração
+/// feita por outro programa entre a comparação e a substituição não é percebida.
+///
+/// # Errors
+///
+/// Em qualquer [`SaveError`], o destino continua como estava.
+pub fn save<D: Disk>(
+    disk: &D,
+    path: &Path,
+    document: &Document,
+    expected: Expected,
+) -> Result<Saved, SaveError> {
+    let bytes = format::write(document)?;
+    let target = disk.resolve(path)?;
+    let previous = match disk.read(&target, MAX_BYTES + 1) {
+        Ok(previous) => Some(previous),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error.into()),
+    };
+    if let Expected::Content(expected) = expected {
+        match &previous {
+            None => return Err(SaveError::Missing),
+            Some(previous) if Fingerprint::of(previous) != expected => {
+                return Err(SaveError::Changed);
+            }
+            Some(_) => {}
+        }
+    }
+    let mut unconfirmed = None;
+    // Um destino corrompido não pode tomar o lugar da última cópia boa.
+    if let Some(previous) = previous.filter(|previous| format::read(previous).is_ok()) {
+        let backup = disk.resolve(&backup_path(&target)).map_err(SaveError::Backup)?;
+        unconfirmed = replace(disk, &backup, &previous).map_err(SaveError::Backup)?;
+    }
+    let target_unconfirmed = replace(disk, &target, &bytes)?;
+    Ok(Saved {
+        fingerprint: Fingerprint::of(&bytes),
+        unconfirmed: target_unconfirmed.or(unconfirmed),
+    })
+}
+
+/// Onde fica a versão anterior de um projeto: `selo.aio` é guardado em `selo.aio.bak`.
+#[must_use]
+pub fn backup_path(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".bak");
+    name.into()
+}
