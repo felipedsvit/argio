@@ -1,0 +1,18 @@
+[package]
+name = "argio-app"
+description = "Casos de uso do ArgIO, sem interface gráfica"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+argio-domain.workspace = true
+
+[dev-dependencies]
+argio-catalog.workspace = true
+argio-simulation.workspace = true
+argio-storage.workspace = true

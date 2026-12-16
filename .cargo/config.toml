@@ -1,0 +1,3 @@
+# ADR-011: ignora versões publicadas há menos de 7 dias ao resolver dependências.
+[registry]
+global-min-publish-age = "7 days"

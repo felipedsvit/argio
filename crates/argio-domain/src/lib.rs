@@ -1,0 +1,22 @@
+//! Documento do ArgIO: identidades, geometria, conexões e integridade.
+//!
+//! Este crate trata tipos de componente e nomes de terminal como texto opaco. Quem conhece o
+//! significado elétrico deles é `argio-catalog`.
+
+mod change;
+mod component;
+mod connection;
+mod document;
+mod error;
+mod geometry;
+mod identity;
+
+pub use change::{Change, Replace};
+pub use component::Component;
+pub use connection::{Endpoint, Junction, Wire};
+pub use document::{
+    Document, MAX_COMPONENTS, MAX_JUNCTIONS, MAX_POINTS, MAX_POINTS_PER_WIRE, MAX_WIRES,
+};
+pub use error::DomainError;
+pub use geometry::{MAX_COORDINATE, Point, Rotation};
+pub use identity::{ComponentId, JunctionId, Label, TerminalKey, TypeKey, WireId};

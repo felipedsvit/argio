@@ -1,0 +1,266 @@
+//! Cenários de aceite do PRD que não dependem de interface.
+//!
+//! O nome de cada teste começa com o cenário que ele cobre. Quando o cenário também tem uma parte
+//! visual, o comentário informa o que falta.
+
+#![expect(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "funções auxiliares de teste ficam fora de `#[test]`"
+)]
+
+use argio_app::editor::remove_component;
+use argio_catalog::{CatalogError, CheckedDocument, check};
+use argio_domain::{
+    Component, ComponentId, Document, DomainError, Endpoint, Point, Rotation, Wire,
+};
+use argio_simulation::{Blocker, Halt, Session, Warning, compile};
+use argio_storage::{ReadError, read, write};
+use std::collections::BTreeSet;
+
+const SEAL: &str = include_str!("../../../docs/exemplos/selo.aio");
+
+/// Um componente: identificador, tipo e bobina associada.
+type Part<'a> = (&'a str, &'a str, &'a str);
+
+const SOURCE: Part<'_> = ("v", "source.dc2", "");
+const NO: &str = "contact.aux.no";
+const NC: &str = "contact.aux.nc";
+const PUSH: &str = "button.momentary.no";
+const COIL: &str = "coil.relay";
+const LAMP: &str = "lamp.pilot";
+
+fn cid(text: &str) -> ComponentId {
+    text.try_into().unwrap()
+}
+
+/// Monta um esquema. Cada texto de `wires` lista terminais ligados em sequência.
+fn schematic(parts: &[Part<'_>], wires: &[&str]) -> CheckedDocument {
+    let components = parts.iter().map(|&(id, kind, coil)| {
+        let component = Component {
+            kind: kind.into(),
+            label: id.try_into().unwrap(),
+            at: Point::new(0, 0).unwrap(),
+            rotation: Rotation::R0,
+            coil: (!coil.is_empty()).then(|| cid(coil)),
+        };
+        (cid(id), component)
+    });
+    let end = |text: &str| {
+        let (component, terminal) = text.split_once('.').unwrap();
+        Endpoint::Terminal(cid(component), terminal.try_into().unwrap())
+    };
+    let wires = wires.iter().flat_map(|line| {
+        let ends: Vec<_> = line.split(' ').map(end).collect();
+        ends.windows(2)
+            .map(|pair| Wire { from: pair[0].clone(), to: pair[1].clone(), points: vec![] })
+            .collect::<Vec<_>>()
+    });
+    let wires = wires.enumerate().map(|(i, w)| (format!("w{i}").as_str().try_into().unwrap(), w));
+    check(Document::new(components, [], wires).unwrap()).unwrap()
+}
+
+fn seal() -> CheckedDocument {
+    check(read(SEAL.as_bytes()).unwrap()).unwrap()
+}
+
+/// Executa os eventos. Cada texto lista os botões pressionados naquele momento.
+fn run(document: &CheckedDocument, events: &[&str]) -> Result<String, Halt> {
+    let circuit = compile(document).expect("o esquema deveria iniciar");
+    let mut session = Session::start(circuit)?;
+    for event in events {
+        let pressed: BTreeSet<_> = event.split_whitespace().map(cid).collect();
+        session = session.press(&pressed)?;
+    }
+    Ok(session.active().map(ComponentId::as_str).collect::<Vec<_>>().join(" "))
+}
+
+fn active(text: &str) -> Result<String, Halt> {
+    Ok(text.to_owned())
+}
+
+fn ids(text: &str) -> Vec<ComponentId> {
+    text.split_whitespace().map(cid).collect()
+}
+
+/// Exercício de referência: S1 comanda K1, e um contato de K1 comanda H1.
+fn reference(contact: &str) -> CheckedDocument {
+    schematic(
+        &[SOURCE, ("s1", PUSH, ""), ("k1", COIL, ""), ("c1", contact, "k1"), ("h1", LAMP, "")],
+        &["v.+ s1.1 c1.1", "s1.2 k1.A1", "c1.2 h1.X1", "v.- k1.A2 h1.X2"],
+    )
+}
+
+#[test]
+fn ca_01_reference_exercise_follows_the_contact_type() {
+    let open = reference(NO);
+    assert_eq!(run(&open, &[]), active(""));
+    assert_eq!(run(&open, &["s1"]), active("h1 k1"));
+    assert_eq!(run(&open, &["s1", ""]), active(""));
+    let closed = reference(NC);
+    assert_eq!(run(&closed, &[]), active("h1"));
+    assert_eq!(run(&closed, &["s1"]), active("k1"));
+    assert_eq!(run(&closed, &["s1", ""]), active("h1"));
+}
+
+#[test]
+fn ca_02_seal_holds_until_stop_is_pressed() {
+    assert_eq!(run(&seal(), &["s1", ""]), active("h1 k1"));
+    assert_eq!(run(&seal(), &["s1", "", "s0"]), active(""));
+    assert_eq!(run(&seal(), &["s1", "", "s0", ""]), active(""));
+    assert_eq!(run(&seal(), &["s1", "", "s0", "", "s1", ""]), active("h1 k1"));
+}
+
+/// Falta a parte visual: indicar os contatos no desenho.
+#[test]
+fn ca_04_removing_the_coil_is_diagnosed_and_reversible() {
+    let original = seal();
+    let mut edited = original.clone();
+    let change = remove_component(edited.document(), &cid("k1")).unwrap();
+    edited.apply(&change).unwrap();
+    let blockers = compile(&edited).err().unwrap();
+    let unlinked: Vec<_> = blockers
+        .iter()
+        .filter_map(|b| if let Blocker::UnlinkedContact(id) = b { Some(id.as_str()) } else { None })
+        .collect();
+    assert_eq!(unlinked, ["k1-lamp", "k1-selo"]);
+    assert!(read(&write(edited.document()).unwrap()).is_ok(), "o esquema incompleto deve abrir");
+    edited.apply(&change.inverse()).unwrap();
+    assert_eq!(edited, original);
+    assert_eq!(write(edited.document()).unwrap(), write(original.document()).unwrap());
+    assert_eq!(run(&edited, &["s1", ""]), active("h1 k1"));
+}
+
+#[test]
+fn ca_05_self_interrupting_relay_oscillates() {
+    let buzzer = schematic(
+        &[SOURCE, ("c", NC, "k1"), ("k1", COIL, "")],
+        &["v.+ c.1", "c.2 k1.A1", "k1.A2 v.-"],
+    );
+    assert_eq!(run(&buzzer, &[]), Err(Halt::Oscillation(ids("k1"))));
+}
+
+#[test]
+fn ca_07_short_and_series_are_told_apart() {
+    let short = schematic(&[SOURCE, ("h1", LAMP, "")], &["v.+ h1.X1", "h1.X2 v.- v.+"]);
+    assert_eq!(run(&short, &[]), Err(Halt::Short(vec![])));
+    let series = schematic(
+        &[SOURCE, ("h1", LAMP, ""), ("h2", LAMP, ""), ("h3", LAMP, "")],
+        &["v.+ h1.X1 h3.X1", "h1.X2 h2.X1", "h2.X2 h3.X2 v.-"],
+    );
+    assert_eq!(run(&series, &[]), Err(Halt::Series(ids("h1 h2"))));
+}
+
+#[test]
+fn ca_08_faults_that_appear_on_a_button_end_the_session() {
+    let short = schematic(
+        &[SOURCE, ("h1", LAMP, ""), ("s1", PUSH, ""), ("s2", PUSH, "")],
+        &["v.+ h1.X1 s1.1 s2.1", "v.- h1.X2 s1.2", "s2.2 h1.X1"],
+    );
+    assert_eq!(run(&short, &[]), active("h1"));
+    assert_eq!(run(&short, &["s1 s2"]), Err(Halt::Short(ids("s1"))));
+    let series = schematic(
+        &[SOURCE, ("h1", LAMP, ""), ("h2", LAMP, ""), ("s1", PUSH, "")],
+        &["v.+ h1.X1", "h1.X2 s1.1", "s1.2 h2.X1", "h2.X2 v.-"],
+    );
+    assert_eq!(run(&series, &[]), active(""));
+    assert_eq!(run(&series, &["s1"]), Err(Halt::Series(ids("h1 h2"))));
+}
+
+/// Falta a parte visual: a mensagem deve citar a corrida entre relés.
+#[test]
+fn ca_10_cross_interlock_on_one_button_has_no_stable_state() {
+    let interlock = schematic(
+        &[
+            SOURCE,
+            ("s1", PUSH, ""),
+            ("a", NC, "k2"),
+            ("b", NC, "k1"),
+            ("k1", COIL, ""),
+            ("k2", COIL, ""),
+        ],
+        &["v.+ s1.1", "s1.2 a.1 b.1", "a.2 k1.A1", "b.2 k2.A1", "k1.A2 k2.A2 v.-"],
+    );
+    assert_eq!(run(&interlock, &[]), active(""));
+    assert_eq!(run(&interlock, &["s1"]), Err(Halt::Oscillation(ids("k1 k2"))));
+}
+
+/// Falta a parte da aplicação: transformar a perda de foco em um único evento.
+#[test]
+fn ca_17_focus_loss_releases_together() {
+    assert_eq!(run(&seal(), &["s1", "s0 s1"]), active(""));
+    assert_eq!(run(&seal(), &["s1", "s0 s1", ""]), active(""));
+    // Soltar em dois eventos daria outro resultado quando S0 é solto primeiro.
+    assert_eq!(run(&seal(), &["s1", "s0 s1", "s1", ""]), active("h1 k1"));
+    assert_eq!(run(&seal(), &["s1", "s0 s1", "s0", ""]), active(""));
+}
+
+#[test]
+fn ca_18_pending_link_opens_but_wrong_links_are_refused() {
+    let link = "\"params\": {},\n      \"coil\": \"k1\"";
+    assert!(SEAL.contains(link));
+    let with = |text: &str| SEAL.replacen(link, text, 1);
+    let pending = check(read(with("\"params\": {}").as_bytes()).unwrap()).unwrap();
+    assert!(matches!(&compile(&pending).err().unwrap()[..], [Blocker::UnlinkedContact(_)]));
+    let lamp = read(with("\"params\": {}, \"coil\": \"h1\"").as_bytes()).unwrap();
+    assert!(
+        matches!(check(lamp), Err(CatalogError::NotACoil { target, .. }) if target == cid("h1"))
+    );
+    assert!(matches!(
+        read(with("\"params\": {}, \"coil\": \"zz\"").as_bytes()),
+        Err(ReadError::Domain(DomainError::UnknownComponent(id))) if id == cid("zz")
+    ));
+}
+
+/// Falta a parte visual: apontar os elementos no desenho.
+#[test]
+fn ca_26_each_blocker_has_its_own_diagnostic() {
+    let lamp = ("h1", LAMP, "");
+    let blockers = |parts: &[Part<'_>], wires: &[&str]| compile(&schematic(parts, wires)).err();
+    assert_eq!(blockers(&[lamp], &["h1.X1 h1.X2"]), Some(vec![Blocker::MissingSource]));
+    assert_eq!(
+        blockers(&[SOURCE, ("v2", "source.dc2", ""), lamp], &["v.+ v2.+ h1.X1", "v.- v2.- h1.X2"]),
+        Some(vec![Blocker::MultipleSources(ids("v v2"))])
+    );
+    assert_eq!(
+        blockers(&[SOURCE, lamp], &["v.+ h1.X1", "v.- v.-"]),
+        Some(vec![Blocker::LooseTerminal(cid("h1"), "X2")])
+    );
+    let repeated = SEAL.replacen(r#""label": "H1""#, r#""label": "K1""#, 1);
+    let repeated = check(read(repeated.as_bytes()).unwrap()).unwrap();
+    assert_eq!(
+        compile(&repeated).err(),
+        Some(vec![Blocker::DuplicateLabel("K1".try_into().unwrap(), ids("h1 k1"))])
+    );
+}
+
+#[test]
+fn loose_junction_should_warn_without_blocking() {
+    let text = SEAL.replacen(
+        "\"junctions\": [",
+        "\"junctions\": [{\"id\": \"solta\", \"x\": 0, \"y\": 90},",
+        1,
+    );
+    let document = check(read(text.as_bytes()).unwrap()).unwrap();
+    let circuit = compile(&document).unwrap();
+    assert_eq!(circuit.warnings(), [Warning::LooseJunction("solta".try_into().unwrap())]);
+}
+
+/// ADR-004: o resultado não depende da ordem interna, que segue os identificadores.
+#[test]
+fn renaming_ids_to_reverse_their_order_should_not_change_results() {
+    let names = ["s0", "s1", "k1", "h1"];
+    let reversed = ["z9", "y8", "b2", "a1"];
+    let mut text = SEAL.to_owned();
+    for (from, to) in names.iter().zip(reversed) {
+        text = text.replace(&format!("\"{from}\""), &format!("\"{to}\""));
+    }
+    let document = check(read(text.as_bytes()).unwrap()).unwrap();
+    for events in [vec!["s1", ""], vec!["s1", "", "s0", ""], vec!["s1", "s0 s1", ""]] {
+        let renamed: Vec<_> =
+            events.iter().map(|e| e.replace("s0", "z9").replace("s1", "y8")).collect();
+        let renamed: Vec<_> = renamed.iter().map(String::as_str).collect();
+        let expected = run(&seal(), &events).unwrap().is_empty();
+        assert_eq!(run(&document, &renamed).unwrap().is_empty(), expected, "{events:?}");
+    }
+}

@@ -1,0 +1,3 @@
+/target
+# A chave de assinatura nunca entra no repositório (ADR-012).
+*.key

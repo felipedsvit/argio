@@ -8,7 +8,7 @@
 
 O ArgIO deve editar e simular esquemas de comando em Windows, Linux e macOS. O catálogo prevê 19 categorias com necessidades distintas de desenho e simulação. A primeira versão precisa executar circuitos com relés, inclusive um circuito de selo, e preservar o esquema ao trocar de plataforma.
 
-Os registros abaixo propõem uma arquitetura para essa primeira versão. A pasta do projeto contém a análise e o catálogo, sem implementação Rust ou configuração de empacotamento que comprove essas decisões.
+Os registros abaixo propõem uma arquitetura para essa primeira versão. O repositório já contém o núcleo sem interface (domínio, catálogo, motor, leitura e gravação do formato) e uma janela mínima. Edição completa, gravação atômica, recuperação, interface e empacotamento ainda não foram implementados.
 
 | ADR | Decisão | Estado |
 | --- | --- | --- |
@@ -90,11 +90,11 @@ Cada definição declara um papel elétrico tipado. O motor decide o comportamen
 
 ```rust
 pub enum ElectricalRole {
-    Source { positive: TerminalKey, negative: TerminalKey },
-    Contact { poles: [TerminalKey; 2], rest: ContactState },
-    Button { poles: [TerminalKey; 2], rest: ContactState },
-    Coil { poles: [TerminalKey; 2] },
-    Lamp { poles: [TerminalKey; 2] },
+    Source { positive: &'static str, negative: &'static str },
+    Contact { poles: [&'static str; 2], rest: ContactState },
+    Button { poles: [&'static str; 2], rest: ContactState },
+    Coil { poles: [&'static str; 2] },
+    Lamp { poles: [&'static str; 2] },
 }
 ```
 
@@ -463,4 +463,4 @@ Se aparecer um aviso de segurança ou a versão for retirada antes da data, perm
 
 **Alternativas e consequências** — Usar a exceção permitiria a 0.38.1 hoje, mas abriria mão da espera no primeiro uso. Deixar a versão livre (`0.38`) também funcionaria, porém a troca ocorreria em qualquer `cargo update`, sem conferência. O código-fonte das duas versões difere pouco: documentação, captura de tela mais rápida e uma opção exclusiva de Windows, desligada por padrão.
 
-**Verificação** — Com o Cargo 1.100.1 em Linux, a 0.38.0 foi resolvida sob a regra e passou em `cargo check`. A troca foi recusada com a espera de 7 dias. Com a espera reduzida a 1 dia para simular o prazo vencido, só os dez pacotes mudaram e a 0.38.1 passou em `cargo check`. Nenhuma das duas foi executada com janela.
+**Verificação** — Com o Cargo 1.100.1 em Linux, a 0.38.0 foi resolvida sob a regra e passou em `cargo check`. A troca foi recusada com a espera de 7 dias. Com a espera reduzida a 1 dia para simular o prazo vencido, só os dez pacotes mudaram e a 0.38.1 passou em `cargo check`. A 0.38.0 também abriu uma janela em Linux. Windows e macOS não foram testados.
