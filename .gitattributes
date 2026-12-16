@@ -1,0 +1,2 @@
+# Os testes comparam bytes, e o formato .aio usa LF em todos os sistemas.
+* text=auto eol=lf

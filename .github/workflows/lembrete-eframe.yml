@@ -1,0 +1,29 @@
+# Avisa quando a troca do eframe prevista na ADR-013 puder ser feita. Apagar junto com a troca.
+name: Lembrete do eframe 0.38.1
+
+on:
+  schedule:
+    # 22/12 às 14:37 UTC, depois de a espera de 7 dias vencer às 14:22.
+    - cron: "37 14 22 12 *"
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  remind:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Abrir issue se a troca ainda não foi feita
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          grep -q '^eframe = "=0.38.0"' Cargo.toml || exit 0
+          gh issue create \
+            --title 'Trocar eframe 0.38.0 por 0.38.1' \
+            --assignee "$GITHUB_REPOSITORY_OWNER" \
+            --body "A espera de 7 dias venceu. Seguir os passos da ADR-013, em [docs/ADR.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/ADR.md), e apagar \`.github/workflows/lembrete-eframe.yml\` na mesma mudança."

@@ -1,0 +1,58 @@
+# Regras de dependências da ADR-011. Verificar com `cargo deny check`.
+
+[graph]
+# Somente os sistemas em que o ArgIO é distribuído.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+]
+all-features = true
+
+[advisories]
+unmaintained = "all"
+unsound = "all"
+yanked = "deny"
+# Todos chegam pelo eframe em Linux. Rever até 31/03/2027 e a cada atualização do eframe.
+ignore = [
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser sem manutenção, sem falha conhecida" },
+    { id = "RUSTSEC-2026-0370", reason = "zvariant sem manutenção, sem falha conhecida" },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names sem manutenção, sem falha conhecida" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive sem manutenção, sem falha conhecida" },
+]
+
+[licenses]
+# Somente licenças permissivas. Uma nova exige revisão.
+allow = [
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Zlib",
+    # Fontes incluídas pelo egui. Pedem os avisos no pacote.
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
+]
+private = { ignore = true }
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+    { crate = "eframe", wrappers = ["argio-desktop"], reason = "ADR-010: interface só no desktop" },
+    { crate = "egui", wrappers = [
+        "argio-desktop",
+        "eframe",
+        "egui-wgpu",
+        "egui-winit",
+    ], reason = "ADR-010: interface só no desktop" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

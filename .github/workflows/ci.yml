@@ -1,0 +1,64 @@
+# Verificações de toda mudança (ADR-009 e ADR-011).
+#
+# O repositório é privado e os minutos são cobrados: mudanças só em textos não executam nada, e um
+# envio novo cancela a execução anterior da mesma branch. Se o repositório passar a receber
+# contribuições de fora, acrescentar `pull_request`.
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+    paths-ignore: ["**.md", ".claude/**", "LICENSES/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: Testes (${{ matrix.system }})
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: Linux, image: ubuntu-24.04 }
+          - { system: Windows, image: windows-2025 }
+          - { system: macOS, image: macos-26 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Instala a versão e os componentes de rust-toolchain.toml.
+      - name: Instalar Rust
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+      - name: Formatação
+        if: matrix.system == 'Linux'
+        run: cargo fmt --check
+      - name: Clippy
+        run: cargo clippy --all-targets --all-features --locked -- -D warnings
+      - name: Testes
+        run: cargo test --locked
+
+  dependencies:
+    name: Dependências
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check
