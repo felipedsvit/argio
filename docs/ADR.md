@@ -1,0 +1,466 @@
+# ArgIO — Registro de decisões de arquitetura
+
+**Estado** — Proposto · 16 de dezembro de 2026
+
+**Referências** — [Requisitos do produto](PRD.md) · [Modelo de domínio](DDD.md) · [Análise inicial](ANALISE_ARGIO.md) · [Catálogo](componentes.md)
+
+## Contexto
+
+O ArgIO deve editar e simular esquemas de comando em Windows, Linux e macOS. O catálogo prevê 19 categorias com necessidades distintas de desenho e simulação. A primeira versão precisa executar circuitos com relés, inclusive um circuito de selo, e preservar o esquema ao trocar de plataforma.
+
+Os registros abaixo propõem uma arquitetura para essa primeira versão. A pasta do projeto contém a análise e o catálogo, sem implementação Rust ou configuração de empacotamento que comprove essas decisões.
+
+| ADR | Decisão | Estado |
+| --- | --- | --- |
+| [001](#adr-001--aplicativo-desktop-modular-em-rust) | Seis crates | Proposta |
+| [002](#adr-002--identidade-e-conectividade-independentes-do-desenho) | Identidade e conectividade | Proposta |
+| [003](#adr-003--edição-por-comandos-e-sessão-de-simulação-isolada) | Edição reversível e sessão isolada | Proposta |
+| [004](#adr-004--simulação-determinística-por-eventos-discretos) | Motor de eventos discretos | Proposta |
+| [005](#adr-005--projetos-locais-com-formato-versionado) | Formato e gravação | Proposta |
+| [006](#adr-006--núcleo-comum-e-distribuição-por-plataforma) | Distribuição | Proposta, com pendências |
+| [007](#adr-007--internacionalização-da-interface-i18n) | Internacionalização | Proposta |
+| [008](#adr-008--concorrência-e-estado-salvo) | Concorrência | Proposta |
+| [009](#adr-009--padrões-de-código-e-testes) | Código e testes | Proposta |
+| [010](#adr-010--interface-com-egui-0381) | `egui` 0.38.1 | Aceita em 16/12/2026 |
+| [011](#adr-011--auditoria-e-cadeia-de-suprimentos) | Auditoria | Proposta |
+| [012](#adr-012--assinatura-e-publicação-dos-pacotes) | Assinatura dos pacotes | Proposta, com pendências |
+| [013](#adr-013--egui-0380-até-22122026) | `egui` 0.38.0 até 22/12/2026 | Aceita em 16/12/2026 |
+
+Uma ADR aceita não muda de conteúdo: uma nova a substitui e as duas passam a se referenciar. Correções de texto são permitidas.
+
+**Medições** — Os tempos citados vêm de um protótipo descartável sem interface, compilado com otimização em Linux x86_64 (8 CPUs, 15 GiB de RAM), com valores medianos. O projeto "de referência" tinha 501 componentes e 1.252 fios, e o "grande", 4.999 e 20.000. A máquina não é a definida no PRD. Os valores orientam decisões e não substituem o CA-13.
+
+## ADR-001 — Aplicativo desktop modular em Rust
+
+**Decisão proposta** — Organizar o ArgIO em seis crates de um workspace Cargo, com cinco bibliotecas e um binário desktop. A biblioteca `argio-app` coordena o ciclo de vida do projeto. O editor é um módulo dessa biblioteca, junto com o histórico, a simulação e o salvamento automático. Essa divisão permite testar o ciclo completo sem abrir uma janela.
+
+O diagrama mostra as dependências entre crates. Cada seta aponta para a dependência usada.
+
+```mermaid
+flowchart TD
+    Desktop["argio-desktop"] --> App["argio-app"]
+    App --> Storage["argio-storage"]
+    App --> Sim["argio-simulation"]
+    App --> Catalog["argio-catalog"]
+    App --> Domain["argio-domain"]
+    Sim --> Catalog
+    Sim --> Domain
+    Storage --> Domain
+    Catalog --> Domain
+```
+
+### Responsabilidades e organização interna
+
+Cada crate fica em `crates/<nome>`. A tabela indica como agrupar o código conforme as funcionalidades forem implementadas. As bibliotecas expõem seus contratos em `lib.rs`. O `main.rs` do desktop cuida da inicialização.
+
+| Crate | Responsabilidade | Módulos previstos |
+| --- | --- | --- |
+| `argio-domain` | Define `Document`, IDs, terminais, conexões, geometria e regras de integridade. Trata chaves de catálogo e de terminal como valores opacos. | `document`, `component`, `connection`, `geometry`, `identity` |
+| `argio-catalog` | Descreve tipos, terminais, parâmetros, símbolos e papéis elétricos em dados independentes da interface. Valida referências de acordo com essas definições. | `definitions`, `electrical_role`, `symbols`, `validation` |
+| `argio-simulation` | Valida a execução, compila as redes, calcula estados e produz diagnósticos vinculados aos IDs do documento. | `compiler`, `network`, `engine`, `session`, `diagnostics` |
+| `argio-storage` | Converte arquivos versionados, mede a saída, protege a gravação e gerencia arquivos de recuperação e preferências locais. | `format`, `migration`, `recovery`, `atomic_write`, `preferences` |
+| `argio-app` | Controla o documento ativo, recebe ações e coordena edições, histórico, sessão de simulação e pedidos de gravação. | `editor`, `actions`, `history`, `project`, `simulation`, `autosave` |
+| `argio-desktop` | Interpreta gestos e atalhos, desenha o esquema, integra janelas e diálogos, fornece acessibilidade e traduz os textos. | `canvas`, `panels`, `dialogs`, `accessibility`, `i18n` |
+
+### Contratos entre os crates
+
+- **Interface** — O desktop envia ações e consulta o estado por meio de `argio-app`. A aplicação expõe consultas por empréstimo e reexporta apenas os tipos necessários à interface. Ela mantém o acesso mutável ao documento, ao histórico e à sessão sob seu controle.
+- **Abertura e recuperação** — `argio-storage` lê o formato e constrói o documento usando as regras estruturais de `argio-domain`. Antes de substituir o projeto ativo, `argio-app` passa o `Document` a `argio-catalog`, que devolve um `CheckedDocument`. Só esse tipo pode ser o projeto ativo ou chegar ao motor, de modo que esquecer a validação não compila ([DDD](DDD.md#validação-como-tipo)). Assim, o leitor pode resolver o ID `h1` e o catálogo ainda pode recusar seu uso como bobina no [CA-18](PRD.md#cenários-de-aceite).
+- **Simulação** — `argio-app` fornece `&CheckedDocument` durante a preparação. A sessão possui o circuito compilado. O módulo `simulation` da aplicação inicia, alimenta e encerra essa sessão. O cálculo elétrico pertence a `argio-simulation`.
+- **Gravação** — `argio-app` decide quando salvar e qual revisão enviar. `argio-storage` executa a gravação. O aviso para redesenhar a janela segue a [ADR-008](#adr-008--concorrência-e-estado-salvo).
+
+Manter campos e módulos privados por padrão. Usar `pub(crate)` quando outros módulos do mesmo crate precisarem de acesso. Reservar `pub` para os contratos consumidos fora do crate. Os tipos de interface gráfica ficam em `argio-desktop` e as estruturas de arquivo de cada versão ficam em `argio-storage`.
+
+### Alternativas e consequências
+
+| Divisão | Benefício | Custo para o ArgIO |
+| --- | --- | --- |
+| Quatro crates | Agrupar domínio e catálogo, além de aplicação e persistência, reduz as interfaces iniciais. | O código de edição passa a compartilhar o crate com migrações, recuperação e operações específicas do sistema de arquivos. |
+| Cinco crates | Incorporar o catálogo ao domínio simplifica o uso das definições pelos demais crates. | A separação entre integridade estrutural e regras dos tipos elétricos passa a depender da organização interna do módulo. |
+| Seis crates | O editor e o motor compartilham um catálogo tipado. O domínio permanece independente dele e a persistência pode ser testada sem a interface. | É preciso manter explícitos os contratos de leitura, validação, execução e gravação. |
+| Oito ou mais crates | Separar tradução e renderização permitiria reutilizá-las em outros aplicativos. | Na primeira versão, apenas o desktop consome essas funcionalidades. A separação exigiria interfaces adicionais para um único consumidor. |
+
+Um processo separado para simulação exigiria protocolo e sincronização entre processos. A primeira versão mantém um único processo por instância.
+
+**Quando rever** — Ao fim do primeiro ciclo de abertura, edição, simulação e gravação, verificar se algum crate apenas repassa chamadas. Considerar extrair a renderização quando houver outro renderizador ou exportação independente, e a tradução quando houver outro aplicativo consumidor. Avaliar Ladder, GRAFCET e pneumática quando cada família tiver regras e exemplos executáveis próprios. Adiar uma API de plugins até existir um caso concreto de extensão externa. Manter tipos compartilhados no crate responsável pelas regras que os definem.
+
+### Contrato do catálogo
+
+Cada definição declara um papel elétrico tipado. O motor decide o comportamento por esse papel e nunca compara chaves de tipo. Os `match` sobre `ElectricalRole` não usam `_`: acrescentar um papel deve quebrar a compilação em cada ponto que precisa tratá-lo.
+
+```rust
+pub enum ElectricalRole {
+    Source { positive: TerminalKey, negative: TerminalKey },
+    Contact { poles: [TerminalKey; 2], rest: ContactState },
+    Button { poles: [TerminalKey; 2], rest: ContactState },
+    Coil { poles: [TerminalKey; 2] },
+    Lamp { poles: [TerminalKey; 2] },
+}
+```
+
+## ADR-002 — Identidade e conectividade independentes do desenho
+
+**Decisão proposta** — O documento representa cada componente por um identificador estável, uma chave de catálogo, parâmetros e geometria. Um fio possui duas extremidades e um traçado visual. Cada extremidade referencia uma junção ou um terminal identificado pelo componente e pela chave do terminal. Apenas essas referências formam a rede elétrica.
+
+Um contato auxiliar guarda o identificador da bobina que o comanda. O nome visível, como K1, pode mudar. O catálogo informa separadamente se um item admite desenho, conexão e simulação. Anotações gráficas não participam da rede. Um elemento elétrico sem modelo gera diagnóstico antes da execução.
+
+A ausência de `coil` representa uma associação pendente e impede apenas a simulação. Quando o campo está presente, o domínio verifica se o componente de destino existe e o catálogo verifica se a origem é um contato auxiliar e o destino é uma bobina. O editor aplica essas verificações antes de aceitar o documento ou confirmar a edição. Ao remover uma bobina, os contatos perdem o campo `coil`. O [CA-18](PRD.md#cenários-de-aceite) cobre essa distinção.
+
+**Identificadores** — São únicos por tipo de entidade: um componente e um fio podem ter o mesmo texto, pois `ComponentId` e `WireId` são tipos distintos. Itens novos recebem um UUID v4 em texto, sem reutilizar o de itens removidos. O gerador é injetado, para que os testes usem sequências fixas. Arquivos com outros identificadores que respeitem o esquema continuam válidos.
+
+**Geometria** — Coordenadas são inteiros em unidades de grade, com `y` crescendo para baixo. O catálogo define o deslocamento de cada terminal em relação à origem do componente, e a rotação é horária em torno dela. Nos tipos da primeira versão, o primeiro terminal (`+`, `1`, `A1`, `X1`) fica em `(0, −2)` e o segundo (`−`, `2`, `A2`, `X2`) em `(0, 2)`. `points` guarda apenas os vértices intermediários do fio. Ao mover ou girar um componente, o editor ajusta o vértice vizinho para manter os segmentos ortogonais, na mesma operação de histórico. Coordenadas são `i32`. Produtos de coordenadas, usados em cruzamentos e distâncias, são calculados em `i64`, pois podem exceder `i32` dentro dos limites do formato.
+
+**Alternativas e consequências** — Inferir vínculos pelo nome ou pela coincidência de coordenadas simplificaria a inserção inicial. Também permitiria que uma renomeação ou um arraste alterasse o circuito. Com referências explícitas, o editor precisa criar junções intencionalmente e restaurar os mesmos identificadores ao desfazer uma exclusão.
+
+**Verificação** — Renomear K1, mover seus contatos e executar [CA-03 e CA-04](PRD.md#cenários-de-aceite). A geometria pode mudar sem alterar a conectividade.
+
+## ADR-003 — Edição por comandos e sessão de simulação isolada
+
+**Decisão proposta** — O módulo `editor` de `argio-app` coordena as alterações do documento. Cada edição confirmada produz uma operação reversível. O arraste atualiza uma prévia e só entra no histórico quando o usuário termina o gesto. Remover um componente também remove seus fios incidentes. Remover uma bobina desfaz ainda os vínculos dos contatos afetados. A operação inversa recupera o conjunto.
+
+Inserir uma junção em um cruzamento substitui os dois fios por quatro, ligados à nova junção, preservando o traçado. Desfazer restaura os fios originais com os mesmos identificadores. Uma junção que fique sem fios é removida na mesma operação. Junções com um ou dois fios permanecem.
+
+Shift+clique trava um botão. Quando a janela perde o foco ou o ponteiro é solto fora dela, o editor libera em conjunto todos os botões não travados. Se houve mudança, envia ao motor o conjunto final de botões pressionados em um único evento. Cliques ou teclas independentes continuam sendo eventos distintos.
+
+**Entradas** — `argio-app` define o `enum Action` em termos de operações como inserir uma junção, desfazer e acionar um botão. `argio-desktop` converte gestos e teclas nessas ações conforme o foco no desenho, campo de texto, simulação ou diálogo. Atalhos de um único caractere só valem com o foco na área de desenho. O desktop ignora a repetição automática de tecla nos acionamentos.
+
+A aplicação mantém, para cada botão, o conjunto de origens ativas (ponteiro, teclado e trava). O botão está pressionado enquanto o conjunto não for vazio, e o motor só recebe evento quando esse resultado muda. As ações de simulação e de preferência de idioma ficam fora do histórico de edição.
+
+**Histórico** — Guarda até 200 operações. Toda edição é representada por um único tipo, `Change`, com o valor anterior e o posterior de cada entidade afetada ([DDD](DDD.md#uma-única-forma-de-mudança)). O inverso é a troca dos dois. Uma nova operação do editor só precisa planejar seu `Change`, sem escrever código próprio para desfazer.
+
+| Estado | Responsável | Duração |
+| --- | --- | --- |
+| Documento | Editor e domínio | Persiste no arquivo, inclusive quando o esquema está incompleto. |
+| Seleção, zoom, prévia e histórico | Editor | Duram enquanto o projeto estiver aberto. |
+| Botões pressionados, bobinas, contatos e indicadores | Motor | Duram até o fim da sessão de simulação. |
+
+Ao iniciar, o editor fornece ao motor uma visão imutável do esquema. O motor cria seu próprio circuito executável ou devolve diagnósticos vinculados aos elementos do documento. Durante a execução, o editor encaminha os acionamentos ao motor e bloqueia comandos de edição, inclusive desfazer e refazer. A interface desenha os estados recebidos sobre os símbolos. Parar descarta a sessão.
+
+**Alternativas e consequências** — Gravar estados transitórios no próprio componente facilitaria a leitura pela interface, mas poderia alterar arquivos e histórico a cada clique em um botão. Separar os estados permite repetir o experimento desde o repouso. A primeira versão exige parar a simulação para modificar o esquema.
+
+**Verificação** — Executar [CA-01, CA-02, CA-09, CA-17, CA-19 e CA-23](PRD.md#cenários-de-aceite). Exercitar as ações diretamente em `argio-app` e testar a interpretação do foco e dos atalhos em `argio-desktop`. O [exemplo de selo](DDD.md#perda-de-foco-no-circuito-de-selo) demonstra a importância de liberar os botões em conjunto.
+
+## ADR-004 — Simulação determinística por eventos discretos
+
+**Decisão proposta** — Usar um modelo lógico com uma fonte ideal de dois polos, fios, junções, contatos, botões e cargas binárias. O motor avança ao iniciar a sessão e a cada acionamento ou liberação de botão. A frequência de atualização da tela não participa do cálculo.
+
+1. **Compilar o esquema.** Validar terminais, referências, fonte e modelos. Agrupar os terminais unidos por fios e junções em redes. Manter contatos e botões como ligações que podem abrir e fechar. Preservar os identificadores originais para os diagnósticos.
+2. **Aplicar a entrada.** Na partida, usar botões em repouso e bobinas desenergizadas. Nos eventos seguintes, partir do último estado estável e aplicar todas as mudanças do evento antes de avaliar os caminhos. Isso preserva a memória do circuito de selo.
+3. **Avaliar os caminhos.** Unir temporariamente as redes ligadas por contatos fechados. As cargas não unem redes. Montar um grafo em que cada rede é um vértice e cada carga é uma aresta, e então:
+   - Se os dois polos estiverem na mesma rede, há curto.
+   - Uma carga fica ativa quando seus terminais estão nas redes dos dois polos.
+   - Acrescentar uma aresta virtual entre os polos. Uma carga que não esteja ativa, mas pertença à mesma componente biconexa dessa aresta, está em um caminho simples entre os polos que passa por outras cargas: ligação em série, fora do modelo.
+   - As demais cargas ficam desligadas, inclusive as que têm os dois terminais na mesma rede.
+4. **Atualizar em conjunto.** Calcular todas as bobinas a partir da mesma configuração de contatos e aplicar as mudanças simultaneamente. Reavaliar os contatos associados até que o estado se mantenha. Publicar o resultado estável de bobinas, contatos e lâmpadas. Repetir a verificação de curto e série do passo 3 em cada configuração avaliada, inclusive nas intermediárias.
+5. **Limitar o cálculo.** Se uma configuração anterior reaparecer no mesmo evento após uma mudança, interromper com diagnóstico de oscilação. Aplicar também um limite por evento igual ao maior valor entre 64 e o dobro do número de bobinas. Se ele for atingido, informar que a estabilização não foi confirmada. Em ambos os casos, devolver o controle ao editor sem apresentar o último estado parcial como válido.
+
+A busca distingue arestas, não vértices vizinhos, pois cargas em paralelo ligam o mesmo par de redes. No protótipo, o critério do passo 3 coincidiu com a enumeração de todos os caminhos simples em 200 mil grafos aleatórios de até sete redes e dez cargas. Esse teste deve ser mantido no projeto.
+
+A busca de componentes biconexas é iterativa, para que circuitos grandes não estourem a pilha. Diagnósticos e listas de IDs saem ordenados por ID, sem depender da iteração de `HashMap`.
+
+Antes de iniciar, validar a estrutura e avaliar o estado de repouso. Não enumerar as combinações de botões. Um curto ou uma série que surja durante a execução encerra a sessão, descarta os estados e devolve o diagnóstico com os elementos do trecho.
+
+O circuito de selo ilustra por que a ordem importa. Quando S1 é solto, K1.2 já está fechado e mantém K1 energizada. Recomeçar cada evento com todas as bobinas desligadas apagaria essa memória. Já um contato NF comandando a própria bobina alterna indefinidamente entre dois estados.
+
+**Alternativas e consequências** — Atualizar componentes na ordem do desenho tornaria o resultado dependente da disposição interna do documento. A atualização simultânea não representa corridas entre relés: casos que um circuito real resolveria pela diferença de tempo de atuação são diagnosticados como oscilação, e a mensagem deve citar essa possibilidade. Um solucionador elétrico numérico permitiria calcular grandezas físicas, mas exigiria parâmetros e critérios de validação que ainda faltam no catálogo. O motor discreto atende ao recorte do PRD. Cálculos físicos e temporização exigirão decisões próprias.
+
+**Verificação** — Repetir [CA-01, CA-02, CA-05, CA-07, CA-08 e CA-10](PRD.md#cenários-de-aceite) com a ordem dos componentes invertida no documento. Comparar resultados e diagnósticos por identificador.
+
+## ADR-005 — Projetos locais com formato versionado
+
+**Decisão proposta** — Usar a extensão `.aio` com conteúdo JSON em UTF-8 e versão inicial de formato `1`, independente da versão do aplicativo. A estrutura está no [esquema JSON](formato/aio-v1.schema.json), com um [circuito de selo de exemplo](exemplos/selo.aio). Gravar os dados do documento definidos em ADR-002. Excluir o histórico, o estado da janela, as redes compiladas e os estados da simulação.
+
+- **Abertura** — Ler em memória temporária, verificar a versão e validar a estrutura antes de substituir o documento ativo. Arquivos corrompidos, versões futuras e tipos desconhecidos produzem mensagens específicas e preservam o projeto atual. Um esquema conhecido com terminais ainda livres pode ser aberto e editado.
+- **Limites** — Recusar, antes de interpretar o JSON, arquivos com mais de 16 MiB. O formato limita a 5.000 componentes, 10.000 junções, 20.000 fios, 256 pontos por fio e 100.000 pontos no total. O total de pontos não é expresso no esquema JSON e é conferido na leitura. O editor aplica os mesmos limites. Identificadores repetidos e referências inexistentes, que o esquema JSON não verifica, também invalidam o arquivo.
+- **Tamanho de saída** — Um projeto dentro das contagens sempre cabe no limite de bytes. O pior caso calculado na forma canônica é de 11,9 MiB. Por isso o editor só confere contagens e não serializa o projeto a cada edição. Um teste grava o pior caso e o reabre. Sem o total de pontos, os limites anteriores permitiam 136 MiB.
+- **Forma canônica** — Gravar uma entidade por linha, em ordem de ID dentro de cada coleção, com campos em ordem fixa. O mesmo documento produz sempre os mesmos bytes, o que permite comparar versões linha a linha. A leitura aceita qualquer ordem e espaçamento.
+- **Leitura estrita** — Ler primeiro apenas `version`, para que uma versão futura não seja relatada como arquivo corrompido. Depois, ler a estrutura da versão com `deny_unknown_fields`. Um `Option` comum do `serde` aceita `null`: o campo `coil` precisa de desserialização própria para recusá-lo.
+- **Parâmetros** — Nenhum tipo da versão 1 tem parâmetros, e `params` deve ser um objeto vazio.
+- **Gravação** — Seguir a sequência de gravação atômica abaixo. Se a operação falhar, preservar o arquivo anterior e manter a indicação de alterações pendentes.
+- **Evolução** — Qualquer mudança no que o arquivo aceita, inclusive um novo tipo de componente, incrementa `version`. O aplicativo lê a versão atual e as anteriores e grava a atual. Uma versão antiga do aplicativo recusa arquivos de versão nova.
+- **Tipos de arquivo** — `argio-storage` usa estruturas próprias para cada versão (DTO), separadas dos tipos do domínio, e converte uma versão na seguinte antes de construir o `Document`. Manter exemplos de cada versão para testar leitura e migração.
+- **Alteração externa** — Guardar o SHA-256 do conteúdo lido ou gravado. O hash padrão da biblioteca do Rust não serve, pois pode mudar entre versões e o valor é persistido na recuperação. Antes de salvar, comparar com o destino. Se diferir ou o arquivo tiver sumido, perguntar antes de sobrescrever. A verificação não elimina uma alteração feita entre a comparação e a substituição.
+- **Cópia anterior** — Antes de substituir um destino válido, preservar seu conteúdo em `<nome>.aio.bak`, também por gravação atômica. Se isso falhar, não substituir o destino.
+
+**Recuperação** — Cada janela grava um arquivo próprio, `<id-da-sessão>.aio-recovery`, no diretório de dados do aplicativo. O envelope tem `format: "aio-recovery"`, versão, ID da sessão, caminho e hash do arquivo de origem (ausentes se nunca salvo), data e o documento `.aio`. O limite é o do documento mais 64 KiB. Cada sessão mantém um arquivo de trava com `File::try_lock`. Só são oferecidas, ou apagadas, cópias cuja trava possa ser obtida.
+
+**Gravação atômica**
+
+1. Se o destino for um link simbólico, resolver o caminho e gravar sobre o alvo. Se o destino for somente leitura, recusar a gravação: `rename` substituiria o arquivo mesmo assim.
+2. Criar um arquivo temporário de nome único, sem sobrescrever outro, no mesmo diretório do destino. Copiar as permissões do destino, se ele existir.
+3. Escrever o conteúdo e chamar `File::sync_all` (`fsync` no Linux, `F_FULLFSYNC` no macOS, `FlushFileBuffers` no Windows). Tratar o erro como falha. Fechar o arquivo.
+4. Substituir o destino:
+   - **Todos** — `std::fs::rename`, sem apagar o destino antes.
+   - **Linux e macOS** — Em seguida, `sync_all` no diretório.
+   - **Windows** — Em violação de compartilhamento ou acesso negado (antivírus, indexador), tentar de novo por até 2 segundos.
+5. Em falha antes da substituição, apagar o temporário. Se a falha for o `sync_all` do diretório, o conteúdo novo já está no destino: avisar que a durabilidade não foi confirmada e manter a pendência.
+
+No Rust 1.100.1, `std::fs::rename` chama `MoveFileExW` com `MOVEFILE_REPLACE_EXISTING` no Windows. Uma chamada própria só acrescentaria `MOVEFILE_WRITE_THROUGH`, cuja garantia a [documentação](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-movefileexw) descreve em termos de cópia e exclusão. Esse ganho incerto não justifica manter código `unsafe` no projeto. A resistência a queda de energia na substituição no mesmo volume não deve ser presumida. Em pastas de rede ou sincronizadas, não há garantia de atomicidade.
+
+**Alternativas e consequências** — `ReplaceFileW` preserva mais atributos do arquivo original, mas tem estados de falha parcial que exigiriam recuperação própria. Um formato binário compacto reduziria o tamanho de alguns arquivos. JSON facilita inspecionar vínculos e comparar projetos de teste. Se projetos futuros incorporarem recursos grandes, reavaliar o formato usando medições de tamanho e tempo de abertura.
+
+**Verificação** — Executar [CA-06](PRD.md#cenários-de-aceite), testar uma versão futura, um arquivo acima do limite e uma falha de gravação em cada etapa da sequência, em Windows, Linux e macOS. Verificar que o último arquivo válido permanece legível.
+
+## ADR-006 — Núcleo comum e distribuição por plataforma
+
+**Decisão proposta** — Adotar Rust 1.100.1 como versão de referência. O compilador local confirmou essa versão em Linux x86_64. A compatibilidade das dependências e dos demais destinos ainda precisa ser demonstrada por compilação e testes.
+
+Usar o mesmo núcleo e os mesmos arquivos de referência em todos os sistemas. Automatizar formatação, análise estática, testes e compilação antes de gerar os [pacotes do PRD](PRD.md#qualidade-e-distribuição). Executar o exercício de referência a partir de cada pacote em seu sistema de destino e verificar ambas as arquiteturas da edição Universal.
+
+Todos os pacotes incluem as mesmas traduções. O protótipo com `egui` (ADR-010) deve demonstrar a troca de idioma com um projeto aberto, a leitura de textos acentuados e a adaptação de menus e diálogos a traduções mais longas com escala de 200%.
+
+**Alternativas e consequências** — Manter implementações distintas por sistema permitiria adaptações locais mais amplas, com maior risco de divergência na leitura de arquivos e na simulação. Com o núcleo comum, as adaptações ficam concentradas na interface e no empacotamento. Cada entrega ainda requer validação própria.
+
+**Primeiro marco: protótipo gráfico** — Antes de implementar `argio-desktop`, validar a biblioteca escolhida na [ADR-010](#adr-010--interface-com-egui-0381) em um protótipo descartável. O núcleo sem interface pode ser desenvolvido em paralelo.
+
+**Distribuição proposta**
+
+- **macOS** — Entregar `.app` dentro de `.dmg`, um para Apple Silicon e um Universal.
+- **Integração contínua** — GitHub Actions com execução em Windows, Linux e macOS, e versão do Rust fixada em `rust-toolchain.toml`.
+- **Assinatura** — Conforme a [ADR-012](#adr-012--assinatura-e-publicação-dos-pacotes). Sem conta Apple Developer ou certificado para Windows, os pacotes desses sistemas são apenas de teste e identificados como não assinados pelo sistema.
+- **Ferramentas candidatas** — `cargo-packager` para `.msi`, `.deb`, `.AppImage`, `.app` e `.dmg`, e `cargo-generate-rpm` para `.rpm`, que o primeiro não gera. Nenhuma foi testada neste projeto.
+
+**Decisões pendentes** — Licença do projeto (a definir antes de publicar código ou pacotes e antes de escolher dependências com restrições de licença), contratação dos certificados, sistemas e arquiteturas mínimos e confirmação das ferramentas de empacotamento.
+
+## ADR-007 — Internacionalização da interface (i18n)
+
+**Decisão proposta** — Concentrar a localização em um módulo de `argio-desktop`. Incluir no executável um catálogo de mensagens em UTF-8 por idioma, com chaves estáveis. O aplicativo deve conseguir apresentar a tela de recuperação e os erros de abertura no idioma escolhido antes de carregar qualquer projeto.
+
+**Seleção de idioma** — Resolver a preferência da [primeira versão](PRD.md#internacionalização-i18n) na inicialização e sempre que o usuário mudar a opção.
+
+1. Usar a escolha manual se ela corresponder a um catálogo disponível (`pt-BR`, `es` ou `en`). Uma preferência inválida equivale a seguir o sistema.
+2. No modo automático, procurar a variante exata do sistema e depois o idioma base. Mapear `pt` para `pt-BR`, `es` para `es` e `en` para `en`. Se não houver correspondência, usar inglês.
+3. Usar `en` como catálogo de referência. Quando faltar uma tradução, buscar apenas aquela mensagem em inglês. Se a chave também faltar em inglês, exibir uma mensagem genérica de recurso indisponível e registrar a chave para diagnóstico.
+
+**Preferência do usuário** — O desktop solicita a `argio-app` a leitura e a gravação da preferência local por meio de `argio-storage`. O módulo `i18n` do desktop resolve o idioma e seleciona as traduções. Ao trocar de idioma, atualizar os textos visíveis, inclusive diagnósticos já apresentados e nomes acessíveis, sem recriar o editor ou reiniciar a simulação. A troca não gera comando de edição, alteração pendente ou cópia de recuperação.
+
+**Mensagens e dados** — O núcleo fornece códigos de diagnóstico, argumentos nomeados e referências aos elementos afetados. A interface escolhe a mensagem e formata o texto completo, com plurais e números adequados ao idioma. Assim, um erro de vínculo continua apontando para o mesmo contato mesmo quando a frase muda. Os rótulos do usuário entram como valores literais.
+
+O catálogo de componentes fornece chaves de tipo independentes do idioma. No [circuito de selo](exemplos/selo.aio), o botão de parada mantém o tipo `button.momentary.nc` e o rótulo `S0` em qualquer idioma. A descrição e a sigla apresentadas pela interface acompanham a tradução.
+
+| Português (Brasil) | Español | English |
+| --- | --- | --- |
+| Botão normalmente fechado (NF) | Pulsador normalmente cerrado (NC) | Normally closed push button (NC) |
+
+O [formato `.aio` v1](formato/aio-v1.schema.json) e as cópias de recuperação preservam as chaves, os valores numéricos e os textos do autor. A preferência de idioma fica fora desses arquivos.
+
+**Alternativas e consequências** — Traduzir mensagens dentro do motor exigiria consultar o idioma durante a simulação e refazer diagnósticos na troca de idioma. Centralizar a apresentação permite testar o núcleo pelos códigos e identificadores. As traduções incorporadas funcionam sem rede, e sua atualização exige distribuir uma nova versão do aplicativo.
+
+**Verificação** — A integração contínua deve verificar se todas as chaves usadas pelo aplicativo existem em inglês e comparar as chaves e os argumentos nomeados dos três catálogos. Traduções ausentes, vazias ou com argumentos incompatíveis impedem a publicação. Simular a ausência de uma mensagem em um catálogo de teste. Executar os [cenários CA-14 a CA-16](PRD.md#cenários-de-aceite) com os pacotes de cada plataforma.
+
+## ADR-008 — Concorrência e estado salvo
+
+**Contexto** — `sync_all` e as novas tentativas no Windows podem levar segundos. O salvamento automático não pode interromper a edição, e uma alteração feita durante uma gravação não pode ser dada como salva.
+
+**Decisão proposta**
+
+- `argio-app` altera o documento ativo apenas na thread da interface.
+- O projeto ativo é um `Arc<CheckedDocument>`. Enviar uma cópia à gravação é um `Arc::clone`. A edição usa `Arc::make_mut`, que só copia o documento se uma gravação ainda o estiver usando. Essa cópia levou 0,2 ms no projeto de referência e 8 ms no grande.
+- `argio-app` coordena uma thread de E/S que recebe pedidos por canal, em fila, com esse `Arc` e sua revisão. Abertura, recuperação e cálculo de hash também ocorrem nela, para que um disco lento não congele a janela. A thread chama `argio-storage` e devolve o resultado por outro canal. Não usar runtime assíncrono.
+- Ao iniciar a aplicação, `argio-desktop` fornece uma função de notificação que a thread de E/S pode chamar. Primeiro a thread enfileira o resultado, inclusive em caso de erro. Depois chama a função para acordar a interface. O aviso não contém dados do projeto. No próximo quadro, a aplicação processa os resultados disponíveis na thread da interface.
+- Cada estado do histórico tem um número de revisão. Desfazer e refazer restauram o número correspondente, e uma edição nova cria um número nunca usado. Há alterações pendentes quando a revisão atual difere da última revisão gravada.
+- Ao terminar um salvamento, registrar como gravada a revisão da cópia, não a atual.
+- Havendo gravação em andamento, ou se a revisão atual já estiver na recuperação, pular o ciclo do salvamento automático.
+- Ao fechar, a janela continua respondendo enquanto a fila termina e oferece fechar sem esperar. Uma pasta de rede indisponível não pode prender o aplicativo.
+- Se a thread de E/S entrar em pânico, o canal se desconecta. A aplicação trata isso como falha de gravação, mantém as alterações pendentes e inicia outra thread. Manter `panic = "unwind"`.
+- A simulação roda na thread da interface. No protótipo, uma cadeia de 250 relés estabilizou em 3 ms, e uma de 2.499, em 228 ms. O primeiro valor atende com folga à meta de 100 ms. Se o [CA-13](PRD.md#cenários-de-aceite) não for atendido, movê-la para outra thread em nova ADR.
+
+**Alternativas e consequências** — Um `Mutex` em torno do documento faria a gravação disputar acesso com a edição. Copiar o documento a cada salvamento seria mais simples, mas faria a thread da interface pagar a cópia mesmo sem edição simultânea. Uma cópia custa memória, limitada pelo tamanho máximo do projeto. A meta de resposta vale para o projeto de referência, não para o tamanho máximo aceito.
+
+**Verificação** — Executar [CA-20 a CA-22 e CA-27](PRD.md#cenários-de-aceite). Em teste sem janela, substituir a função de notificação por um sinal de teste e conferir que o resultado já está disponível ao receber o aviso, tanto no sucesso quanto na falha.
+
+## ADR-009 — Padrões de código e testes
+
+**Contexto** — O projeto começa sem código. Fixar as regras antes evita correções em massa depois.
+
+**Decisão proposta**
+
+- Operações falíveis retornam `Result`. Crates de biblioteca definem erros tipados com `thiserror`; `anyhow` fica restrito ao binário `argio-desktop`. Diagnósticos de circuito são dados, não erros.
+- Nenhum crate do projeto contém `unsafe`. Precisar dele exige uma nova ADR.
+- Os lints abaixo valem para todo o workspace. Cada crate declara `[lints] workspace = true`. Exceções usam `#[expect(..., reason = "...")]` no menor escopo possível.
+
+```toml
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+wildcard_enum_match_arm = "deny"
+match_wildcard_for_single_variants = "deny"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+overflow-checks = true
+debug = "line-tables-only"
+```
+
+- A integração contínua compila as entregas com `--remap-path-prefix` para a pasta do projeto, `~/.cargo` e a instalação do Rust. Sem isso, o executável contém caminhos da máquina que o gerou. A opção `trim-paths` do Cargo faria o mesmo, mas ainda não é estável na versão 1.100.1. Em um programa mínimo com o perfil acima, em Linux, os textos com a pasta pessoal caíram de 88 para zero, e duas pastas da mesma máquina geraram executáveis idênticos.
+- Em `clippy.toml`, `allow-unwrap-in-tests`, `allow-expect-in-tests` e `allow-panic-in-tests` ficam ativos.
+- `overflow-checks` fica ligado também na versão publicada: um erro aritmético deve parar a operação, não corromper coordenadas em silêncio.
+- Itens `pub` dos contratos entre crates têm documentação, com a seção `# Errors` quando retornam `Result`.
+- Relógio, gerador de IDs e disco são recebidos como dependência. `argio-domain`, `argio-catalog` e `argio-simulation` não acessam nenhum deles.
+- Preferir generics a `Box<dyn Trait>` quando o tipo for conhecido na compilação. Otimizações que dificultem a leitura exigem medição antes e depois.
+- `argio-storage` acessa o disco por uma trait, com implementação real e outra de testes que falha em cada etapa da gravação.
+- Integração contínua: `cargo fmt --check`, `cargo clippy --all-targets --all-features --locked -- -D warnings`, `cargo test --locked` e `cargo deny check`, configurado conforme a [ADR-011](#adr-011--auditoria-e-cadeia-de-suprimentos).
+
+**Testes**
+
+| Tipo | Cobre |
+| --- | --- |
+| Propriedade (`proptest`) | Aplicar e desfazer devolve o documento original e os mesmos bytes gravados. Permutar as coleções não muda resultados. Gravar e ler preserva o documento. Uma mudança recusada não altera nada. O critério de série coincide com a força bruta em grafos pequenos. |
+| Conformidade | Um mesmo conjunto de arquivos válidos e inválidos é verificado contra o esquema JSON e o leitor, com as diferenças esperadas declaradas. |
+| Fuzzing (`cargo-fuzz`) | O leitor de `.aio` e de recuperação não entra em pânico. Tarefa semanal em Linux, em crate fora do workspace, porque a ferramenta exige Rust nightly e não funciona em Windows. Cada falha encontrada vira um teste comum. |
+| Falhas | Cada etapa da gravação preserva o último arquivo válido. |
+| Desempenho (`criterion`) | Abertura, gravação e evento de simulação no projeto de referência, gerado por código com semente fixa. |
+
+Medir cobertura com `cargo llvm-cov` e publicar o relatório, sem meta obrigatória na primeira versão. Comparar resultados do `criterion` somente entre execuções na mesma máquina. Eles não bloqueiam a integração contínua, cujas máquinas variam.
+
+**Diagnóstico sob demanda** — Quando um limite do PRD falhar, usar `cargo flamegraph` ou `perf` em Linux, Instruments em macOS e `heaptrack` ou `dhat` para memória. Se o executável crescer sem explicação, usar `cargo-bloat` e `cargo-llvm-lines`. São ferramentas da máquina de quem investiga, sem etapa na integração contínua. O [guia de ferramentas](FERRAMENTAS.md#somente-quando-houver-problema) indica qual usar em cada sintoma.
+
+**Fora da primeira versão** — Miri e os sanitizers procuram erros em código `unsafe` e em ligações com C, que os crates do projeto não têm. Uma ADR que permita `unsafe` deve incluir o Miri. `hyperfine` mede programas que terminam sozinhos e não serve para a inicialização de uma janela.
+
+**Alternativas e consequências** — Uma meta fixa de cobertura daria um número simples, mas não garantiria os casos de falha listados. Negar `unwrap` exige mais tratamento explícito.
+
+## ADR-010 — Interface com egui 0.38.1
+
+**Ver também** — Até 22/12/2026, a versão em uso é a da [ADR-013](#adr-013--egui-0380-até-22122026).
+
+**Contexto** — O editor precisa de área de desenho própria, teclado completo, acessibilidade e o mesmo comportamento em Windows, Linux e macOS.
+
+**Decisão** — Usar `egui` e `eframe` na versão `=0.38.1`, somente em `argio-desktop`, com as features padrão do `eframe` (que incluem `accesskit` e o renderizador `wgpu`). Não ativar a feature `persistence`: projetos, recuperação e preferências seguem a gravação de `argio-storage`. Versionar o `Cargo.lock`.
+
+A versão foi publicada em 15 de dezembro de 2026, sob MIT ou Apache-2.0, e declara Rust mínimo 1.95. Um aplicativo de teste com as chamadas abaixo compilou com Rust 1.100.1 em Linux x86_64. Ele não foi executado, e Windows e macOS não foram verificados.
+
+**Como a interface imediata afeta o desenho**
+
+- O `egui` redesenha a interface a partir do estado consultado em `argio-app`. A aplicação mantém o documento ativo, o histórico e a sessão. Os widgets usam essas consultas para desenhar o quadro.
+- O desktop implementa a função de notificação da [ADR-008](#adr-008--concorrência-e-estado-salvo) com `request_repaint` e usa `request_repaint_after` para agendar a próxima verificação de salvamento automático. Assim, os tipos do `egui` ficam restritos ao desktop.
+- Teclado vem de `Event::Key`, ignorando `repeat`. `Event::WindowFocused(false)` e `Event::PointerGone` alimentam a liberação dos botões. `PointerGone` indica que o ponteiro saiu, não que o botão foi solto: a liberação fora da janela precisa ser testada em cada sistema.
+- Consumir os atalhos mais específicos primeiro (`Ctrl+Shift+Z` antes de `Ctrl+Z`), pois `consume_key` ignora um `Shift` extra.
+- A área de desenho usa `set_focus_lock_filter` para receber `Tab`, setas e `Esc`. Deve haver saída do foco por `F6`.
+- Com um campo de texto em foco, `Ctrl+Z` desfaz o texto, não o documento.
+- Ao pedir o fechamento com alterações pendentes, enviar `ViewportCommand::CancelClose` e apresentar a confirmação.
+- Símbolos desenhados pelo aplicativo não aparecem sozinhos para leitores de tela. Criar os nós com `accesskit_node_builder` para componentes e terminais.
+
+**Alternativas e consequências** — A comparação entre bibliotecas prevista antes foi dispensada por escolha do projeto. O `egui` tem aparência própria, sem controles nativos, e atualizações entre versões podem exigir ajustes. Diálogos de abrir e salvar precisam de outra dependência; `rfd` é a candidata, ainda não verificada. Máquinas sem suporte adequado ao `wgpu` podem exigir o renderizador `glow`.
+
+**Verificação** — O protótipo deve aprovar, nos três sistemas: grade, zoom, arraste, encaixe, troca de estados, alta densidade, escala de 200%, Shift+clique, soltar fora da janela, perda de foco, navegação por teclado, leitor de tela em um componente desenhado, inicialização em máquina virtual, pacote inicial e os [limites de desempenho](PRD.md#desempenho). Uma reprovação sem contorno reabre esta decisão.
+
+## ADR-011 — Auditoria e cadeia de suprimentos
+
+**Contexto** — Uma pessoa de fora deve conseguir responder, sem depender de quem escreveu o código: qual requisito cada teste cobre, por que cada decisão foi tomada, o que entrou no executável e o que o aplicativo faz com arquivos não confiáveis.
+
+**Decisão proposta**
+
+| Pergunta | Evidência mantida no repositório ou na entrega |
+| --- | --- |
+| O requisito foi testado? | [Matriz de rastreabilidade](PRD.md#rastreabilidade) e testes com o ID no nome, como `ca_17_focus_loss_releases_together`. A integração contínua falha se um CA do PRD não tiver teste automatizado nem registro de verificação manual da versão. |
+| O que cada diagnóstico significa? | Códigos estáveis em um `enum` por crate, nunca reutilizados, com uma tabela gerada a partir do código. |
+| O que entrou no executável? | `Cargo.lock`, lista de componentes (SBOM) em CycloneDX, avisos de licença de terceiros e hash SHA-256 de cada pacote. A lista de dependências também vai dentro do executável, com `cargo-auditable`. |
+| As dependências são aceitáveis? | `cargo deny check` para vulnerabilidades, licenças, origens e crates proibidos, com as regras abaixo. `egui` e `eframe` só podem ser usados por `argio-desktop`. Dependência nova exige justificativa na revisão. |
+| Uma versão já publicada ficou vulnerável? | Tarefa semanal com `cargo audit bin` sobre os executáveis das versões mantidas. |
+| Quem gerou e quem aprovou o pacote? | Pacotes gerados apenas pela integração contínua a partir de uma tag assinada e aprovados conforme a [ADR-012](#adr-012--assinatura-e-publicação-dos-pacotes). Ações de terceiros fixadas por hash de commit e permissões mínimas no fluxo. |
+
+**Regras de dependências** — Comandos e configuração no [guia de ferramentas](FERRAMENTAS.md).
+
+- **Avisos** — `unmaintained = "all"`, `unsound = "all"` e `yanked = "deny"`. O padrão do `cargo-deny` só reprova avisos de crates sem manutenção ou com falhas de segurança de memória quando são dependências diretas, e apenas alerta sobre versões retiradas. Cada exceção registra o ID, o motivo e uma data de validade.
+- **Origem** — `unknown-registry = "deny"` e `unknown-git = "deny"`.
+- **Espera de 7 dias** — `.cargo/config.toml` define `global-min-publish-age = "7 days"` em `[registry]`, recurso estável desde o Cargo 1.100. Versões recém-publicadas, onde um pacote comprometido costuma ser descoberto, ficam fora da resolução. Versões já presentes no `Cargo.lock` continuam aceitas. Uma correção de segurança urgente pode usar `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow` somente naquela atualização, com registro na revisão.
+
+Situação em 16/12/2026, com o `Cargo.lock` de um aplicativo mínimo com `eframe` 0.38.1 (422 pacotes externos, somando todos os sistemas):
+
+- Nenhuma vulnerabilidade conhecida na base RustSec. Há quatro avisos de crates sem manutenção: `ttf-parser`, `zvariant`, `zvariant_derive` e `zbus_names`. Chegam por `winit` e AccessKit em Linux e precisarão de exceção até que o `eframe` os substitua.
+- A espera de 7 dias recusa o `eframe` 0.38.1 até 22/12/2026. Enquanto isso, vale a versão 0.38.0, conforme a [ADR-013](#adr-013--egui-0380-até-22122026). Ela traz 425 pacotes externos, os mesmos quatro avisos e nenhum pacote com menos de 7 dias.
+
+**Adiados** — `cargo-vet` exige que uma pessoa revise ou isente cada versão. As auditorias públicas cobrem por volta de 39 dos 422 pacotes na versão exata, e isentar o restante não traria garantia. Reavaliar quando houver um segundo revisor. `cargo-geiger` conta usos de `unsafe` nas dependências, mas não diz se são incorretos: serve para comparar candidatas, não para reprovar uma entrega.
+
+**Fronteiras de confiança** — São entradas não confiáveis: arquivos `.aio`, `.bak` e de recuperação, preferências, caminhos recebidos pelo sistema e texto colado. Todas têm limite de tamanho, leitura estrita e erro tipado. O aplicativo não abre conexões de rede nem executa conteúdo de projetos.
+
+**Registro local** — Usar `tracing` com arquivo rotativo de até 5 MiB no diretório de dados do aplicativo. Registrar versão, códigos de diagnóstico, duração de operações e pânicos. Não registrar rótulos, conteúdo de projetos nem caminhos completos. O arquivo só sai do computador se o usuário o enviar, como afirma o [aviso](../LICENSES/AVISOS.md).
+
+**Alternativas e consequências** — Processos formais de certificação foram descartados: o aviso exclui o uso em funções de segurança. O custo é manter a matriz, os avisos de licença e as versões fixadas a cada entrega. O aplicativo mínimo com `eframe` 0.38.1 já traz 275 pacotes em Linux, o maior item a auditar. Suas licenças declaradas são permissivas ou oferecem opção permissiva, e as fontes incluídas pedem também os avisos OFL-1.1 e Ubuntu Font.
+
+**Verificação** — Antes da primeira entrega, percorrer um CA do requisito ao teste, ao commit e ao pacote usando apenas o repositório. A espera de 7 dias foi testada com o Cargo 1.100.1. Os avisos foram conferidos por um script contra a base RustSec, não pelo `cargo deny`. `cargo-deny`, `cargo-audit`, `cargo-auditable` e as ferramentas de SBOM e de avisos de licença ainda não foram executados neste projeto.
+
+## ADR-012 — Assinatura e publicação dos pacotes
+
+**Contexto** — Quem baixa o ArgIO precisa saber que o pacote foi aprovado pelo projeto e não mudou no caminho. Um hash publicado ao lado do pacote não basta: quem trocar um troca o outro.
+
+**Decisão proposta** — Usar duas camadas obrigatórias e uma opcional. Uma não substitui a outra.
+
+| Camada | Responde | Onde |
+| --- | --- | --- |
+| Assinatura do sistema | O sistema operacional reconhece quem publicou? | Authenticode em Windows; Developer ID e notarização em macOS |
+| `minisign` | O projeto aprovou exatamente estes arquivos, nesta versão? | Todos os pacotes, inclusive Linux e ZIP |
+| Atestado do GitHub (opcional) | Qual commit e qual fluxo geraram o arquivo? | Repositório público, ou privado com GitHub Enterprise Cloud |
+
+O `minisign` não evita os alertas do SmartScreen nem do Gatekeeper, que desconhecem essa assinatura.
+
+**O que é assinado** — Um único `SHA256SUMS`, com os pacotes, o SBOM e os avisos de licença. O comentário confiável da assinatura contém o nome e a versão, como `argio 0.2.0`. Assinar cada pacote em separado foi descartado: no teste, um pacote antigo renomeado para a versão nova passou na verificação. Com a lista e a conferência da versão, foi recusado.
+
+**Chave**
+
+- Criada com senha (`minisign -G`) e usada somente no computador de quem aprova a entrega. Nunca entra na integração contínua. Assim, invadir o GitHub não basta para publicar um pacote com assinatura válida.
+- Duas cópias de segurança fora da rede, em locais diferentes. A senha fica separada delas.
+- A chave pública fica no repositório e em pelo menos um canal fora do GitHub.
+- O `minisign` não tem validade nem revogação. Em troca planejada, a chave antiga assina a nova. Em vazamento, anunciar em todos os canais, retirar os pacotes afetados e assinar novamente com outra chave.
+
+**Sequência de publicação**
+
+1. Criar a tag assinada. A integração contínua testa e compila com `--locked`.
+2. Aplicar a assinatura do sistema. Em macOS, notarizar e anexar o comprovante. Esta etapa altera os arquivos e, por isso, vem antes dos hashes.
+3. Gerar SBOM, avisos e `SHA256SUMS`. Mostrar os hashes no registro da execução e anexar tudo a um rascunho de publicação.
+4. Quem aprova baixa o rascunho, compara os hashes com o registro da execução, confere o commit da tag e executa o exercício de referência.
+5. Assinar no próprio computador: `minisign -S -s argio.key -m SHA256SUMS -t 'argio 0.2.0'`.
+6. Anexar `SHA256SUMS.minisig`, executar a verificação abaixo em outro computador e publicar. Ativar no GitHub as publicações imutáveis, que bloqueiam a troca de arquivos e da tag.
+
+**Verificação por quem baixa** — Em Linux, com `CHAVE` obtida fora da página de download:
+
+```sh
+[ "$(minisign -V -Q -P "$CHAVE" -m SHA256SUMS)" = "argio $versao" ] &&
+  sha256sum -c --strict --ignore-missing SHA256SUMS
+```
+
+Em macOS e Windows, a conferência do hash usa `shasum -a 256` e `Get-FileHash`. As instruções para os três sistemas acompanham cada entrega.
+
+**Alternativas e consequências**
+
+- **GPG** — Exige mais gestão de chaves para o mesmo resultado. Passa a ser necessário se houver repositório próprio de `.rpm` ou `.deb`.
+- **Sigstore/cosign sem chave** — Dispensa guardar chave, mas vincula a confiança à conta do GitHub e, por padrão, registra a assinatura em um log público. Cobre a mesma pergunta que o atestado.
+- **Chave `minisign` na integração contínua** — Automatiza a entrega, mas quem controlar o fluxo também assina.
+
+O custo é uma etapa manual por entrega. A assinatura prova aprovação, não que a compilação esteja limpa. Comparar com uma compilação independente do mesmo commit reduziria esse risco e fica para depois da primeira versão.
+
+O aplicativo não busca atualizações nem verifica assinaturas. Atualização automática exigiria nova ADR, com proteção contra a oferta de versões antigas.
+
+**Pendências**
+
+- **Windows** — Serviço ou certificado a definir. Preços, restrições e perguntas em aberto estão na [questão sobre o certificado](issues/certificado-windows.md). Um certificado em token USB mudaria a etapa 2, pois não pode ser usado nas máquinas do GitHub Actions.
+- **macOS** — Conta Apple Developer.
+- **Repositório** — Público ou privado, o que define se o atestado estará disponível.
+
+**Verificação** — Executar [CA-29](PRD.md#cenários-de-aceite) em cada entrega. Em Linux, com `minisign` 0.12 e chave descartável, os comandos acima aceitaram o pacote íntegro e recusaram pacote alterado, lista alterada, versão antiga renomeada e assinatura ausente. Windows, macOS, as assinaturas do sistema e o fluxo no GitHub não foram testados.
+
+## ADR-013 — egui 0.38.0 até 22/12/2026
+
+**Contexto** — A [ADR-010](#adr-010--interface-com-egui-0381) escolheu o `egui` 0.38.1, publicado em 15/12/2026. A espera de 7 dias da [ADR-011](#adr-011--auditoria-e-cadeia-de-suprimentos) recusa essa versão até 22/12/2026.
+
+**Decisão** — Começar com `eframe = "=0.38.0"` e trocar para `=0.38.1` em 22/12/2026, a partir das 14:22 UTC, quando o último pacote da família completa 7 dias. O restante da ADR-010 continua valendo. Não usar a exceção da espera, pois a troca não corrige falha de segurança.
+
+**Como atualizar**
+
+1. Trocar `=0.38.0` por `=0.38.1` em `argio-desktop`.
+2. Executar `cargo update -p eframe`. Se o Cargo responder `too new`, o prazo ainda não venceu.
+3. Conferir que o `Cargo.lock` mudou somente os dez pacotes da família: `ecolor`, `eframe`, `egui`, `egui-wgpu`, `egui-winit`, `egui_glow`, `egui_system_font_provider`, `emath`, `epaint` e `epaint_default_fonts`.
+4. Executar as verificações de toda mudança do [guia de ferramentas](FERRAMENTAS.md#em-toda-mudança) e abrir a janela nos sistemas disponíveis.
+5. Marcar a ADR-013 como cumprida na tabela de estado, com a data.
+
+Se aparecer um aviso de segurança ou a versão for retirada antes da data, permanecer na 0.38.0 e reavaliar.
+
+**Alternativas e consequências** — Usar a exceção permitiria a 0.38.1 hoje, mas abriria mão da espera no primeiro uso. Deixar a versão livre (`0.38`) também funcionaria, porém a troca ocorreria em qualquer `cargo update`, sem conferência. O código-fonte das duas versões difere pouco: documentação, captura de tela mais rápida e uma opção exclusiva de Windows, desligada por padrão.
+
+**Verificação** — Com o Cargo 1.100.1 em Linux, a 0.38.0 foi resolvida sob a regra e passou em `cargo check`. A troca foi recusada com a espera de 7 dias. Com a espera reduzida a 1 dia para simular o prazo vencido, só os dez pacotes mudaram e a 0.38.1 passou em `cargo check`. Nenhuma das duas foi executada com janela.

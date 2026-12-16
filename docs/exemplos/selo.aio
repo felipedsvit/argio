@@ -1,0 +1,239 @@
+{
+  "format": "aio",
+  "version": 1,
+  "components": [
+    {
+      "id": "g1",
+      "type": "source.dc2",
+      "label": "G1",
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "params": {}
+    },
+    {
+      "id": "s0",
+      "type": "button.momentary.nc",
+      "label": "S0",
+      "x": 10,
+      "y": 4,
+      "rotation": 0,
+      "params": {}
+    },
+    {
+      "id": "s1",
+      "type": "button.momentary.no",
+      "label": "S1",
+      "x": 10,
+      "y": 10,
+      "rotation": 0,
+      "params": {}
+    },
+    {
+      "id": "k1",
+      "type": "coil.relay",
+      "label": "K1",
+      "x": 10,
+      "y": 18,
+      "rotation": 0,
+      "params": {}
+    },
+    {
+      "id": "k1-selo",
+      "type": "contact.aux.no",
+      "label": "K1.2",
+      "x": 18,
+      "y": 10,
+      "rotation": 0,
+      "params": {},
+      "coil": "k1"
+    },
+    {
+      "id": "k1-lamp",
+      "type": "contact.aux.no",
+      "label": "K1.1",
+      "x": 26,
+      "y": 10,
+      "rotation": 0,
+      "params": {},
+      "coil": "k1"
+    },
+    {
+      "id": "h1",
+      "type": "lamp.pilot",
+      "label": "H1",
+      "x": 26,
+      "y": 18,
+      "rotation": 0,
+      "params": {}
+    }
+  ],
+  "junctions": [
+    {
+      "id": "j-pos",
+      "x": 10,
+      "y": 0
+    },
+    {
+      "id": "j-a",
+      "x": 10,
+      "y": 7
+    },
+    {
+      "id": "j-b",
+      "x": 10,
+      "y": 15
+    },
+    {
+      "id": "j-neg",
+      "x": 10,
+      "y": 24
+    }
+  ],
+  "wires": [
+    {
+      "id": "w01",
+      "from": {
+        "component": "g1",
+        "terminal": "+"
+      },
+      "to": {
+        "junction": "j-pos"
+      },
+      "points": []
+    },
+    {
+      "id": "w02",
+      "from": {
+        "junction": "j-pos"
+      },
+      "to": {
+        "component": "s0",
+        "terminal": "1"
+      },
+      "points": []
+    },
+    {
+      "id": "w03",
+      "from": {
+        "junction": "j-pos"
+      },
+      "to": {
+        "component": "k1-lamp",
+        "terminal": "1"
+      },
+      "points": []
+    },
+    {
+      "id": "w04",
+      "from": {
+        "component": "s0",
+        "terminal": "2"
+      },
+      "to": {
+        "junction": "j-a"
+      },
+      "points": []
+    },
+    {
+      "id": "w05",
+      "from": {
+        "junction": "j-a"
+      },
+      "to": {
+        "component": "s1",
+        "terminal": "1"
+      },
+      "points": []
+    },
+    {
+      "id": "w06",
+      "from": {
+        "junction": "j-a"
+      },
+      "to": {
+        "component": "k1-selo",
+        "terminal": "1"
+      },
+      "points": []
+    },
+    {
+      "id": "w07",
+      "from": {
+        "component": "s1",
+        "terminal": "2"
+      },
+      "to": {
+        "junction": "j-b"
+      },
+      "points": []
+    },
+    {
+      "id": "w08",
+      "from": {
+        "component": "k1-selo",
+        "terminal": "2"
+      },
+      "to": {
+        "junction": "j-b"
+      },
+      "points": []
+    },
+    {
+      "id": "w09",
+      "from": {
+        "junction": "j-b"
+      },
+      "to": {
+        "component": "k1",
+        "terminal": "A1"
+      },
+      "points": []
+    },
+    {
+      "id": "w10",
+      "from": {
+        "component": "k1-lamp",
+        "terminal": "2"
+      },
+      "to": {
+        "component": "h1",
+        "terminal": "X1"
+      },
+      "points": []
+    },
+    {
+      "id": "w11",
+      "from": {
+        "component": "k1",
+        "terminal": "A2"
+      },
+      "to": {
+        "junction": "j-neg"
+      },
+      "points": []
+    },
+    {
+      "id": "w12",
+      "from": {
+        "component": "h1",
+        "terminal": "X2"
+      },
+      "to": {
+        "junction": "j-neg"
+      },
+      "points": []
+    },
+    {
+      "id": "w13",
+      "from": {
+        "junction": "j-neg"
+      },
+      "to": {
+        "component": "g1",
+        "terminal": "-"
+      },
+      "points": []
+    }
+  ]
+}

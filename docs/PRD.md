@@ -1,0 +1,193 @@
+# ArgIO — Requisitos do produto
+
+**Estado** — Proposta para a primeira versão desktop · 16 de dezembro de 2026
+
+**Documentos relacionados** — [Análise inicial](ANALISE_ARGIO.md) · [Catálogo de componentes](componentes.md) · [Modelo de domínio](DDD.md) · [Decisões de arquitetura](ADR.md)
+
+## Objetivo
+
+O ArgIO deve permitir que uma pessoa desenhe um esquema de comando elétrico, acione seus botões e observe a resposta de relés e lâmpadas. Ela deve conseguir salvar o esquema, abri-lo em outro sistema operacional e repetir o mesmo experimento.
+
+O público inicial proposto inclui estudantes, instrutores e técnicos de automação. Ao acionar um botão, essas pessoas precisam identificar quais dispositivos mudaram de estado. Se o circuito não puder ser simulado, precisam localizar a causa no desenho e saber como corrigi-la.
+
+## Experiência de referência
+
+O primeiro exercício usa uma fonte de dois polos, um botão momentâneo S1, a bobina do relé K1, um contato auxiliar K1.1 e uma lâmpada H1.
+
+1. Criar um projeto e desenhar dois ramos entre os polos da fonte. No primeiro, colocar S1 em série com a bobina K1. No segundo, colocar K1.1 em série com H1.
+2. Escolher o tipo normalmente aberto para S1 e K1.1. Associar o contato K1.1 à bobina K1 pelo painel de propriedades.
+3. Iniciar a simulação. A bobina começa desenergizada, o contato aberto e a lâmpada apagada.
+4. Manter S1 pressionado. A bobina energiza, o contato fecha e a lâmpada acende. Soltar S1 devolve os três elementos ao estado inicial.
+5. Parar, salvar e reabrir o projeto. Repetir a sequência e obter os mesmos resultados.
+
+## Escopo da primeira versão
+
+O [catálogo](componentes.md) reúne 19 categorias. O recorte abaixo cobre o exercício de referência e um circuito de selo, no qual o relé continua energizado após soltar o botão de partida.
+
+| Categoria do catálogo | Elementos com simulação proposta | Comportamento observável |
+| --- | --- | --- |
+| 1 · Alimentações | Uma fonte ideal com polos `+` e `−` | Define a alimentação e o retorno dos ramos. |
+| 7 · Contatos | Auxiliares normalmente abertos (NA) e normalmente fechados (NF) | Mudam de posição conforme a bobina associada. |
+| 8 · Acionamentos | Botões momentâneos NA e NF | Mudam de posição enquanto pressionados e voltam ao repouso quando soltos. |
+| 10 · Bobinas e sinalizações | Bobina de relé monoestável e lâmpada piloto | Indicam se cada carga está alimentada. Uma bobina pode comandar vários contatos. |
+| 19 · Cabos e conexões | Fios e junções explícitas | Formam caminhos e derivações. Um cruzamento sem junção mantém os fios independentes. |
+
+A simulação inicial representa estados lógicos de comando. O modelo admite ramos em paralelo com uma carga por caminho e contatos em série ou em paralelo. Não calcula tensão, corrente, potência ou tempo de atuação.
+
+O editor verifica a estrutura e o estado de repouso antes de iniciar. Um curto ou uma ligação em série que só apareça após um acionamento encerra a simulação no momento em que surgir, com o trecho destacado. O aplicativo não testa antecipadamente todas as combinações de estados.
+
+Bobinas são atualizadas simultaneamente. Um circuito real que se resolveria por corrida entre relés, como um intertravamento cruzado acionado pelo mesmo botão, é informado como sem estado estável.
+
+### Regras de montagem
+
+- **Fonte** — A simulação exige exatamente uma fonte. Com nenhuma ou mais de uma, o esquema pode ser salvo, mas não executado.
+- **Terminais obrigatórios** — Os dois polos da fonte e os dois terminais de cada contato, botão, bobina e lâmpada precisam de pelo menos um fio. Uma ponta de fio solta em uma junção gera aviso e não impede a execução.
+- **Rótulos** — São únicos no projeto. O editor recusa uma renomeação repetida. Um arquivo com rótulos repetidos pode ser aberto, mas precisa de correção antes da simulação.
+- **Tamanho** — Um projeto comporta até 5.000 componentes, 10.000 junções, 20.000 fios, 256 pontos por fio e 100.000 pontos de fio no total. Uma edição que ultrapasse um limite é recusada com explicação.
+- **Vínculo de contato** — Um contato ainda sem bobina pode ser salvo e reaberto para edição. Se o arquivo informar um vínculo, ele deve apontar para uma bobina existente. Um vínculo inválido impede a abertura e preserva o projeto atual.
+
+Temporizadores, motores, proteções, eletrônica de potência, lógica programável, Ladder, GRAFCET, CLPs, pneumática, 3D e ferramentas avançadas de desenho ficam para versões futuras. Cada nova família precisará de um circuito de referência e de resultados esperados.
+
+## Requisitos funcionais
+
+| ID | O usuário deve conseguir | Critério de aceite |
+| --- | --- | --- |
+| RF-01 | Criar, abrir, salvar e salvar como, em arquivos `.aio` | Reabrir preserva os componentes, parâmetros, rótulos, posições, orientações, fios, junções e associações. É possível salvar um esquema ainda incompleto. |
+| RF-02 | Montar o esquema em uma área 2D com grade, zoom e deslocamento | Inserir, selecionar, mover, girar e remover símbolos. Os fios acompanham os terminais ao mover ou girar um símbolo. |
+| RF-03 | Traçar fios com encaixe nos terminais e criar derivações | Uma junção visível une os fios. Inserir uma junção em um cruzamento divide os dois fios e os une em uma única operação reversível. Mover um segmento sobre outro fio não cria ligação acidental. |
+| RF-04 | Configurar componentes e associar contatos a uma bobina | Renomear K1 preserva os vínculos. Remover a bobina deixa os contatos afetados identificados para correção. |
+| RF-05 | Desfazer e refazer edições | Desfazer uma remoção restaura o componente, os fios e os vínculos em uma única operação. Um arraste completo ocupa uma etapa no histórico. |
+| RF-06 | Verificar o esquema antes de simular | O aplicativo indica a causa e o local de cada erro. Terminais obrigatórios soltos, vínculos ausentes, elementos elétricos sem modelo, fonte ausente ou repetida e rótulos repetidos impedem a execução. |
+| RF-07 | Iniciar, interagir e parar | Durante a execução, os botões respondem ao usuário e a edição estrutural fica bloqueada. Shift+clique trava um botão pressionado até um novo clique, o que permite manter vários acionados. Perder o foco da janela ou soltar o ponteiro fora dela libera todos os botões não travados em um único evento. Parar descarta os estados simulados e libera a edição. |
+| RF-08 | Interpretar os resultados | O desenho distingue contatos abertos e fechados, bobinas energizadas e lâmpadas acesas por forma ou texto, além da cor. A simulação informa quando não encontra um estado estável. |
+| RF-09 | Usar o editor somente com o teclado | Todas as operações de RF-01 a RF-08 têm caminho por teclado, com foco sempre visível. |
+| RF-10 | Recuperar trabalho após encerramento inesperado | Ao reiniciar, o aplicativo oferece a cópia de recuperação, inclusive de um projeto nunca salvo. |
+| RF-11 | Escolher o idioma da interface pelo teclado ou pelo mouse | A troca é imediata, funciona sem internet e vale nas próximas sessões. O usuário pode voltar a seguir o idioma do sistema. |
+
+## Internacionalização (i18n)
+
+A primeira versão oferece **Português (Brasil)** (`pt-BR`), **Español** (`es`) e **English** (`en`). Os três idiomas acompanham todos os pacotes do ArgIO.
+
+- **Primeira abertura** — Seguir o idioma do sistema. Usar português do Brasil para as variantes de português, espanhol para as de espanhol e inglês para as de inglês. Se o sistema indicar outro idioma ou não informar uma preferência, usar inglês.
+- **Preferências** — Em *Preferências → Idioma*, apresentar a opção *Seguir o sistema* e listar cada idioma pelo nome no próprio idioma. A escolha manual vale para todos os projetos daquele usuário.
+- **Cobertura** — Traduzir menus, ferramentas, dicas, catálogo de componentes, propriedades, estados da simulação, avisos, diagnósticos, recuperação e nomes acessíveis definidos pelo ArgIO. Diálogos nativos do sistema seguem o idioma do sistema operacional.
+- **Tradução ausente** — Exibir em inglês apenas a mensagem que faltar. Manter o restante da interface no idioma escolhido, conforme a [ADR-007](ADR.md#adr-007--internacionalização-da-interface-i18n).
+- **Continuidade** — Trocar o idioma preserva a seleção, o histórico de edição e a sessão de simulação. O projeto mantém os textos digitados pelo usuário, os identificadores, os valores e os vínculos. A troca por si só não marca o projeto como alterado.
+- **Legibilidade** — Em cada idioma, os comandos devem continuar acessíveis pelo teclado e os textos devem permanecer legíveis com escala de 200%. Os atalhos mantêm as mesmas ações.
+
+## Acessibilidade, desempenho e salvamento automático
+
+Os valores abaixo são propostas para a primeira versão.
+
+### Teclado e acessibilidade
+
+| Ação | Atalho (`Cmd` no lugar de `Ctrl` no macOS) |
+| --- | --- |
+| Novo, abrir, salvar, salvar como | `Ctrl+N`, `Ctrl+O`, `Ctrl+S`, `Ctrl+Shift+S` |
+| Desfazer, refazer | `Ctrl+Z`, `Ctrl+Shift+Z` |
+| Alternar entre painéis e área de desenho | `F6` |
+| Percorrer componentes e terminais | `Tab`, `Shift+Tab` |
+| Mover a seleção; girar; remover | Setas; `R`; `Delete` |
+| Abrir o catálogo para inserir | `Insert` ou `A` |
+| Iniciar um fio no terminal em foco; concluir; cancelar | `W`; `Enter`; `Esc` |
+| Iniciar e parar a simulação | `F5`, `Shift+F5` |
+| Pressionar botão em foco; travar ou destravar | Segurar `Espaço`; `Shift+Espaço` |
+| Ligar ou desligar o cursor de grade; movê-lo | `C`; setas |
+| Inserir junção no cursor | `J` |
+
+Atalhos de um único caractere só funcionam com o foco na área de desenho.
+
+- Contraste mínimo de 4,5:1 para texto e 3:1 para símbolos e indicador de foco, tomando a WCAG 2.2 nível AA como referência.
+- Interface utilizável com escala de 200%.
+- Painéis, menus e diagnósticos expostos a leitores de tela. A navegação do desenho por leitor de tela usa nós AccessKit criados pelo aplicativo sobre o `egui` ([ADR-010](ADR.md#adr-010--interface-com-egui-0381)) e é validada no protótipo.
+
+### Desempenho
+
+Medir em um computador com 4 núcleos, 8 GB de RAM e vídeo integrado, com um projeto de 500 componentes e 1.000 fios.
+
+| Operação | Limite |
+| --- | --- |
+| Iniciar o aplicativo | 3 s |
+| Abrir ou salvar o projeto | 1 s |
+| Quadro ao arrastar, ampliar ou deslocar (percentil 95) | 33 ms |
+| Resposta a um acionamento na simulação | 100 ms |
+
+### Salvamento automático
+
+- Havendo alterações ainda não copiadas, gravar a cada 60 segundos uma cópia de recuperação no diretório de dados do aplicativo, com a gravação atômica da [ADR-005](ADR.md). O arquivo do usuário só muda quando ele salva.
+- A gravação não interrompe a edição.
+- Apagar a cópia após salvar com sucesso ou descartar explicitamente as alterações.
+- Ao iniciar, oferecer recuperar ou descartar. Uma cópia inválida é informada e não impede a abertura do aplicativo.
+
+## Qualidade e distribuição
+
+- **Reprodutibilidade** — O mesmo projeto com a mesma sequência de ações produz os mesmos estados em todas as plataformas. A velocidade de desenho da tela não altera o resultado.
+- **Integridade** — Se a abertura falhar, o projeto atual permanece acessível. Uma falha ao salvar preserva o último arquivo válido. O aplicativo avisa sobre alterações pendentes antes de descartar o trabalho.
+- **Operação local** — A edição, a simulação e a gravação de projetos devem funcionar sem conexão à internet.
+- **Origem verificável** — Cada entrega permite conferir, sem conta nem serviço externo, que os pacotes foram aprovados pelo projeto e pertencem à versão anunciada, conforme a [ADR-012](ADR.md#adr-012--assinatura-e-publicação-dos-pacotes).
+
+| Sistema | Entregas solicitadas | Verificação por entrega |
+| --- | --- | --- |
+| Windows | `.zip` e `.msi` | Extrair o ZIP ou instalar o MSI, iniciar e executar o exercício de referência. |
+| Linux | `.rpm`, `.deb` e `.AppImage` | Instalar o pacote na distribuição correspondente ou iniciar o AppImage e executar o exercício. |
+| macOS | Apple Silicon e Universal | Executar a edição Apple Silicon em ARM64 e a Universal em ARM64 e x86_64. Repetir o exercício em cada caso. |
+
+## Cenários de aceite
+
+| ID | Ação | Resultado esperado |
+| --- | --- | --- |
+| CA-01 | Executar o exercício de referência e trocar K1.1 de NA para NF entre execuções. | Com NA, H1 acende ao pressionar S1. Com NF, H1 inicia acesa, apaga ao pressionar e reacende ao soltar. |
+| CA-02 | Adicionar um contato NA K1.2 em paralelo com S1 e um botão de parada NF em série com o conjunto, no ramo da bobina. | Após pressionar e soltar S1, H1 permanece acesa. Pressionar e soltar a parada mantém H1 apagada até uma nova partida. |
+| CA-03 | Cruzar dois fios independentes, inserir uma junção e desfazer. | As redes permanecem separadas no cruzamento, unem-se com a junção e voltam a se separar ao desfazer. |
+| CA-04 | Remover a bobina K1, tentar simular e desfazer a remoção. | O diagnóstico identifica os contatos sem bobina. Desfazer recupera as associações e permite repetir o exercício. |
+| CA-05 | Usar um contato NF de K1 em série com a própria bobina como único comando. | O aplicativo identifica a oscilação, encerra o cálculo e permite corrigir o circuito. O selo válido de CA-02 continua funcionando. |
+| CA-06 | Salvar o circuito de selo, abri-lo em outro sistema e repetir CA-02. Tentar abrir depois um arquivo corrompido. | O circuito reaberto começa em repouso e responde da mesma forma. O erro de leitura mantém o projeto aberto intacto. |
+| CA-07 | Tentar simular uma ligação direta entre os polos da fonte ou duas cargas em série. | O aplicativo distingue o conflito entre polos da configuração fora do modelo e destaca o trecho afetado. |
+| CA-08 | Montar um curto e, em outro projeto, uma ligação em série que só se formem ao pressionar um botão. Iniciar e pressionar. | A simulação inicia, encerra no acionamento, destaca o trecho e libera a edição. |
+| CA-09 | Travar um botão com Shift+clique e pressionar outro. Depois, pressionar um botão sem travar e tirar o foco da janela. | Os dois ficam acionados juntos. Ao perder o foco, só o botão não travado é liberado. |
+| CA-10 | Com duas bobinas, cada uma em série com o contato NF da outra, acionar ambas pelo mesmo botão. | O aplicativo informa que não há estado estável e cita a possibilidade de corrida entre relés. |
+| CA-11 | Sem usar o mouse, montar, simular e salvar o exercício de referência. | Todas as etapas são concluídas, com foco visível. |
+| CA-12 | Alterar um projeto, esperar 60 segundos, encerrar o processo à força e reiniciar. | A cópia de recuperação é oferecida com as alterações. O arquivo salvo antes permanece igual. |
+| CA-13 | Executar as medições de desempenho no projeto de referência. | Todos os limites são atendidos. |
+| CA-14 | Sem internet, testar a primeira abertura com o sistema em `pt-PT`, `es-MX`, `en-US` e `fr-FR`. Escolher outro idioma pelo teclado, reiniciar e voltar a seguir o sistema. | Os idiomas iniciais são, respectivamente, `pt-BR`, `es`, `en` e `en`. A escolha manual é imediata, persiste na reinicialização e pode ser revertida. |
+| CA-15 | Abrir o [circuito de selo](exemplos/selo.aio), acionar e soltar S1, trocar o idioma e depois pressionar S0. | H1 permanece acesa durante a troca e apaga com S0. Os rótulos e vínculos permanecem intactos. Ao parar, o arquivo continua sem alterações pendentes e o histórico permanece igual. |
+| CA-16 | Repetir CA-04 com escala de 200% e alternar entre os três idiomas com o diagnóstico visível. Em uma execução de teste, omitir a tradução em espanhol desse diagnóstico. | A mensagem e o nome acessível mudam de idioma e identificam os mesmos contatos. O texto fica legível. No teste de falha, apenas o diagnóstico aparece em inglês, sem expor chaves internas. |
+| CA-17 | No circuito de selo, manter S1 pressionado, pressionar também S0 e tirar o foco da janela, sem travar nenhum botão. | S0 e S1 voltam juntos ao repouso. K1 permanece desenergizada e H1 apagada até uma nova partida, independentemente da ordem dos componentes. |
+| CA-18 | Em cópias do circuito de selo, remover o campo `coil` de K1.2, apontá-lo para a lâmpada `h1` ou indicar um ID inexistente. | A primeira cópia abre e pode ser salva, mas a simulação exige corrigir K1.2. As demais são recusadas na abertura e o documento ativo permanece intacto. |
+| CA-19 | Sem mouse, cruzar dois fios, posicionar o cursor no cruzamento e inserir uma junção. Digitar `R`, `A` e `W` no campo de rótulo. | A junção é criada e pode ser desfeita. No campo, as letras são só texto. |
+| CA-20 | Atrasar a gravação em teste, salvar e editar antes de ela terminar. | A interface continua respondendo e o projeto permanece com alterações pendentes. |
+| CA-21 | Abrir duas instâncias, alterar projetos diferentes, encerrar uma à força e abrir uma terceira. | Só a cópia da instância encerrada é oferecida. A da instância ativa não é alterada. |
+| CA-22 | Alterar por fora o arquivo aberto e mandar salvar. | O aplicativo avisa e não sobrescreve sem confirmação. |
+| CA-23 | Manter um botão pressionado pelo teclado, clicar nele e soltar o ponteiro. | O botão continua pressionado até soltar a tecla. |
+| CA-24 | No circuito de selo, arrastar K1, girá-lo 90° e renomeá-lo para K9. Desfazer três vezes. | Fios e contatos continuam ligados após cada passo. Cada ação ocupa uma etapa, e o documento final é idêntico ao inicial. |
+| CA-25 | Ver o circuito de selo em escala de cinza, em repouso e com S1 pressionado. | Contatos abertos e fechados, bobina energizada e lâmpada acesa são distinguíveis por forma ou texto. |
+| CA-26 | Tentar simular sem fonte, com duas fontes, com rótulos repetidos e com um terminal solto. | Cada caso tem diagnóstico próprio, que aponta os elementos quando existem. O documento continua editável. |
+| CA-27 | Em teste, encerrar a thread de gravação durante um salvamento e salvar de novo. | O aplicativo informa a falha, mantém as alterações pendentes e conclui o segundo salvamento. |
+| CA-28 | Gravar e reabrir um projeto no limite de todas as contagens. Tentar excedê-las. Tentar salvar sobre um arquivo somente leitura. | O projeto reabre igual. A edição excedente e a gravação são recusadas sem alterar o documento nem o arquivo. |
+| CA-29 | Verificar os pacotes de uma entrega com a chave pública do projeto. Repetir com um pacote alterado, uma lista de hashes alterada, um pacote antigo renomeado para a versão nova e sem a assinatura. | A entrega íntegra é aceita. Os outros quatro casos são recusados. |
+
+### Rastreabilidade
+
+| Requisito | Cenários |
+| --- | --- |
+| RF-01 | CA-06, CA-18, CA-22, CA-27, CA-28 |
+| RF-02 | CA-24 |
+| RF-03 | CA-03, CA-19 |
+| RF-04 | CA-04, CA-18, CA-24 |
+| RF-05 | CA-03, CA-04, CA-24 |
+| RF-06 | CA-04, CA-07, CA-26 |
+| RF-07 | CA-01, CA-02, CA-08, CA-09, CA-17, CA-23 |
+| RF-08 | CA-05, CA-10, CA-25 |
+| RF-09 | CA-11, CA-19 |
+| RF-10 | CA-12, CA-21 |
+| RF-11 | CA-14, CA-15, CA-16 |
+| Desempenho | CA-13, CA-20 |
+| Distribuição | CA-29 |
+
+Todo requisito novo entra nesta tabela com ao menos um cenário, conforme a [ADR-011](ADR.md#adr-011--auditoria-e-cadeia-de-suprimentos).
+
+O aceite da primeira versão exige que os cenários CA-01 a CA-29 passem e que cada entrega tenha um registro do sistema, arquitetura, versão testada, idiomas verificados e resultado do exercício de referência.
+
+## Pontos a confirmar
+
+O público, o recorte de componentes e a fidelidade lógica são propostas para a primeira versão. Antes de publicar os pacotes, definir os sistemas e distribuições mínimos, as arquiteturas de Windows e Linux, a licença do projeto, a contratação dos certificados de assinatura e da conta Apple Developer. O `.dmg` para macOS é a proposta registrada na [ADR-006](ADR.md). Também falta confirmar a convenção gráfica dos símbolos.

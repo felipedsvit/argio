@@ -1,0 +1,154 @@
+# ArgIO — Ferramentas de segurança, qualidade e diagnóstico
+
+Este guia explica como usar cada ferramenta. Os motivos das escolhas estão na [ADR-009](ADR.md#adr-009--padrões-de-código-e-testes), na [ADR-011](ADR.md#adr-011--auditoria-e-cadeia-de-suprimentos) e na [ADR-012](ADR.md#adr-012--assinatura-e-publicação-dos-pacotes).
+
+As versões são as publicadas em 16/12/2026. Os comandos do `minisign` e da espera de 7 dias foram executados neste projeto. Os demais seguem a documentação de cada ferramenta e ainda precisam ser confirmados na primeira execução.
+
+## Resumo
+
+| Ferramenta | Quando | Bloqueia |
+| --- | --- | --- |
+| `cargo fmt`, `cargo clippy` | Toda mudança | Sim |
+| `cargo deny` 0.22.3 | Toda mudança | Sim |
+| Espera de 7 dias do Cargo | Toda atualização de dependência | Sim |
+| `criterion` | Antes de uma entrega e ao mexer no motor ou no leitor | Não |
+| `cargo-fuzz` 0.13.2 | Toda semana | Não; abre correção |
+| `cargo-auditable` 0.7.8 | Toda entrega | Sim |
+| `cargo audit bin` (`cargo-audit` 0.23.0) | Toda entrega e toda semana | Sim na entrega |
+| `minisign` 0.12 | Toda entrega | Sim |
+| `cargo flamegraph`, `perf`, Instruments, `heaptrack`, `dhat`, `cargo-bloat`, `cargo-llvm-lines` | Somente quando houver problema | Não |
+
+## Em toda mudança
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets --all-features --locked -- -D warnings
+cargo test --locked
+cargo deny check
+```
+
+O `cargo deny` confere vulnerabilidades, licenças, origem e crates proibidos. Por isso, não é preciso rodar também `cargo audit` sobre o `Cargo.lock`.
+
+### Espera de 7 dias
+
+Em `.cargo/config.toml`:
+
+```toml
+[registry]
+global-min-publish-age = "7 days"
+```
+
+O Cargo ignora versões mais novas que isso ao resolver dependências e aceita as que já estão no `Cargo.lock`. Exceção para correção de segurança urgente, só no comando da atualização e registrada na revisão:
+
+```sh
+CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo update -p <crate>
+```
+
+## Toda semana
+
+**`cargo-fuzz`** envia entradas aleatórias ao leitor de `.aio` e ao de recuperação. Exige Rust nightly e funciona em Linux e macOS, não em Windows.
+
+```sh
+cargo +nightly fuzz run <alvo> -- -max_total_time=600
+cargo +nightly fuzz tmin <alvo> <arquivo-da-falha>   # reduz a entrada que falhou
+```
+
+Cada falha vira um teste comum antes da correção.
+
+**`cargo audit bin`** reexamina os executáveis das versões mantidas. Encontra avisos publicados depois da entrega.
+
+```sh
+cargo audit bin <executável>
+```
+
+## Em toda entrega
+
+1. **Compilar com a lista de dependências embutida.** Ocupa menos de 4 kB, segundo a documentação, e não inclui caminhos.
+
+   ```sh
+   cargo auditable build --release --locked
+   cargo audit bin target/release/argio-desktop
+   ```
+
+   Passar em `RUSTFLAGS` os três `--remap-path-prefix` da [ADR-009](ADR.md#adr-009--padrões-de-código-e-testes), para não gravar caminhos da máquina no executável.
+
+2. **Assinar com `minisign`**, seguindo a [sequência de publicação](ADR.md#adr-012--assinatura-e-publicação-dos-pacotes).
+
+### `minisign`
+
+| Sistema | Instalação |
+| --- | --- |
+| Debian e Ubuntu | `apt install minisign` |
+| macOS | `brew install minisign` |
+| Windows | `scoop install minisign` ou `choco install minisign` |
+
+Criar a chave uma única vez, no computador de quem aprova as entregas e fora da pasta do projeto:
+
+```sh
+minisign -G -p argio.pub -s ~/.minisign/argio.key
+```
+
+O programa pede uma senha. Não usar `-W`, que grava a chave sem proteção. Só `argio.pub` pode ser publicado ou versionado.
+
+Assinar a lista de hashes, com nome e versão no comentário:
+
+```sh
+sha256sum argio-0.2.0* > SHA256SUMS
+minisign -S -s ~/.minisign/argio.key -m SHA256SUMS -t 'argio 0.2.0'
+```
+
+Verificar em Linux:
+
+```sh
+CHAVE='<conteúdo da segunda linha de argio.pub>'
+versao=0.2.0
+[ "$(minisign -V -Q -P "$CHAVE" -m SHA256SUMS)" = "argio $versao" ] &&
+  sha256sum -c --strict --ignore-missing SHA256SUMS
+```
+
+Conferir só `minisign -V` não basta: a assinatura de uma versão antiga continua válida. É a comparação com `argio $versao` que recusa a troca.
+
+## Somente quando houver problema
+
+Começar pelo sintoma. Medir sempre a versão otimizada, guardar o resultado anterior à mudança e repetir a medição na mesma máquina.
+
+| Sintoma | Ferramenta | Sistema |
+| --- | --- | --- |
+| Operação acima do [limite do PRD](PRD.md#desempenho) | `cargo flamegraph` | Todos |
+| O gráfico não explica a lentidão | `perf` | Linux |
+| Lentidão só em macOS | Instruments | macOS |
+| Memória crescente ou pico ao abrir projeto | `heaptrack` | Linux |
+| Alocações demais em uma função conhecida | `dhat` | Todos |
+| Executável cresceu sem explicação | `cargo-bloat` | Todos |
+| Compilação lenta ou código genérico demais | `cargo-llvm-lines` | Todos |
+
+```sh
+# Onde o tempo é gasto. Gera flamegraph.svg. Em Linux, precisa do perf instalado.
+cargo flamegraph --bin argio-desktop
+
+# Contadores do processador e detalhes por função
+perf stat -e cycles,instructions,cache-misses target/release/argio-desktop
+perf record --call-graph dwarf target/release/argio-desktop && perf report
+
+# macOS
+xcrun xctrace record --template 'Time Profiler' --launch -- target/release/argio-desktop
+
+# Memória. O primeiro comando informa o arquivo gerado.
+heaptrack target/release/argio-desktop
+heaptrack --analyze <arquivo-gerado>
+
+# Tamanho do executável, por crate e por função
+cargo bloat --release --crates
+cargo bloat --release -n 20
+
+# Código genérico que mais gera instruções
+cargo llvm-lines -p argio-simulation --release | head -20
+```
+
+- O perfil de entrega já mantém as informações de linha que `flamegraph` e `perf` usam.
+- `dhat` exige mudar o código para trocar o alocador, e a própria documentação o descreve como experimental. Usar em uma branch descartável.
+- Se a correção resultar em um limite novo, criar um benchmark `criterion` para ele. A ferramenta de diagnóstico não entra na integração contínua.
+
+## Adiadas ou fora
+
+`cargo-vet`, `cargo-geiger`, Miri, sanitizers e `hyperfine` não fazem parte da primeira versão. Motivos na [ADR-009](ADR.md#adr-009--padrões-de-código-e-testes) e na [ADR-011](ADR.md#adr-011--auditoria-e-cadeia-de-suprimentos).
