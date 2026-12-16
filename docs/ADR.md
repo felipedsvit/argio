@@ -208,7 +208,7 @@ A troca de nome cria um arquivo novo no lugar do antigo. As permissões são cop
 
 **Verificação** — Executar [CA-06](PRD.md#cenários-de-aceite), testar uma versão futura, um arquivo acima do limite e uma falha de gravação em cada etapa da sequência, em Windows, Linux e macOS. Verificar que o último arquivo válido permanece legível.
 
-Em Linux, os testes fazem falhar cada operação da sequência e encerram processos à força durante a gravação. Sempre restou um arquivo completo. Queda de energia não foi testada. O código compila para Windows e macOS, mas os testes ainda não foram executados nesses sistemas.
+Os testes fazem falhar cada operação da sequência e encerram processos à força durante a gravação. Sempre restou um arquivo completo em Windows, Linux e macOS, na integração contínua. Queda de energia não foi testada.
 
 ## ADR-006 — Núcleo comum e distribuição por plataforma
 
@@ -393,7 +393,7 @@ Situação em 16/12/2026, com o `Cargo.lock` de um aplicativo mínimo com `efram
 
 **Alternativas e consequências** — Processos formais de certificação foram descartados: o aviso exclui o uso em funções de segurança. O custo é manter a matriz, os avisos de licença e as versões fixadas a cada entrega. O aplicativo mínimo com `eframe` 0.38.1 já traz 275 pacotes em Linux, o maior item a auditar. Suas licenças declaradas são permissivas ou oferecem opção permissiva, e as fontes incluídas pedem também os avisos OFL-1.1 e Ubuntu Font.
 
-**Verificação** — Antes da primeira entrega, percorrer um CA do requisito ao teste, ao commit e ao pacote usando apenas o repositório. A espera de 7 dias foi testada com o Cargo 1.100.1. Os avisos foram conferidos por um script contra a base RustSec, não pelo `cargo deny`. `cargo-deny`, `cargo-audit`, `cargo-auditable` e as ferramentas de SBOM e de avisos de licença ainda não foram executados neste projeto.
+**Verificação** — Antes da primeira entrega, percorrer um CA do requisito ao teste, ao commit e ao pacote usando apenas o repositório. A espera de 7 dias foi testada com o Cargo 1.100.1. O `cargo deny` 0.22.2 aprovou as dependências na integração contínua, com as quatro exceções registradas em [`deny.toml`](../deny.toml). `cargo-audit`, `cargo-auditable` e as ferramentas de SBOM e de avisos de licença ainda não foram executados neste projeto.
 
 ## ADR-012 — Assinatura e publicação dos pacotes
 

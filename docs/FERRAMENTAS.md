@@ -2,7 +2,7 @@
 
 Este guia explica como usar cada ferramenta. Os motivos das escolhas estão na [ADR-009](ADR.md#adr-009--padrões-de-código-e-testes), na [ADR-011](ADR.md#adr-011--auditoria-e-cadeia-de-suprimentos) e na [ADR-012](ADR.md#adr-012--assinatura-e-publicação-dos-pacotes).
 
-As versões são as publicadas em 16/12/2026. Os comandos do `minisign` e da espera de 7 dias foram executados neste projeto. Os demais seguem a documentação de cada ferramenta e ainda precisam ser confirmados na primeira execução.
+As versões são as publicadas em 16/12/2026. Os comandos de toda mudança, do `minisign` e da espera de 7 dias foram executados neste projeto. Os demais seguem a documentação de cada ferramenta e ainda precisam ser confirmados na primeira execução.
 
 ## Resumo
 
