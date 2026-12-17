@@ -496,7 +496,13 @@ O `minisign` não evita os alertas do SmartScreen nem do Gatekeeper, que desconh
 3. Gerar SBOM, avisos e `SHA256SUMS`. Mostrar os hashes no registro da execução e anexar tudo a um rascunho de publicação.
 4. Quem aprova baixa o rascunho, compara os hashes com o registro da execução, confere o commit da tag e executa o exercício de referência.
 5. Assinar no próprio computador: `minisign -S -s argio.key -m SHA256SUMS -t 'argio 0.2.0'`.
-6. Anexar `SHA256SUMS.minisig`, executar a verificação abaixo em outro computador e publicar. Ativar no GitHub as publicações imutáveis, que bloqueiam a troca de arquivos e da tag.
+6. Anexar `SHA256SUMS.minisig`, executar a verificação abaixo em outro computador e publicar no repositório de entregas. Ativar nele as publicações imutáveis do GitHub, que bloqueiam a troca de arquivos e da tag.
+
+**Onde publicar** — Em 17/12/2026, ficou decidido que os pacotes podem ter um canal público, mesmo com o código privado. O canal proposto é um segundo repositório no GitHub, público, só com as entregas e as instruções de verificação.
+
+- O rascunho da etapa 3 continua no repositório do código. Quem aprova publica a partir do próprio computador. Assim, a integração contínua não recebe credencial para o canal público.
+- Baixar não exige conta. O GitHub aceita arquivos de até 2 GiB, [sem limite de tráfego](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases#storage-and-bandwidth-quotas).
+- A confiança vem da assinatura, não do lugar. Outro canal pode ser acrescentado sem mudar a verificação.
 
 **Verificação por quem baixa** — Em Linux, com `CHAVE` obtida fora da página de download:
 
@@ -512,6 +518,7 @@ Em macOS e Windows, a conferência do hash usa `shasum -a 256` e `Get-FileHash`.
 - **GPG** — Exige mais gestão de chaves para o mesmo resultado. Passa a ser necessário se houver repositório próprio de `.rpm` ou `.deb`.
 - **Sigstore/cosign sem chave** — Dispensa guardar chave, mas vincula a confiança à conta do GitHub e, por padrão, registra a assinatura em um log público. Cobre a mesma pergunta que o atestado.
 - **Chave `minisign` na integração contínua** — Automatiza a entrega, mas quem controlar o fluxo também assina.
+- **Cloudflare R2 como canal** — Não cobra pelo tráfego, mas o endereço `r2.dev` é limitado e [destinado a desenvolvimento](https://developers.cloudflare.com/r2/buckets/public-buckets/). Para uso real, exige domínio próprio, e a página de versões teria de ser feita à parte. Serve como espelho futuro.
 
 O custo é uma etapa manual por entrega. A assinatura prova aprovação, não que a compilação esteja limpa. Comparar com uma compilação independente do mesmo commit reduziria esse risco e fica para depois da primeira versão.
 
@@ -521,7 +528,7 @@ O aplicativo não busca atualizações nem verifica assinaturas. Atualização a
 
 - **Windows** — Serviço ou certificado a definir. Preços, restrições e perguntas em aberto estão na [questão sobre o certificado](issues/certificado-windows.md), discutida na [issue nº 1](https://github.com/felipedsvit/argio/issues/1). Um certificado em token USB mudaria a etapa 2, pois não pode ser usado nas máquinas do GitHub Actions.
 - **macOS** — Conta Apple Developer.
-- **Repositório** — Público ou privado, o que define se o atestado estará disponível.
+- **Repositório de entregas** — Nome e criação. Com o código privado, o atestado do GitHub só estará disponível com GitHub Enterprise Cloud.
 
 **Verificação** — Executar [CA-29](PRD.md#cenários-de-aceite) em cada entrega. Em Linux, com `minisign` 0.12 e chave descartável, os comandos acima aceitaram o pacote íntegro e recusaram pacote alterado, lista alterada, versão antiga renomeada e assinatura ausente. Windows, macOS, as assinaturas do sistema e o fluxo no GitHub não foram testados.
 
