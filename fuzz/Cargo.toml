@@ -1,0 +1,39 @@
+# Fora do workspace (ADR-009): a `libfuzzer-sys` compila C++, e o `cargo-fuzz` exclui o Windows.
+[package]
+name = "argio-fuzz"
+description = "Entradas aleatórias para os leitores do ArgIO"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+argio-catalog = { path = "../crates/argio-catalog" }
+argio-storage = { path = "../crates/argio-storage" }
+libfuzzer-sys = "0.4"
+serde_json = "1"
+
+[[bin]]
+name = "aio"
+path = "fuzz_targets/aio.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "preferences"
+path = "fuzz_targets/preferences.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "recovery"
+path = "fuzz_targets/recovery.rs"
+test = false
+doc = false
+bench = false

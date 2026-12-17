@@ -386,7 +386,7 @@ debug = "line-tables-only"
 | --- | --- |
 | Propriedade (`proptest`) | Aplicar e desfazer devolve o documento original e os mesmos bytes gravados. Permutar as coleções não muda resultados. Gravar e ler preserva o documento. Uma mudança recusada não altera nada. O critério de série coincide com a força bruta em grafos pequenos. |
 | Conformidade | Um mesmo conjunto de arquivos válidos e inválidos é verificado contra o esquema JSON e o leitor, com as diferenças esperadas declaradas. |
-| Fuzzing (`cargo-fuzz`) | O leitor de `.aio` e de recuperação não entra em pânico. Tarefa semanal em Linux, em crate fora do workspace, porque a ferramenta exige Rust nightly e não funciona em Windows. Cada falha encontrada vira um teste comum. |
+| Fuzzing (`cargo-fuzz`) | Os leitores de `.aio`, de recuperação e de preferências não entram em pânico, e um projeto aceito volta igual depois de gravado. Tarefa semanal em Linux, no crate `fuzz/`, fora do workspace, porque a `libfuzzer-sys` compila C++ e a documentação do `cargo-fuzz` exclui o Windows. Cada falha encontrada vira um teste comum. |
 | Falhas | Cada etapa da gravação preserva o último arquivo válido. |
 | Desempenho (`criterion`) | Abertura, gravação e evento de simulação no projeto de referência, gerado por código com semente fixa. Um teste comum confere que ele tem o tamanho do PRD, segue as regras do desenho e simula. |
 
@@ -394,7 +394,7 @@ Medir cobertura com `cargo llvm-cov` e publicar o relatório, sem meta obrigató
 
 **Diagnóstico sob demanda** — Quando um limite do PRD falhar, usar `cargo flamegraph` ou `perf` em Linux, Instruments em macOS e `heaptrack` ou `dhat` para memória. Se o executável crescer sem explicação, usar `cargo-bloat` e `cargo-llvm-lines`. São ferramentas da máquina de quem investiga, sem etapa na integração contínua. O [guia de ferramentas](FERRAMENTAS.md#somente-quando-houver-problema) indica qual usar em cada sintoma.
 
-**Fora da primeira versão** — Miri e os sanitizers procuram erros em código `unsafe` e em ligações com C, que os crates do projeto não têm. Uma ADR que permita `unsafe` deve incluir o Miri. `hyperfine` mede programas que terminam sozinhos e não serve para a inicialização de uma janela.
+**Fora da primeira versão** — Miri e os sanitizers procuram erros em código `unsafe` e em ligações com C, que os crates do projeto não têm. Por isso, o `cargo-fuzz` roda com `-s none`, o que também dispensa o Rust nightly. Uma ADR que permita `unsafe` deve incluir o Miri. `hyperfine` mede programas que terminam sozinhos e não serve para a inicialização de uma janela.
 
 **Alternativas e consequências** — Uma meta fixa de cobertura daria um número simples, mas não garantiria os casos de falha listados. Negar `unwrap` exige mais tratamento explícito.
 
@@ -442,6 +442,7 @@ A versão foi publicada em 15 de dezembro de 2026, sob MIT ou Apache-2.0, e decl
 
 - **Avisos** — `unmaintained = "all"`, `unsound = "all"` e `yanked = "deny"`. O padrão do `cargo-deny` só reprova avisos de crates sem manutenção ou com falhas de segurança de memória quando são dependências diretas, e apenas alerta sobre versões retiradas. Cada exceção registra o ID, o motivo e uma data de validade.
 - **Origem** — `unknown-registry = "deny"` e `unknown-git = "deny"`.
+- **Fuzzing** — A `libfuzzer-sys` 0.4.13 inclui código sob a licença NCSA, permissiva e ausente da lista de `deny.toml`. Ela só é usada por `fuzz/`, que tem o próprio `Cargo.lock` e nunca entra em um pacote. A lista do aplicativo não muda.
 - **Espera de 7 dias** — `.cargo/config.toml` define `global-min-publish-age = "7 days"` em `[registry]`, recurso estável desde o Cargo 1.100. Versões recém-publicadas, onde um pacote comprometido costuma ser descoberto, ficam fora da resolução. Versões já presentes no `Cargo.lock` continuam aceitas. Uma correção de segurança urgente pode usar `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow` somente naquela atualização, com registro na revisão.
 
 Situação em 16/12/2026, com o `Cargo.lock` de um aplicativo mínimo com `eframe` 0.38.1 (422 pacotes externos, somando todos os sistemas):

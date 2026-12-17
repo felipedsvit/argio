@@ -2,7 +2,7 @@
 
 Este guia explica como usar cada ferramenta. Os motivos das escolhas estão na [ADR-009](ADR.md#adr-009--padrões-de-código-e-testes), na [ADR-011](ADR.md#adr-011--auditoria-e-cadeia-de-suprimentos) e na [ADR-012](ADR.md#adr-012--assinatura-e-publicação-dos-pacotes).
 
-As versões são as publicadas em 16/12/2026. Os comandos de toda mudança, do `minisign` e da espera de 7 dias foram executados neste projeto. Os demais seguem a documentação de cada ferramenta e ainda precisam ser confirmados na primeira execução.
+As versões são as publicadas em 16/12/2026. Os comandos de toda mudança, do `cargo-fuzz`, do `minisign` e da espera de 7 dias foram executados neste projeto. Os demais seguem a documentação de cada ferramenta e ainda precisam ser confirmados na primeira execução.
 
 ## Resumo
 
@@ -85,14 +85,19 @@ O arquivo não contém rótulos, conteúdo de projetos nem caminhos ([ADR-011](A
 
 ## Toda semana
 
-**`cargo-fuzz`** envia entradas aleatórias ao leitor de `.aio` e ao de recuperação. Exige Rust nightly e funciona em Linux e macOS, não em Windows.
+**`cargo-fuzz`** altera arquivos válidos ao acaso, guarda os aceitos que alcançam código novo e continua a partir deles. A maior parte das alterações troca valores e mantém o JSON válido (`fuzz/src/lib.rs`), para chegar às regras que vêm depois do leitor de JSON. Precisa de Linux ou macOS e de um compilador de C++. O crate fica em `fuzz/`, fora do workspace, e por isso os comandos de toda mudança não o conferem.
 
 ```sh
-cargo +nightly fuzz run <alvo> -- -max_total_time=600
-cargo +nightly fuzz tmin <alvo> <arquivo-da-falha>   # reduz a entrada que falhou
+cargo install cargo-fuzz --version 0.13.2 --locked
+cargo fuzz run -s none aio -- -seed_inputs=docs/exemplos/selo.aio -max_len=16384 -timeout=10 -max_total_time=600
+cargo fuzz run -s none recovery -- -seed_inputs=fuzz/seeds/recovery.json -max_len=16384 -timeout=10 -max_total_time=600
+cargo fuzz run -s none preferences -- -seed_inputs=fuzz/seeds/preferences.json -max_len=16384 -timeout=10 -max_total_time=600
 ```
 
-Cada falha vira um teste comum antes da correção.
+- `-s none` desliga o sanitizer, que exigiria Rust nightly. Os crates do projeto não têm `unsafe` para ele conferir.
+- Uma falha encerra o comando com erro e grava a entrada em `fuzz/artifacts/<alvo>/`. `cargo fuzz tmin -s none <alvo> <arquivo>` a reduz.
+- Cada falha vira um teste comum antes da correção.
+- As entradas descobertas ficam em `fuzz/corpus/`, fora do Git, e aceleram a execução seguinte.
 
 **`cargo audit bin`** reexamina os executáveis das versões mantidas. Encontra avisos publicados depois da entrega.
 

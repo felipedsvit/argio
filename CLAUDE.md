@@ -14,6 +14,7 @@ cargo test --locked
 cargo test --locked -p argio-app --test acceptance ca_17   # um cenário de aceite
 cargo test --locked -p argio-domain --lib                  # testes de unidade de um crate
 cargo bench --locked -p argio-app                          # medidas no projeto de referência
+cargo fuzz build -s none                                   # alvos de `fuzz/`, fora do workspace
 cargo run -p argio-desktop
 cargo run -p argio-cli -- simulate docs/exemplos/selo.aio S1 - S0
 cargo run -p argio-cli -- mcp --folder docs/exemplos   # servidor MCP sobre arquivos
@@ -81,6 +82,7 @@ Pontos que não se percebem lendo um arquivo só:
 - Um destino que não pode existir usa `rename_new`, e não `rename`, que substituiria o arquivo que outro programa acabou de criar.
 - `Saved::unconfirmed` preenchido significa que o conteúdo novo já está no destino, mas o projeto continua pendente. Nenhuma revisão conta como salva, nem a anterior.
 - A trava de recuperação é solta com `unlock()` explícito. Só fechar o arquivo falha de forma intermitente em Unix, porque um processo filho em criação herda a trava.
+- Os leitores de `.aio`, de recuperação e de preferências têm um alvo cada em `fuzz/`, que nenhum outro comando compila. Depois de mudar um leitor, rodar o alvo dele, como em `docs/FERRAMENTAS.md`. Um leitor novo ganha um alvo.
 - As funções bloqueiam por até segundos. A janela só as alcança por `argio_app::workspace::Workspace`, que usa uma thread de E/S e entrega os resultados em `poll`. `argio_app::files` bloqueia, e é para a linha de comando.
 
 ### Janela (`argio-desktop`)
