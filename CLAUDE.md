@@ -19,6 +19,7 @@ cargo run -p argio-desktop
 cargo run -p argio-cli -- simulate docs/exemplos/selo.aio S1 - S0
 cargo run -p argio-cli -- mcp --folder docs/exemplos   # servidor MCP sobre arquivos
 cargo run -p argio-cli -- mcp                          # sobre a janela aberta
+packaging/linux/build.sh && packaging/linux/test.sh    # pacotes de Linux, em contêineres (Docker)
 ```
 
 - **A integração contínua só roda em tags `v*`**, por causa do custo. Os outros gatilhos de `.github/workflows/ci.yml` estão comentados de propósito. Enviar uma tag inicia uma execução paga em três sistemas.
@@ -123,6 +124,14 @@ assistente -> argio mcp -> live::Guest -> socket ou pipe local -> live::Host -> 
 - `Window::advance` roda também com a janela minimizada, quando não há quadro para desenhar. O que o assistente precisa fica nele, não em `show`.
 - Mudar as mensagens trocadas incrementa `PROTOCOL`.
 - Os testes de `argio-desktop/src/tests/assistant.rs` usam o socket real. Para um teste que espera a pessoa, usar `call_while`, que mantém a janela funcionando durante o pedido.
+
+### Pacotes (`packaging`, ADR-006 e ADR-012)
+
+- `linux/package.sh` monta uma árvore de arquivos só, e dela saem `.deb`, `.rpm` e AppImage. Um arquivo novo no pacote entra na árvore e em `linux/argio.spec`. Ainda não há pacotes de Windows e macOS.
+- `build.sh` empacota um commit, não a pasta. Uma mudança sem commit fica de fora, e uma chave esquecida na pasta também.
+- `winit`, `wgpu` e outras abrem bibliotecas do sistema pelo nome, durante a execução. Uma nova precisa ser escrita em `linux/control` e `linux/argio.spec`, porque nenhuma ferramenta a percebe. `test.sh` falha se faltar uma que a janela use em X11.
+- Uma licença nova em `deny.toml` entra também em `packaging/about.toml`.
+- O CA-29 executa o bloco de Linux de `packaging/CONFERIR.md`, e precisa do `minisign` instalado.
 
 ## Branches
 

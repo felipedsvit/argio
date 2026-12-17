@@ -1,0 +1,13 @@
+COMPONENTES DE TERCEIROS INCLUÍDOS NO ARGIO
+{{#each licenses}}
+
+================================================================================
+{{{name}}}
+
+Usada por:
+{{#each used_by}}
+  - {{{crate.name}}} {{{crate.version}}}{{#if crate.repository}} ({{{crate.repository}}}){{/if}}
+{{/each}}
+
+{{{text}}}
+{{/each}}

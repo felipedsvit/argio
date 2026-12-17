@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=ArgIO
+GenericName=Electrical Schematic Simulator
+GenericName[pt_BR]=Simulador de Esquemas Elétricos
+GenericName[es]=Simulador de Esquemas Eléctricos
+Comment=Draw and simulate electrical command schematics
+Comment[pt_BR]=Desenhar e simular esquemas elétricos de comando
+Comment[es]=Dibujar y simular esquemas eléctricos de mando
+Exec=argio-desktop %f
+Icon=argio
+Terminal=false
+Categories=Education;Electricity;
+MimeType=application/x-argio;
+StartupWMClass=argio

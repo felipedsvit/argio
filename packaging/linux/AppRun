@@ -1,0 +1,8 @@
+#!/bin/sh
+# Abre a janela. Por um link chamado `argio`, executa a linha de comando:
+#   ln -s argio-0.1.0-x86_64.AppImage argio
+here=$(dirname "$(readlink -f "$0")")
+case "${ARGV0##*/}" in
+argio) exec "$here/usr/bin/argio" "$@" ;;
+*) exec "$here/usr/bin/argio-desktop" "$@" ;;
+esac

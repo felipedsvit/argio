@@ -2,7 +2,7 @@
 
 Este guia explica como usar cada ferramenta. Os motivos das escolhas estão na [ADR-009](ADR.md#adr-009--padrões-de-código-e-testes), na [ADR-011](ADR.md#adr-011--auditoria-e-cadeia-de-suprimentos) e na [ADR-012](ADR.md#adr-012--assinatura-e-publicação-dos-pacotes).
 
-As versões são as publicadas em 16/12/2026. Os comandos de toda mudança, do `cargo-fuzz`, do `minisign` e da espera de 7 dias foram executados neste projeto. Os demais seguem a documentação de cada ferramenta e ainda precisam ser confirmados na primeira execução.
+As versões são as publicadas em 16/12/2026. Os comandos de toda mudança, do `cargo-fuzz`, dos pacotes de Linux, do `cargo audit bin`, do `minisign` e da espera de 7 dias foram executados neste projeto. Os demais seguem a documentação de cada ferramenta e ainda precisam ser confirmados na primeira execução.
 
 ## Resumo
 
@@ -107,16 +107,29 @@ cargo audit bin <executável>
 
 ## Em toda entrega
 
-1. **Compilar com a lista de dependências embutida.** Ocupa menos de 4 kB, segundo a documentação, e não inclui caminhos.
+1. **Gerar os pacotes de Linux.** Só precisa de Docker. O resultado fica em `target/entrega`: os três pacotes, a lista de componentes (SBOM) de cada executável, os avisos de licença, as instruções de conferência e `SHA256SUMS`.
 
    ```sh
-   cargo auditable build --release --locked
-   cargo audit bin target/release/argio-desktop
+   packaging/linux/build.sh            # do último commit; aceita outro como argumento
    ```
 
-   Passar em `RUSTFLAGS` os três `--remap-path-prefix` da [ADR-009](ADR.md#adr-009--padrões-de-código-e-testes), para não gravar caminhos da máquina no executável.
+   A compilação leva a lista de dependências embutida (`cargo auditable`) e os três `--remap-path-prefix` da [ADR-009](ADR.md#adr-009--padrões-de-código-e-testes). Só entra o que está no commit: uma mudança ainda não gravada fica de fora.
 
-2. **Assinar com `minisign`**, seguindo a [sequência de publicação](ADR.md#adr-012--assinatura-e-publicação-dos-pacotes).
+2. **Usar os pacotes em sistemas limpos.** Instala cada um, faz o exercício de referência pela linha de comando e o simula na janela, confere a associação com `.aio` e remove o pacote.
+
+   ```sh
+   packaging/linux/test.sh
+   ```
+
+   Olhar as capturas em `target/entrega-teste`. O teste percebe que a tela mudou ao pressionar o botão, mas não que ela esteja bonita ou legível.
+
+3. **Procurar avisos de segurança nos executáveis**, com a lista embutida neles.
+
+   ```sh
+   cargo audit bin <executável>
+   ```
+
+4. **Assinar com `minisign`**, seguindo a [sequência de publicação](ADR.md#adr-012--assinatura-e-publicação-dos-pacotes).
 
 ### `minisign`
 
@@ -134,10 +147,9 @@ minisign -G -p argio.pub -s ~/.minisign/argio.key
 
 O programa pede uma senha. Não usar `-W`, que grava a chave sem proteção. Só `argio.pub` pode ser publicado ou versionado.
 
-Assinar a lista de hashes, com nome e versão no comentário:
+Assinar a lista de hashes, na pasta dela, com nome e versão no comentário:
 
 ```sh
-sha256sum argio-0.2.0* > SHA256SUMS
 minisign -S -s ~/.minisign/argio.key -m SHA256SUMS -t 'argio 0.2.0'
 ```
 

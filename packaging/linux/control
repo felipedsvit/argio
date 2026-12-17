@@ -1,0 +1,13 @@
+Package: argio
+Version: @VERSION@
+Architecture: amd64
+Maintainer: ArgIO
+Installed-Size: @SIZE@
+Section: electronics
+Priority: optional
+Depends: @LINKED@, libegl1, libfontconfig1, libwayland-client0, libwayland-egl1, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0
+Recommends: libvulkan1, mesa-vulkan-drivers, xdg-desktop-portal
+Description: Editor e simulador de esquemas elétricos de comando
+ Desenha circuitos com botões, relés, contatos e lâmpadas, e mostra o que
+ acontece ao acionar cada botão. Inclui a janela, o programa de linha de
+ comando argio e um servidor MCP para assistentes de inteligência artificial.

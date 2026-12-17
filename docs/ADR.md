@@ -8,7 +8,7 @@
 
 O ArgIO deve editar e simular esquemas de comando em Windows, Linux e macOS. O catálogo prevê 19 categorias com necessidades distintas de desenho e simulação. A primeira versão precisa executar circuitos com relés, inclusive um circuito de selo, e preservar o esquema ao trocar de plataforma.
 
-Os registros abaixo propõem uma arquitetura para essa primeira versão. O repositório já contém o núcleo sem interface (domínio, catálogo, motor, formato, gravação atômica, cópias de recuperação, edição com histórico, controle da simulação e salvamento em outra thread), a linha de comando com o servidor MCP e uma janela que edita, simula, abre, salva e atende um assistente de IA. A janela está em português do Brasil, espanhol e inglês. Ela pode ser usada só com o teclado e descreve o desenho a leitores de tela. O empacotamento ainda não foi implementado.
+Os registros abaixo propõem uma arquitetura para essa primeira versão. O repositório já contém o núcleo sem interface (domínio, catálogo, motor, formato, gravação atômica, cópias de recuperação, edição com histórico, controle da simulação e salvamento em outra thread), a linha de comando com o servidor MCP e uma janela que edita, simula, abre, salva e atende um assistente de IA. A janela está em português do Brasil, espanhol e inglês. Ela pode ser usada só com o teclado e descreve o desenho a leitores de tela. Os pacotes de Linux são gerados e testados no computador de quem desenvolve. Os de Windows e macOS ainda não existem.
 
 | ADR | Decisão | Estado |
 | --- | --- | --- |
@@ -271,9 +271,17 @@ A janela foi escrita direto em `argio-desktop`, sem o protótipo separado, e só
 - **macOS** — Entregar `.app` dentro de `.dmg`, um para Apple Silicon e um Universal.
 - **Integração contínua** — GitHub Actions com execução em Windows, Linux e macOS, e versão do Rust fixada em `rust-toolchain.toml`.
 - **Assinatura** — Conforme a [ADR-012](#adr-012--assinatura-e-publicação-dos-pacotes). Sem conta Apple Developer ou certificado para Windows, os pacotes desses sistemas são apenas de teste e identificados como não assinados pelo sistema.
-- **Ferramentas candidatas** — `cargo-packager` para `.msi`, `.deb`, `.AppImage`, `.app` e `.dmg`, e `cargo-generate-rpm` para `.rpm`, que o primeiro não gera. Nenhuma foi testada neste projeto.
+- **Windows e macOS** — `cargo-packager` é a ferramenta candidata para `.msi`, `.app` e `.dmg`. Ainda não foi testada neste projeto.
 
-**Decisões pendentes** — Licença do projeto (a definir antes de publicar código ou pacotes e antes de escolher dependências com restrições de licença), contratação dos certificados, sistemas e arquiteturas mínimos e confirmação das ferramentas de empacotamento.
+**Pacotes de Linux** — `packaging/linux/build.sh` gera `.deb`, `.rpm` e `.AppImage` para x86_64, e `packaging/linux/test.sh` os usa em sistemas limpos. Tudo ocorre em contêineres, e nenhuma ferramenta é instalada no computador.
+
+- **Uma árvore de arquivos para os três** — Os dois executáveis, o ícone, a entrada no menu, a associação com `.aio`, o aviso e os avisos de licença de terceiros. Os textos ficam em `/usr/share/licenses/argio`, e não em `/usr/share/doc`, que instalações enxutas do Ubuntu descartam.
+- **Ferramentas** — `dpkg-deb` e `rpmbuild`, as oficiais de cada formato. O `cargo-packager` 0.11.8 foi descartado para Linux porque, para gerar o AppImage, baixa e executa três programas sem conferir o hash. O `cargo-generate-rpm` 0.21.1 foi descartado porque não consegue declarar uma pasta, e a remoção do pacote deixava uma vazia.
+- **AppImage** — A árvore compactada com `mksquashfs`, depois do [programa que a abre](https://github.com/AppImage/type2-runtime), publicado pelo projeto AppImage e fixado por hash. Ele contém a `libfuse`, com licença LGPL-2.1, e os avisos dele acompanham o pacote. Por um link chamado `argio`, o mesmo arquivo executa a linha de comando.
+- **Compatibilidade** — A compilação ocorre em Debian 12, e o executável pede glibc 2.35 ou mais nova. O teste instala o `.deb` em Debian 13 e Ubuntu 24.04, o `.rpm` em Fedora 44, e abre o AppImage em Ubuntu 24.04 e Fedora 44.
+- **Bibliotecas do sistema** — As de janela, teclado, fontes e vídeo são abertas pelo nome durante a execução. As ferramentas não as percebem, e por isso estão escritas em `packaging/linux/control` e `packaging/linux/argio.spec`. O AppImage supõe que o sistema já as tem. A do Vulkan é só recomendada: sem ela, a janela usa OpenGL.
+
+**Decisões pendentes** — Licença do projeto (a definir antes de publicar código ou pacotes e antes de escolher dependências com restrições de licença), contratação dos certificados, sistemas e arquiteturas mínimos, ícone definitivo e ferramentas de empacotamento de Windows e macOS.
 
 ## ADR-007 — Internacionalização da interface (i18n)
 
@@ -371,7 +379,7 @@ overflow-checks = true
 debug = "line-tables-only"
 ```
 
-- A integração contínua compila as entregas com `--remap-path-prefix` para a pasta do projeto, `~/.cargo` e a instalação do Rust. Sem isso, o executável contém caminhos da máquina que o gerou. A opção `trim-paths` do Cargo faria o mesmo, mas ainda não é estável na versão 1.100.1. Em um programa mínimo com o perfil acima, em Linux, os textos com a pasta pessoal caíram de 88 para zero, e duas pastas da mesma máquina geraram executáveis idênticos.
+- As entregas são compiladas com `--remap-path-prefix` para a pasta do projeto, `~/.cargo` e a instalação do Rust, e o empacotamento de Linux recusa um executável que ainda tenha um desses caminhos. Sem isso, o executável contém caminhos da máquina que o gerou. A opção `trim-paths` do Cargo faria o mesmo, mas ainda não é estável na versão 1.100.1. Em um programa mínimo com o perfil acima, em Linux, os textos com a pasta pessoal caíram de 88 para zero, e duas pastas da mesma máquina geraram executáveis idênticos.
 - Em `clippy.toml`, `allow-unwrap-in-tests`, `allow-expect-in-tests` e `allow-panic-in-tests` ficam ativos.
 - `overflow-checks` fica ligado também na versão publicada: um erro aritmético deve parar a operação, não corromper coordenadas em silêncio.
 - Itens `pub` dos contratos entre crates têm documentação, com a seção `# Errors` quando retornam `Result`.
@@ -464,7 +472,7 @@ Situação em 16/12/2026, com o `Cargo.lock` de um aplicativo mínimo com `efram
 
 **Alternativas e consequências** — Processos formais de certificação foram descartados: o aviso exclui o uso em funções de segurança. O custo é manter a matriz, os avisos de licença e as versões fixadas a cada entrega. O aplicativo mínimo com `eframe` 0.38.1 já traz 275 pacotes em Linux, o maior item a auditar. Suas licenças declaradas são permissivas ou oferecem opção permissiva, e as fontes incluídas pedem também os avisos OFL-1.1 e Ubuntu Font.
 
-**Verificação** — Antes da primeira entrega, percorrer um CA do requisito ao teste, ao commit e ao pacote usando apenas o repositório. A espera de 7 dias foi testada com o Cargo 1.100.1. O `cargo deny` 0.22.2 aprovou as dependências na integração contínua, com as quatro exceções registradas em [`deny.toml`](../deny.toml). `cargo-audit`, `cargo-auditable` e as ferramentas de SBOM e de avisos de licença ainda não foram executados neste projeto.
+**Verificação** — Antes da primeira entrega, percorrer um CA do requisito ao teste, ao commit e ao pacote usando apenas o repositório. A espera de 7 dias foi testada com o Cargo 1.100.1. O `cargo deny` 0.22.2 aprovou as dependências na integração contínua, com as quatro exceções registradas em [`deny.toml`](../deny.toml). Os pacotes de Linux são gerados com `cargo-auditable` 0.7.8, `cargo-cyclonedx` 0.5.10 e `cargo-about` 0.9.3. As três são ferramentas de entrega, instaladas só no contêiner, e não mudam as dependências do aplicativo. O `cargo audit bin` 0.23.0 leu a lista embutida dos executáveis já empacotados e encontrou só os quatro avisos acima.
 
 ## ADR-012 — Assinatura e publicação dos pacotes
 
@@ -511,7 +519,7 @@ O `minisign` não evita os alertas do SmartScreen nem do Gatekeeper, que desconh
   sha256sum -c --strict --ignore-missing SHA256SUMS
 ```
 
-Em macOS e Windows, a conferência do hash usa `shasum -a 256` e `Get-FileHash`. As instruções para os três sistemas acompanham cada entrega.
+Em macOS e Windows, a conferência do hash usa `shasum -a 256` e `Get-FileHash`. As instruções para os três sistemas estão em [`CONFERIR.md`](../packaging/CONFERIR.md) e acompanham cada entrega. O CA-29 executa o bloco de Linux desse arquivo com uma chave descartável. Os de macOS e Windows foram executados à mão em Linux, com o `shasum` e o PowerShell 7.4, e faltam nos próprios sistemas.
 
 **Alternativas e consequências**
 
@@ -520,7 +528,7 @@ Em macOS e Windows, a conferência do hash usa `shasum -a 256` e `Get-FileHash`.
 - **Chave `minisign` na integração contínua** — Automatiza a entrega, mas quem controlar o fluxo também assina.
 - **Cloudflare R2 como canal** — Não cobra pelo tráfego, mas o endereço `r2.dev` é limitado e [destinado a desenvolvimento](https://developers.cloudflare.com/r2/buckets/public-buckets/). Para uso real, exige domínio próprio, e a página de versões teria de ser feita à parte. Serve como espelho futuro.
 
-O custo é uma etapa manual por entrega. A assinatura prova aprovação, não que a compilação esteja limpa. Comparar com uma compilação independente do mesmo commit reduziria esse risco e fica para depois da primeira versão.
+O custo é uma etapa manual por entrega. A assinatura prova aprovação, não que a compilação esteja limpa. Comparar com uma compilação independente do mesmo commit reduz esse risco. Em Linux isso já é possível: três gerações em contêineres diferentes, no mesmo computador, deram pacotes idênticos. Falta repetir em outro computador.
 
 O aplicativo não busca atualizações nem verifica assinaturas. Atualização automática exigiria nova ADR, com proteção contra a oferta de versões antigas.
 
@@ -528,6 +536,8 @@ O aplicativo não busca atualizações nem verifica assinaturas. Atualização a
 
 - **Windows** — Serviço ou certificado a definir. Preços, restrições e perguntas em aberto estão na [questão sobre o certificado](issues/certificado-windows.md), discutida na [issue nº 1](https://github.com/felipedsvit/argio/issues/1). Um certificado em token USB mudaria a etapa 2, pois não pode ser usado nas máquinas do GitHub Actions.
 - **macOS** — Conta Apple Developer.
+- **Integração contínua** — O `ci.yml` só testa. Falta gerar nele os pacotes e o rascunho das etapas 1 a 3.
+- **Fontes da `libfuse`** — O AppImage contém essa biblioteca, sob a LGPL-2.1. Os avisos indicam o endereço do código-fonte. Confirmar, com a licença do projeto, se é preciso publicá-lo junto da entrega.
 - **Repositório de entregas** — Nome e criação. Com o código privado, o atestado do GitHub só estará disponível com GitHub Enterprise Cloud.
 
 **Verificação** — Executar [CA-29](PRD.md#cenários-de-aceite) em cada entrega. Em Linux, com `minisign` 0.12 e chave descartável, os comandos acima aceitaram o pacote íntegro e recusaram pacote alterado, lista alterada, versão antiga renomeada e assinatura ausente. Windows, macOS, as assinaturas do sistema e o fluxo no GitHub não foram testados.

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-argio">
+    <comment>ArgIO project</comment>
+    <comment xml:lang="pt_BR">Projeto do ArgIO</comment>
+    <comment xml:lang="es">Proyecto de ArgIO</comment>
+    <sub-class-of type="application/json"/>
+    <icon name="argio"/>
+    <glob pattern="*.aio"/>
+  </mime-type>
+</mime-info>

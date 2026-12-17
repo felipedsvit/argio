@@ -18,6 +18,7 @@ use argio_app::workspace::Workspace;
 use argio_app::{Notify, VERSION};
 use argio_tools::live::{self, Host};
 use eframe::egui::{Context, Ui, ViewportBuilder};
+use eframe::icon_data::from_png_bytes;
 use i18n::Choice;
 use log::Log;
 use rfd::AsyncFileDialog;
@@ -121,8 +122,10 @@ fn main() -> eframe::Result {
     }
     tracing::info!(version = VERSION, system = std::env::consts::OS);
     let file = std::env::args_os().nth(1).map(PathBuf::from);
+    let icon = from_png_bytes(include_bytes!("../../../packaging/argio.png")).unwrap_or_default();
     let viewport = ViewportBuilder::default()
         .with_app_id("argio")
+        .with_icon(icon)
         .with_inner_size([1100.0, 720.0])
         .with_min_inner_size([720.0, 480.0]);
     let result = eframe::run_native(

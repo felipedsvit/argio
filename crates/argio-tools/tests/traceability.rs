@@ -7,10 +7,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Cenários sem teste automatizado, e por quê. A lista só pode diminuir.
-const WITHOUT_TEST: &[(&str, &str)] = &[
-    ("CA-13", "medido à mão, e só em uma máquina mais forte que a do PRD"),
-    ("CA-29", "ainda não há pacotes para conferir"),
-];
+const WITHOUT_TEST: &[(&str, &str)] =
+    &[("CA-13", "medido à mão, e só em uma máquina mais forte que a do PRD")];
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")

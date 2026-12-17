@@ -47,6 +47,10 @@ jobs:
         run: cargo fmt --check
       - name: Clippy
         run: cargo clippy --all-targets --all-features --locked -- -D warnings
+      # O CA-29 confere uma entrega com o comando real.
+      - name: Instalar minisign
+        if: matrix.system == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes minisign
       - name: Testes
         run: cargo test --locked
 

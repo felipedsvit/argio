@@ -406,7 +406,7 @@ fn literals(source: &str) -> Vec<(String, String)> {
 /// Textos que a pessoa veria sem passar pelo catálogo.
 fn untranslated(source: &str) -> Vec<String> {
     let internal = |before: &str| {
-        let identifiers = ["Id::unique(", "reason =", "windows_subsystem ="];
+        let identifiers = ["Id::unique(", "reason =", "windows_subsystem =", "include_bytes!("];
         let panels = ["top", "bottom", "left", "right"].map(|side| format!("Panel::{side}("));
         // As mensagens para o assistente são em inglês e vêm depois do código.
         let call = before.rsplit('(').next().unwrap_or_default().trim();
