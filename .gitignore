@@ -1,3 +1,15 @@
 /target
 # A chave de assinatura nunca entra no repositório (ADR-012).
 *.key
+minisign.key
+.minisign/
+
+# Assinaturas criadas localmente; os workflows podem publicá-las como artefatos.
+*.minisig
+
+# Arquivos temporários usados para transportar chaves/assinaturas.
+*.key.tmp
+*.minisig.tmp
+
+# A chave pública é segura para versionar e pode ser usada para verificação.
+!scripts/minisign.pub
