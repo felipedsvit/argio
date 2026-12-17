@@ -83,7 +83,8 @@ impl View {
             *self = Self { area: self.area, ..Self::default() };
             return;
         };
-        let size = bounds.size() + vec2(8.0, 6.0);
+        // Dos lados também ficam os textos ao lado dos símbolos.
+        let size = bounds.size() + vec2(12.0, 6.0);
         let scale = (self.area.width() / size.x).min(self.area.height() / size.y);
         self.scale = scale.clamp(*SCALES.start(), 24.0);
         self.center = bounds.center().to_vec2();

@@ -1,7 +1,7 @@
 //! Área de desenho: mostra o projeto e converte gestos e teclas em ações.
 
+use crate::i18n::Texts;
 use crate::symbol::{self, Ink, State};
-use crate::text;
 use crate::view::{self, Hit, View, Xy, vec};
 use argio_app::editor::{Anchor, Edit, Selection, suggest_label};
 use argio_app::model::{
@@ -167,7 +167,12 @@ impl Canvas {
     }
 
     /// Desenha e trata a entrada. Devolve a recusa, se uma ação não foi aceita.
-    pub fn show(&mut self, ui: &mut Ui, project: &mut ActiveProject) -> Option<ActionError> {
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        project: &mut ActiveProject,
+        texts: Texts,
+    ) -> Option<ActionError> {
         let area = ui.available_rect_before_wrap();
         let response = ui.interact(area, Self::id(), Sense::click_and_drag());
         ui.advance_cursor_after_rect(area);
@@ -188,7 +193,7 @@ impl Canvas {
             let keys = self.keys(ui, &response, project);
             keys.and(self.pointer(ui, &response, project))
         };
-        self.paint(ui, &response, project);
+        self.paint(ui, &response, project, texts);
         result.err()
     }
 
@@ -522,7 +527,7 @@ impl Canvas {
         }
     }
 
-    fn paint(&mut self, ui: &Ui, response: &Response, project: &mut ActiveProject) {
+    fn paint(&mut self, ui: &Ui, response: &Response, project: &mut ActiveProject, texts: Texts) {
         let painter = ui.painter_at(self.view.area());
         let palette = Palette::new(ui.visuals());
         painter.rect_filled(self.view.area(), 0, ui.visuals().extreme_bg_color);
@@ -530,7 +535,7 @@ impl Canvas {
         if project.simulation().is_some() {
             let document = project.editor().document().document();
             self.paint_wires(&painter, &palette, document);
-            self.paint_components(&painter, &palette, document, project.simulation());
+            self.paint_components(&painter, &palette, document, project.simulation(), texts);
             let over = response.hover_pos().and_then(|at| button_at(document, &self.view, at));
             if over.is_some() {
                 ui.set_cursor_icon(CursorIcon::PointingHand);
@@ -550,7 +555,7 @@ impl Canvas {
             };
             let document = shown.as_ref().unwrap_or(base.document());
             self.paint_wires(&painter, &palette, document);
-            self.paint_components(&painter, &palette, document, None);
+            self.paint_components(&painter, &palette, document, None, texts);
             if let Some(edit) = planned.filter(|_| shown.is_none()) {
                 let color = if live { palette.problem } else { palette.accent };
                 self.paint_outline(&painter, color, base.document(), &edit);
@@ -649,6 +654,7 @@ impl Canvas {
         palette: &Palette,
         document: &Document,
         simulation: Option<&Simulation>,
+        texts: Texts,
     ) {
         let active: BTreeSet<_> = simulation.iter().flat_map(|found| found.active()).collect();
         let closed: BTreeSet<_> = simulation.iter().flat_map(|found| found.closed()).collect();
@@ -681,7 +687,7 @@ impl Canvas {
             let ink = Ink { line: palette.line, active: palette.active };
             symbol::draw(painter, &self.view, component, state, ink);
             let locked = simulation.is_some_and(|found| found.locked().contains(id));
-            let note = note(document, component, state, simulation.is_some(), locked);
+            let note = note(document, component, state, simulation.is_some(), locked, texts);
             self.paint_label(painter, palette, component, note);
             if simulation.is_none() {
                 for (name, at) in terminals(component) {
@@ -780,11 +786,12 @@ fn note(
     state: State,
     running: bool,
     locked: bool,
+    texts: Texts,
 ) -> Option<(String, bool)> {
     let role = find(&component.kind)?.role;
     match role {
         ElectricalRole::Contact { .. } => match &component.coil {
-            None => Some((text::UNLINKED.to_owned(), true)),
+            None => Some((texts.unlinked().to_owned(), true)),
             Some(coil) => {
                 let coil = document.components().get(coil)?.label.as_str();
                 // `K1.1` já diz de quem é.
@@ -794,12 +801,12 @@ fn note(
             }
         },
         ElectricalRole::Coil { .. } if running && state.active => {
-            Some((text::ON.to_owned(), false))
+            Some((texts.energized().to_owned(), false))
         }
         ElectricalRole::Lamp { .. } if running && state.active => {
-            Some((text::LIT.to_owned(), false))
+            Some((texts.lit().to_owned(), false))
         }
-        ElectricalRole::Button { .. } if locked => Some((text::LOCKED.to_owned(), false)),
+        ElectricalRole::Button { .. } if locked => Some((texts.locked().to_owned(), false)),
         ElectricalRole::Button { .. }
         | ElectricalRole::Coil { .. }
         | ElectricalRole::Lamp { .. }

@@ -3,8 +3,8 @@
 mod assistant;
 
 use crate::canvas::{Canvas, Tool};
+use crate::i18n::{Choice, Language, Texts};
 use crate::symbol::{self, Ink, State};
-use crate::text;
 use crate::view::View;
 use argio_app::editor::{Edit, EditError, Selection};
 use argio_app::files::{Disk, EXTENSION, RealDisk, SaveError};
@@ -12,18 +12,17 @@ use argio_app::model::{
     Component, ComponentId, Document, ElectricalRole, Label, Point, Rotation, TypeKey, definitions,
     find,
 };
-use argio_app::workspace::{ActiveProject, Event, Workspace};
+use argio_app::workspace::{Abandoned, ActiveProject, Event, Workspace};
 use argio_app::{Action, ActionError, Version};
 use argio_tools::live::Host;
-use argio_tools::{Element, Problem, Report, check, problems};
+use argio_tools::{Code, Element, Problem, Report, check, problems};
 use assistant::Live;
 use eframe::egui::{
-    Align, Button, CentralPanel, ComboBox, Context, Frame, Id, Key, KeyboardShortcut, Layout,
-    MenuBar, Modal, Modifiers, Panel, RichText, ScrollArea, Sense, TextEdit, Ui, ViewportCommand,
-    vec2,
+    Button, CentralPanel, ComboBox, Context, Frame, Id, Key, KeyboardShortcut, MenuBar, Modal,
+    Modifiers, Panel, RichText, ScrollArea, Sense, TextEdit, Ui, ViewportCommand, vec2,
 };
-use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 /// O que o usuário pediu e que substitui ou fecha o projeto atual.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,9 +48,11 @@ enum Dialog {
     /// Há alterações não salvas.
     Unsaved(Next),
     /// O arquivo não é o esperado. Substituir mesmo assim?
-    Replace(PathBuf, &'static str),
-    /// Uma falha que o usuário precisa ver.
-    Failure(String),
+    Replace(PathBuf, Code),
+    /// Uma falha que o usuário precisa ver, com o arquivo envolvido.
+    Failure(Code, Option<PathBuf>),
+    /// A cópia de recuperação escolhida não serve.
+    DamagedCopy,
 }
 
 /// Rótulo em edição.
@@ -81,7 +82,12 @@ pub struct Window<D = RealDisk> {
     refused: Vec<Problem>,
     show_problems: bool,
     renaming: Option<Renaming>,
-    status: Option<String>,
+    /// O último aviso. Guarda a mensagem, e não o texto, porque o idioma pode mudar.
+    status: Option<fn(Texts) -> &'static str>,
+    language: Choice,
+    texts: Texts,
+    /// Onde gravar a escolha do idioma, se o sistema informou a pasta do usuário.
+    preferences: Option<PathBuf>,
     closing: bool,
     /// Se o pedido para fechar já foi enviado ao sistema.
     closed: bool,
@@ -108,6 +114,8 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         workspace: Workspace<D>,
         host: Option<Host>,
         failure: Option<std::io::Error>,
+        language: Choice,
+        preferences: Option<PathBuf>,
     ) -> Self {
         Self {
             workspace,
@@ -121,11 +129,18 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             refused: vec![],
             show_problems: false,
             renaming: None,
-            status: failure.map(|_| NO_RECOVERY.to_owned()),
+            status: failure.map(|_| Texts::no_recovery as fn(Texts) -> _),
+            language,
+            texts: language.texts(),
+            preferences,
             closing: false,
             closed: false,
             shown_title: String::new(),
         }
+    }
+
+    pub const fn texts(&self) -> Texts {
+        self.texts
     }
 
     pub fn project(&self) -> &ActiveProject {
@@ -159,10 +174,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             Next::OpenFile(path) => self.workspace.open(path),
             Next::Recover(index) => match self.workspace.recover(index) {
                 Ok(()) => self.changed_project(),
-                Err(_) => {
-                    let message = "Esta cópia está danificada e não pode ser recuperada.";
-                    self.dialog = Some(Dialog::Failure(message.to_owned()));
-                }
+                Err(_) => self.dialog = Some(Dialog::DamagedCopy),
             },
             Next::Close => {
                 self.workspace.close();
@@ -227,7 +239,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
     fn name(&self) -> String {
         let name = self.project().file().and_then(|file| file.path.file_name());
         name.map_or_else(
-            || format!("sem título.{EXTENSION}"),
+            || format!("{}.{EXTENSION}", self.texts.untitled()),
             |name| name.to_string_lossy().into_owned(),
         )
     }
@@ -264,13 +276,14 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         for event in self.workspace.poll(Instant::now()) {
             match event {
                 Event::Opened => self.changed_project(),
-                Event::OpenFailed(path, error) => self.fail(&path, text::open_error(&error)),
-                Event::OpenCancelled => {
-                    self.status = Some("Abertura cancelada: o projeto mudou.".to_owned());
+                Event::OpenFailed(path, error) => {
+                    self.dialog = Some(Dialog::Failure(Problem::open(&error).code, Some(path)));
                 }
+                Event::OpenCancelled => self.status = Some(Texts::open_cancelled),
                 Event::Saved(confirmed) => {
                     self.report_save(Ok(confirmed));
-                    self.status = Some(if confirmed { "Salvo." } else { UNCONFIRMED }.to_owned());
+                    self.status =
+                        Some(if confirmed { Texts::saved } else { Texts::saved_unconfirmed });
                     if let Some(next) = self.after_save.take() {
                         self.request(next);
                     }
@@ -278,28 +291,39 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 Event::SaveFailed(path, error) => {
                     self.report_save(Err(Some(&error)));
                     self.after_save = None;
-                    let reason = text::save_error(&error);
-                    if matches!(error, SaveError::Changed | SaveError::Missing | SaveError::Exists)
-                    {
-                        self.dialog = Some(Dialog::Replace(path, reason));
+                    let reason = Problem::save(&error).code;
+                    let replaceable = matches!(
+                        error,
+                        SaveError::Changed | SaveError::Missing | SaveError::Exists
+                    );
+                    self.dialog = Some(if replaceable {
+                        Dialog::Replace(path, reason)
                     } else {
-                        self.fail(&path, reason);
-                    }
+                        Dialog::Failure(reason, Some(path))
+                    });
                 }
                 Event::Interrupted => {
                     self.report_save(Err(None));
                     self.after_save = None;
-                    let message = "A gravação parou de forma inesperada. Salve de novo.";
-                    self.dialog = Some(Dialog::Failure(message.to_owned()));
+                    self.dialog = Some(Dialog::Failure(Code::SaveInterrupted, None));
                 }
                 Event::Recoverable => {}
-                Event::RecoveryFailed(_) => self.status = Some(NO_RECOVERY.to_owned()),
+                Event::RecoveryFailed(_) => self.status = Some(Texts::no_recovery),
+                Event::PreferencesFailed(_) => self.status = Some(Texts::preferences_not_saved),
             }
         }
     }
 
-    fn fail(&mut self, path: &Path, reason: &str) {
-        self.dialog = Some(Dialog::Failure(format!("{reason}\n\n{}", path.display())));
+    /// Muda o idioma, ou volta a seguir o do sistema. O projeto não participa disso.
+    fn choose_language(&mut self, manual: Option<Language>) {
+        self.language.manual = manual;
+        self.texts = self.language.texts();
+        match &self.preferences {
+            Some(path) => {
+                self.workspace.save_preferences(path.clone(), self.language.preferences());
+            }
+            None => self.status = Some(Texts::preferences_not_saved),
+        }
     }
 
     /// Trata o que chegou de outras threads. Precisa ser chamada antes de cada quadro e também com a
@@ -331,14 +355,14 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         Panel::left("componentes")
             .resizable(false)
             .exact_size(150.0)
-            .show(ui, |ui| self.catalog(ui));
+            .show(ui, |ui| ScrollArea::vertical().show(ui, |ui| self.catalog(ui)));
         Panel::right("propriedades")
             .resizable(false)
             .exact_size(210.0)
             .show(ui, |ui| self.properties(ui));
         CentralPanel::no_frame().show(ui, |ui| {
             let simulating = self.project().simulation().map(|found| found.number());
-            let result = self.canvas.show(ui, self.workspace.project_mut());
+            let result = self.canvas.show(ui, self.workspace.project_mut(), self.texts);
             if let Some(error) = result {
                 self.after(Err(error));
             } else if simulating.is_none() && self.report_is_old() {
@@ -410,70 +434,87 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         let editor = self.project().editor();
         let (can_undo, can_redo) = (!running && editor.can_undo(), !running && editor.can_redo());
         let some = !running && self.canvas.selection != Selection::default();
+        let texts = self.texts;
         MenuBar::new().ui(ui, |ui| {
             let item = |ui: &mut Ui, enabled, text: &str, shortcut: Option<KeyboardShortcut>| {
-                let hint = shortcut.map(|shortcut| ui.ctx().format_shortcut(&shortcut));
+                let hint = shortcut.map(|shortcut| keys(ui, shortcut));
                 let button = Button::new(text).shortcut_text(hint.unwrap_or_default());
                 ui.add_enabled(enabled, button).clicked()
             };
-            ui.menu_button("Arquivo", |ui| {
-                if item(ui, true, "Novo", Some(NEW)) {
+            ui.menu_button(texts.menu_file(), |ui| {
+                if item(ui, true, texts.new_project(), Some(NEW)) {
                     self.request(Next::New);
                 }
-                if item(ui, true, "Abrir…", Some(OPEN)) {
+                if item(ui, true, texts.open(), Some(OPEN)) {
                     self.request(Next::Open);
                 }
-                if item(ui, true, "Salvar", Some(SAVE)) {
+                if item(ui, true, texts.save(), Some(SAVE)) {
                     self.save();
                 }
-                if item(ui, true, "Salvar como…", Some(SAVE_AS)) {
+                if item(ui, true, texts.save_as(), Some(SAVE_AS)) {
                     self.save_as();
                 }
                 ui.separator();
-                if item(ui, true, "Sair", None) {
+                if item(ui, true, texts.quit(), None) {
                     self.request(Next::Close);
                 }
             });
-            ui.menu_button("Editar", |ui| {
-                if item(ui, can_undo, "Desfazer", Some(UNDO)) {
+            ui.menu_button(texts.menu_edit(), |ui| {
+                if item(ui, can_undo, texts.undo(), Some(UNDO)) {
                     self.perform(&Action::Undo);
                 }
-                if item(ui, can_redo, "Refazer", Some(REDO)) {
+                if item(ui, can_redo, texts.redo(), Some(REDO)) {
                     self.perform(&Action::Redo);
                 }
                 ui.separator();
-                if item(ui, some, "Girar", Some(shortcut(Modifiers::NONE, Key::R))) {
+                if item(ui, some, texts.rotate(), Some(shortcut(Modifiers::NONE, Key::R))) {
                     let result = self.canvas.rotate(self.workspace.project_mut());
                     self.after(result);
                 }
-                if item(ui, some, "Remover", Some(shortcut(Modifiers::NONE, Key::Delete))) {
+                if item(ui, some, texts.remove(), Some(shortcut(Modifiers::NONE, Key::Delete))) {
                     let result = self.canvas.remove(self.workspace.project_mut());
                     self.after(result);
                 }
-                if item(ui, !running, "Retraçar os fios", None) {
+                if item(ui, !running, texts.reroute(), None) {
                     let wires = self.document().wires().keys().cloned().collect();
                     let all = Selection { wires, ..Selection::default() };
                     self.perform(&Action::Edit(Edit::Arrange(all)));
                 }
-                let arrange = if some { "Organizar a seleção" } else { "Organizar tudo" };
+                let arrange = if some { texts.arrange_selection() } else { texts.arrange_all() };
                 if item(ui, !running, arrange, None) {
                     self.arrange();
                 }
             });
             self.assistant_menu(ui);
-            if ui.button("Ver tudo").clicked() {
+            self.preferences_menu(ui);
+            if ui.button(texts.show_all()).clicked() {
                 self.canvas.fit();
             }
             ui.separator();
             if running {
-                if ui.button("Parar").on_hover_text("Shift+F5").clicked() {
+                if ui.button(texts.stop()).on_hover_text(keys(ui, STOP)).clicked() {
                     self.perform(&Action::Stop);
                 }
-                ui.strong("Simulando");
-            } else if ui.button("Simular").on_hover_text("F5").clicked() {
+                ui.strong(texts.simulating());
+            } else if ui.button(texts.simulate()).on_hover_text(keys(ui, START)).clicked() {
                 self.start();
             }
             self.connected(ui);
+        });
+    }
+
+    fn preferences_menu(&mut self, ui: &mut Ui) {
+        ui.menu_button(self.texts.menu_preferences(), |ui| {
+            ui.menu_button(self.texts.menu_language(), |ui| {
+                let languages = Language::ALL.map(|language| (Some(language), language.name()));
+                for (manual, name) in
+                    [(None, self.texts.follow_system())].into_iter().chain(languages)
+                {
+                    if ui.radio(self.language.manual == manual, name).clicked() {
+                        self.choose_language(manual);
+                    }
+                }
+            });
         });
     }
 
@@ -492,36 +533,39 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
     }
 
     fn status_bar(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
+        let texts = self.texts;
+        // Em uma janela estreita, o que não cabe desce para outra linha.
+        ui.horizontal_wrapped(|ui| {
             let running = self.project().simulation().is_some();
             let count = self.report.as_ref().map_or(0, |(_, report)| report.problems.len());
             let text = match count {
-                0 => "Pronto para simular".to_owned(),
-                1 => "1 pendência".to_owned(),
-                count => format!("{count} pendências"),
+                0 => texts.ready().to_owned(),
+                count => texts.problems(count),
             };
             if ui.selectable_label(self.show_problems, text).clicked() {
                 self.show_problems = !self.show_problems;
             }
             ui.separator();
             let hint = match &self.canvas.tool {
-                Tool::Insert(..) => "Clique para inserir. R gira, Esc cancela.",
-                Tool::Wire(None) => "Clique onde o fio começa.",
-                Tool::Wire(Some(_)) => "Clique no destino do fio. Esc cancela.",
-                Tool::Join => "Clique no cruzamento de dois fios para uni-los.",
-                Tool::Select if running => "Clique em um botão para acioná-lo. Shift+clique trava.",
-                Tool::Select => "Arraste de um terminal para traçar um fio.",
+                Tool::Insert(..) => texts.hint_insert(),
+                Tool::Wire(None) => texts.hint_wire_start(),
+                Tool::Wire(Some(_)) => texts.hint_wire_end(),
+                Tool::Join => texts.hint_join(),
+                Tool::Select if running => texts.hint_press(),
+                Tool::Select => texts.hint_select(),
             };
             ui.label(hint);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if self.workspace.is_saving() {
-                    ui.label("Salvando…");
-                } else if self.workspace.is_opening() {
-                    ui.label("Abrindo…");
-                } else if let Some(status) = &self.status {
-                    ui.label(status);
-                }
-            });
+            let status = if self.workspace.is_saving() {
+                Some(texts.saving())
+            } else if self.workspace.is_opening() {
+                Some(texts.opening())
+            } else {
+                self.status.map(|status| status(texts))
+            };
+            if let Some(status) = status {
+                ui.separator();
+                ui.label(status);
+            }
         });
     }
 
@@ -536,11 +580,11 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         let all: Vec<_> = refused.chain(&problems).chain(&warnings).cloned().collect();
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             if all.is_empty() {
-                ui.label("Nenhuma pendência.");
+                ui.label(self.texts.no_problems());
             }
             for problem in all {
-                let elements = text::elements(&problem.elements);
-                let explained = text::problem(&problem);
+                let elements = names(&problem.elements);
+                let explained = self.texts.problem(problem.code);
                 let line = if elements.is_empty() {
                     explained.to_owned()
                 } else {
@@ -556,14 +600,14 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
 
     fn catalog(&mut self, ui: &mut Ui) {
         ui.add_space(4.0);
-        ui.strong("Componentes");
+        ui.strong(self.texts.components());
         if self.project().simulation().is_some() {
             ui.disable();
         }
         for definition in definitions() {
             let kind = TypeKey::from(definition.key);
             let chosen = matches!(&self.canvas.tool, Tool::Insert(current, _) if *current == kind);
-            let name = text::kind(definition.key);
+            let name = self.texts.kind(definition.key);
             let icon = vec2(30.0, 34.0);
             let response = ui
                 .horizontal(|ui| {
@@ -596,7 +640,10 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         ui.separator();
         let wiring = matches!(self.canvas.tool, Tool::Wire(_));
         let joining = self.canvas.tool == Tool::Join;
-        let tools = [(wiring, "Fio (W)", Tool::Wire(None)), (joining, "Junção (J)", Tool::Join)];
+        let tools = [
+            (wiring, self.texts.wire(), Tool::Wire(None)),
+            (joining, self.texts.junction(), Tool::Join),
+        ];
         for (chosen, name, tool) in tools {
             if ui.selectable_label(chosen, name).clicked() {
                 self.canvas.tool = if chosen { Tool::Select } else { tool };
@@ -607,16 +654,16 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
 
     fn properties(&mut self, ui: &mut Ui) {
         ui.add_space(4.0);
-        ui.strong("Propriedades");
+        ui.strong(self.texts.properties());
         let Selection { components, junctions, wires } = &self.canvas.selection;
         let mut chosen = components.iter();
         let (Some(id), None) = (chosen.next().cloned(), chosen.next()) else {
             let (parts, others) = (components.len(), junctions.len() + wires.len());
             self.finish_renaming();
             ui.label(match (parts, others) {
-                (0, 0) => "Nada selecionado.".to_owned(),
-                (0, others) => format!("Fios e junções: {others}"),
-                (parts, _) => format!("Componentes: {parts}"),
+                (0, 0) => self.texts.nothing_selected().to_owned(),
+                (0, others) => self.texts.wires_selected(&others.to_string()),
+                (parts, _) => self.texts.components_selected(&parts.to_string()),
             });
             return;
         };
@@ -627,10 +674,10 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         if self.project().simulation().is_some() {
             ui.disable();
         }
-        ui.label(text::kind(component.kind.as_str()));
+        ui.label(self.texts.kind(component.kind.as_str()));
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            let name = ui.label("Rótulo");
+            let name = ui.label(self.texts.label());
             self.label_field(ui, name.id, &id, component.label.as_str());
         });
         let role = find(&component.kind).map(|definition| definition.role);
@@ -639,11 +686,11 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         }
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            if ui.button("Girar").clicked() {
+            if ui.button(self.texts.rotate()).clicked() {
                 let result = self.canvas.rotate(self.workspace.project_mut());
                 self.after(result);
             }
-            if ui.button("Remover").clicked() {
+            if ui.button(self.texts.remove()).clicked() {
                 let result = self.canvas.remove(self.workspace.project_mut());
                 self.after(result);
             }
@@ -693,18 +740,21 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             .collect();
         coils.sort();
         let label = |id: &ComponentId| coils.iter().find(|(_, coil)| coil == id);
-        let shown = current.and_then(label).map_or("nenhuma", |(label, _)| label);
+        let shown = current.and_then(label).map_or(self.texts.no_coil(), |(label, _)| label);
         let mut picked = None;
-        ComboBox::from_label("Bobina").selected_text(shown).width(100.0).show_ui(ui, |ui| {
-            if ui.selectable_label(current.is_none(), "nenhuma").clicked() {
-                picked = Some(None);
-            }
-            for (label, id) in &coils {
-                if ui.selectable_label(current == Some(id), label).clicked() {
-                    picked = Some(Some(id.clone()));
+        ComboBox::from_label(self.texts.coil()).selected_text(shown).width(100.0).show_ui(
+            ui,
+            |ui| {
+                if ui.selectable_label(current.is_none(), self.texts.no_coil()).clicked() {
+                    picked = Some(None);
                 }
-            }
-        });
+                for (label, id) in &coils {
+                    if ui.selectable_label(current == Some(id), label).clicked() {
+                        picked = Some(Some(id.clone()));
+                    }
+                }
+            },
+        );
         if let Some(coil) = picked {
             self.perform(&Action::Edit(Edit::Link { contact: contact.clone(), coil }));
         }
@@ -726,34 +776,44 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
 
     /// Mostra um diálogo e devolve o que deve continuar aberto.
     fn dialog(&mut self, ui: &Ui, dialog: Dialog) -> Option<Dialog> {
+        let texts = self.texts;
         let response = Modal::new(Id::unique("dialogo")).show(ui.ctx(), |ui| {
             ui.set_max_width(380.0);
             match &dialog {
                 Dialog::Unsaved(next) => {
-                    ui.heading("Salvar as alterações?");
-                    ui.label(format!("{} tem alterações que não foram salvas.", self.name()));
-                    buttons(ui, &["Salvar", "Não salvar", "Cancelar"]).map(|choice| match choice {
-                        0 => {
-                            self.after_save = Some(next.clone());
-                            self.save();
+                    ui.heading(texts.unsaved_title());
+                    ui.label(texts.unsaved_body(&self.name()));
+                    buttons(ui, &[texts.save(), texts.dont_save(), texts.cancel()]).map(|choice| {
+                        match choice {
+                            0 => {
+                                self.after_save = Some(next.clone());
+                                self.save();
+                            }
+                            1 => self.proceed(next.clone()),
+                            _ => {}
                         }
-                        1 => self.proceed(next.clone()),
-                        _ => {}
                     })
                 }
                 Dialog::Replace(path, reason) => {
-                    ui.heading("Substituir o arquivo?");
-                    ui.label(*reason);
+                    ui.heading(texts.replace_title());
+                    ui.label(texts.problem(*reason));
                     ui.label(RichText::new(path.display().to_string()).weak());
-                    buttons(ui, &["Substituir", "Cancelar"]).map(|choice| {
+                    buttons(ui, &[texts.replace(), texts.cancel()]).map(|choice| {
                         if choice == 0 {
                             self.workspace.save(path.clone(), true);
                         }
                     })
                 }
-                Dialog::Failure(message) => {
-                    ui.label(message);
-                    buttons(ui, &["Fechar"]).map(|_| ())
+                Dialog::Failure(reason, path) => {
+                    ui.label(texts.problem(*reason));
+                    if let Some(path) = path {
+                        ui.label(RichText::new(path.display().to_string()).weak());
+                    }
+                    buttons(ui, &[texts.close()]).map(|_| ())
+                }
+                Dialog::DamagedCopy => {
+                    ui.label(texts.copy_not_recovered());
+                    buttons(ui, &[texts.close()]).map(|_| ())
                 }
             }
         });
@@ -765,25 +825,27 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
     }
 
     fn recovery(&mut self, ui: &Ui) {
-        let copies: Vec<_> = self.workspace.recoverable().iter().map(describe_copy).collect();
+        let texts = self.texts;
+        let copies = self.workspace.recoverable().iter().map(|copy| describe_copy(copy, texts));
+        let copies: Vec<_> = copies.collect();
         Modal::new(Id::unique("recuperacao")).show(ui.ctx(), |ui| {
             ui.set_max_width(440.0);
-            ui.heading("Recuperar trabalho não salvo?");
-            ui.label("O ArgIO foi encerrado antes de salvar estas alterações.");
+            ui.heading(texts.recovery_title());
+            ui.label(texts.recovery_body());
             for (index, (name, usable)) in copies.iter().enumerate() {
                 Frame::group(ui.style()).show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.label(name);
-                        if ui.add_enabled(*usable, Button::new("Recuperar")).clicked() {
+                        if ui.add_enabled(*usable, Button::new(texts.recover())).clicked() {
                             self.proceed(Next::Recover(index));
                         }
-                        if ui.button("Descartar").clicked() {
+                        if ui.button(texts.discard()).clicked() {
                             self.workspace.discard(index);
                         }
                     });
                 });
             }
-            if ui.button("Decidir depois").clicked() {
+            if ui.button(texts.decide_later()).clicked() {
                 self.workspace.postpone();
             }
         });
@@ -791,16 +853,13 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
 
     fn finishing(&mut self, ui: &Ui) {
         Modal::new(Id::unique("encerrando")).show(ui.ctx(), |ui| {
-            ui.label("Terminando de gravar…");
-            if ui.button("Fechar sem esperar").clicked() {
+            ui.label(self.texts.finishing());
+            if ui.button(self.texts.close_without_waiting()).clicked() {
                 std::process::exit(0);
             }
         });
     }
 }
-
-const NO_RECOVERY: &str = "As cópias de recuperação não estão funcionando. Salve com frequência.";
-const UNCONFIRMED: &str = "Salvo, mas o sistema não confirmou a gravação no disco.";
 
 #[cfg(test)]
 impl<D: Disk + Send + Sync + 'static> Window<D> {
@@ -808,8 +867,18 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         &self.canvas
     }
 
+    /// Mostra um aviso na barra de estado.
+    pub fn notify(&mut self, notice: fn(Texts) -> &'static str) {
+        self.status = Some(notice);
+    }
+
     pub fn welcome(&mut self, host: Host) {
         self.live = Some(Live::new(host));
+    }
+
+    /// Usa outros textos, como os de um catálogo incompleto.
+    pub fn speak(&mut self, change: impl FnOnce(Texts) -> Texts) {
+        self.texts = change(self.texts);
     }
 
     pub fn is_idle(&self) -> bool {
@@ -821,28 +890,55 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
     }
 
     /// Como se o tempo tivesse passado para a cópia de recuperação.
-    pub fn pass(&mut self, time: std::time::Duration) {
+    pub fn pass(&mut self, time: Duration) {
         assert!(self.workspace.poll(Instant::now() + time).is_empty());
     }
 }
 
 /// Nome da cópia e se ela pode ser usada.
-fn describe_copy(copy: &argio_app::workspace::Abandoned) -> (String, bool) {
+fn describe_copy(copy: &Abandoned, texts: Texts) -> (String, bool) {
     match copy.content() {
         Ok(content) => {
             let name = content.origin.as_ref().and_then(|origin| origin.path.file_name());
             let name = name.map(|name| name.to_string_lossy().into_owned());
-            let minutes = content.saved_at.elapsed().unwrap_or_default().as_secs() / 60;
-            let age = match minutes {
-                0 => "há menos de 1 min".to_owned(),
-                1..60 => format!("há {minutes} min"),
-                60..1440 => format!("há {} h", minutes / 60),
-                _ => format!("há {} dias", minutes / 1440),
-            };
-            (format!("{} ({age})", name.unwrap_or_else(|| "projeto nunca salvo".to_owned())), true)
+            let name = name.unwrap_or_else(|| texts.never_saved().to_owned());
+            (
+                format!("{name} ({})", age(content.saved_at.elapsed().unwrap_or_default(), texts)),
+                true,
+            )
         }
-        Err(_) => ("cópia danificada".to_owned(), false),
+        Err(_) => (texts.damaged_copy().to_owned(), false),
     }
+}
+
+fn age(elapsed: Duration, texts: Texts) -> String {
+    let minutes = usize::try_from(elapsed.as_secs() / 60).unwrap_or(usize::MAX);
+    match minutes {
+        0 => texts.moments_ago().to_owned(),
+        1..60 => texts.minutes_ago(minutes),
+        60..1440 => texts.hours_ago(minutes / 60),
+        _ => texts.days_ago(minutes / 1440),
+    }
+}
+
+/// Um atalho como aparece nos menus.
+fn keys(ui: &Ui, shortcut: KeyboardShortcut) -> String {
+    ui.ctx().format_shortcut(&shortcut)
+}
+
+/// Os elementos de um problema, como `K1.A1, K2.A1`.
+fn names(elements: &[Element]) -> String {
+    let name = |element: &Element| {
+        let name = element.label.as_deref()?;
+        Some(match &element.terminal {
+            Some(terminal) => format!("{name}.{terminal}"),
+            None => name.to_owned(),
+        })
+    };
+    let mut names: Vec<_> = elements.iter().filter_map(name).collect();
+    // A ordem recebida segue os identificadores, que são aleatórios.
+    names.sort_unstable();
+    names.join(", ")
 }
 
 fn components<'a>(

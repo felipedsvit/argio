@@ -4,7 +4,7 @@
 
 use argio_app::Action;
 use argio_app::editor::Edit;
-use argio_app::files::{self, Disk, RealDisk, SaveError};
+use argio_app::files::{self, Disk, PREFERENCES, Preferences, RealDisk, SaveError};
 use argio_app::workspace::{COPY_INTERVAL, Event, RecoverError, Workspace};
 use std::fs::{self, File, Permissions};
 use std::io;
@@ -404,4 +404,29 @@ fn missing_recovery_folder_should_not_stop_the_application() {
         workspace.poll(now);
     }
     assert!(files::open(&folder.0.join("novo.aio")).is_ok());
+}
+
+#[test]
+fn preferences_should_be_saved_without_touching_the_project() {
+    let folder = Folder::new();
+    let path = folder.0.join("dados").join(PREFERENCES);
+    assert_eq!(files::preferences(&path), Preferences::default());
+    let mut window = Window::new(RealDisk, &folder);
+    window.open(folder.seal());
+    let version = window.workspace.project().version();
+    let chosen = |language: &str| Preferences { language: Some(language.to_owned()) };
+    window.workspace.save_preferences(path.clone(), chosen("es"));
+    window.workspace.save_preferences(path.clone(), chosen("en"));
+    let events = window.settle();
+    assert!(events.is_empty(), "{events:?}");
+    assert_eq!(files::preferences(&path), chosen("en"));
+    assert!(!window.pending() && window.workspace.project().version() == version);
+
+    // Uma pasta no lugar do arquivo impede a gravação e a leitura, mas não o aplicativo.
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(&path).unwrap();
+    window.workspace.save_preferences(path.clone(), chosen("es"));
+    let events = window.settle();
+    assert!(matches!(events[..], [Event::PreferencesFailed(_)]), "{events:?}");
+    assert_eq!(files::preferences(&path), Preferences::default());
 }

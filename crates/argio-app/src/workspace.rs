@@ -1,6 +1,6 @@
 //! O projeto ativo de uma janela, com leitura, gravação e cópias de recuperação em outra thread.
 
-use crate::files::{self, Disk, OpenError, ProjectFile, RealDisk, SaveError, Saved};
+use crate::files::{self, Disk, OpenError, Preferences, ProjectFile, RealDisk, SaveError, Saved};
 use crate::project::{Project, Version};
 use crate::worker::{Lost, Notify, Worker};
 use argio_catalog::{CatalogError, CheckedDocument, check};
@@ -37,6 +37,8 @@ pub enum Event {
     Recoverable,
     /// As cópias de recuperação não estão funcionando.
     RecoveryFailed(RecoveryError),
+    /// As preferências não foram gravadas e só valem nesta sessão.
+    PreferencesFailed(io::Error),
 }
 
 /// Motivo pelo qual uma cópia não pôde ser recuperada. Ela continua disponível.
@@ -56,6 +58,7 @@ enum Done {
     Copied(Version, Result<(), RecoveryError>),
     Cleared(io::Result<()>),
     Found(io::Result<Vec<Abandoned>>),
+    Preferred(io::Result<()>),
 }
 
 /// O projeto ativo e o andamento dos pedidos ao disco (ADR-008).
@@ -174,6 +177,11 @@ impl<D: Disk + Send + Sync + 'static> Workspace<D> {
             let result = files::save_on(disk, &path, &document, expected);
             Done::Saved(path, version, result)
         });
+    }
+
+    /// Grava as preferências da pessoa. Não tem relação com o projeto nem com o histórico dele.
+    pub fn save_preferences(&mut self, path: PathBuf, preferences: Preferences) {
+        self.worker.send(move |disk| Done::Preferred(preferences.write(disk, &path)));
     }
 
     /// Cópias de sessões que terminaram sem salvar, à espera de uma decisão. Enquanto estão aqui,
@@ -302,6 +310,7 @@ impl<D: Disk + Send + Sync + 'static> Workspace<D> {
                 (!self.recoverable.is_empty()).then_some(Event::Recoverable)
             }
             Done::Found(Err(error)) => Some(Event::RecoveryFailed(error.into())),
+            Done::Preferred(result) => result.err().map(Event::PreferencesFailed),
         }
     }
 

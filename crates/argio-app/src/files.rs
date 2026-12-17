@@ -5,7 +5,7 @@
 use argio_catalog::{CatalogError, CheckedDocument, check};
 pub use argio_storage::{Disk, RealDisk};
 pub use argio_storage::{
-    Expected, Fingerprint, OpenError as FileError, ReadError, SaveError, Saved,
+    Expected, Fingerprint, OpenError as FileError, Preferences, ReadError, SaveError, Saved,
 };
 use std::path::{Path, PathBuf};
 
@@ -28,6 +28,16 @@ pub fn data_folder() -> Option<PathBuf> {
         chosen.or_else(home)?.join("argio")
     };
     Some(base)
+}
+
+/// Onde ficam as preferências dentro da [pasta de dados](data_folder).
+pub const PREFERENCES: &str = "preferencias.json";
+
+/// Lê as preferências. Um arquivo ausente, ilegível ou inválido equivale a nenhuma escolha, e não
+/// pode impedir o aplicativo de abrir.
+#[must_use]
+pub fn preferences(path: &Path) -> Preferences {
+    Preferences::read(&RealDisk, path).unwrap_or_default()
 }
 
 /// Falha ao abrir um projeto.

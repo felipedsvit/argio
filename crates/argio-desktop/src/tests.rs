@@ -2,10 +2,12 @@
 
 mod assistant;
 mod disk;
+mod languages;
 
 use crate::canvas::{Canvas, Tool};
+use crate::i18n::Choice;
 use crate::window::{Ask, Window};
-use argio_app::files;
+use argio_app::files::{self, PREFERENCES};
 use argio_app::model::{Component, Document};
 use argio_app::workspace::{COPY_INTERVAL, Workspace};
 use argio_tools::Desk;
@@ -39,8 +41,19 @@ impl Drop for Screen {
     }
 }
 
-/// Uma janela nova sobre a pasta.
+/// Uma janela nova sobre a pasta, em um sistema em português.
 fn window(folder: &Path, disk: TestDisk) -> Harness<'static, Window<TestDisk>> {
+    window_in(Some("pt-BR"), folder, disk)
+}
+
+/// Uma janela nova em um sistema com outro idioma. Nenhum teste depende do idioma do computador.
+fn window_in(
+    system: Option<&str>,
+    folder: &Path,
+    disk: TestDisk,
+) -> Harness<'static, Window<TestDisk>> {
+    let preferences = folder.join(PREFERENCES);
+    let language = Choice::new(system, &files::preferences(&preferences));
     let recovery = folder.join("recuperacao");
     let (workspace, failure) =
         Workspace::new(disk, Some(&recovery), Instant::now(), Arc::new(|| ()));
@@ -51,7 +64,7 @@ fn window(folder: &Path, disk: TestDisk) -> Harness<'static, Window<TestDisk>> {
     };
     let mut harness = Harness::builder()
         .with_size(Vec2::new(1100.0, 720.0))
-        .build_ui_state(show, Window::new(workspace, None, None));
+        .build_ui_state(show, Window::new(workspace, None, None, language, Some(preferences)));
     harness.run();
     harness
 }

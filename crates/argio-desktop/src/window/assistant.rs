@@ -1,10 +1,11 @@
 //! O assistente de IA conectado à janela (ADR-015).
 
 use super::Window;
+use crate::i18n::Texts;
 use argio_app::files::{Disk, SaveError};
 use argio_tools::live::{Host, Visitor};
 use argio_tools::{Assistant, Code, Problem, Request, Save, saved};
-use eframe::egui::{Align, Button, Context, Frame, Layout, Panel, Ui};
+use eframe::egui::{Align, Button, Context, Frame, Label, Layout, Panel, RichText, Ui};
 use std::time::Duration;
 
 /// Espera antes de aceitar a resposta ao pedido de permissão. Ele aparece sem aviso, e um clique
@@ -84,7 +85,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 self.canvas.fit();
             }
             self.refused.clear();
-            self.status = Some("O assistente alterou o desenho. Desfazer vale para isso.".into());
+            self.status = Some(Texts::assistant_changed);
         }
         result
     }
@@ -145,16 +146,17 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
     }
 
     pub(super) fn assistant_menu(&self, ui: &mut Ui) {
-        ui.menu_button("Assistente", |ui| {
+        let texts = self.texts;
+        ui.menu_button(texts.menu_assistant(), |ui| {
             let Some(live) = &self.live else {
-                ui.label("Indisponível nesta sessão.");
+                ui.label(texts.assistants_unavailable());
                 return;
             };
             let mut accepting = live.host.is_accepting();
-            if ui.checkbox(&mut accepting, "Aceitar assistentes").changed() {
+            if ui.checkbox(&mut accepting, texts.accept_assistants()).changed() {
                 live.host.set_accepting(accepting);
             }
-            ui.label("Cada um ainda precisa da sua permissão para se conectar.");
+            ui.label(texts.assistants_need_permission());
         });
     }
 
@@ -162,10 +164,12 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
     pub(super) fn connected(&self, ui: &mut Ui) {
         let Some(visitor) = self.visitor().filter(|visitor| visitor.allowed) else { return };
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if ui.button("Desconectar").clicked() {
+            if ui.button(self.texts.disconnect()).clicked() {
                 self.set_accepting(false);
             }
-            ui.strong(format!("Assistente conectado: {}", visitor.name));
+            // Se não couber, o nome inteiro aparece ao passar o ponteiro.
+            let text = RichText::new(self.texts.assistant_connected(&visitor.name)).strong();
+            ui.add(Label::new(text).truncate());
         });
     }
 
@@ -177,6 +181,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             live.asked = None;
             return;
         };
+        let texts = self.texts;
         let now = ui.input(|input| input.time);
         let since = match live.asked {
             Some((asked, since)) if asked == number => since,
@@ -190,15 +195,18 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         let host = &live.host;
         let frame = Frame::new().fill(ui.visuals().faint_bg_color).inner_margin(8);
         Panel::top("permissao").frame(frame).show(ui, |ui| {
-            let what = if write { "ver, alterar e salvar" } else { "ver e alterar" };
-            ui.strong(format!("O assistente “{name}” quer {what} os desenhos desta janela."));
-            ui.label("O conteúdo do desenho pode ser enviado à empresa que fornece o assistente.");
+            ui.strong(if write {
+                texts.permission_to_save(&name)
+            } else {
+                texts.permission_to_edit(&name)
+            });
+            ui.label(texts.permission_warning());
             ui.horizontal(|ui| {
                 let button = |ui: &mut Ui, text| ui.add_enabled(left <= 0.0, Button::new(text));
-                if button(ui, "Permitir").clicked() {
+                if button(ui, texts.allow()).clicked() {
                     host.allow(number);
                 }
-                if button(ui, "Recusar").clicked() {
+                if button(ui, texts.refuse()).clicked() {
                     host.set_accepting(false);
                 }
             });

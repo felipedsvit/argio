@@ -4,18 +4,19 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod canvas;
+mod i18n;
 mod symbol;
 #[cfg(test)]
 mod tests;
-mod text;
 mod view;
 mod window;
 
 use argio_app::Notify;
-use argio_app::files::{self, EXTENSION, RealDisk};
+use argio_app::files::{self, EXTENSION, PREFERENCES, RealDisk};
 use argio_app::workspace::Workspace;
 use argio_tools::live::{self, Host};
 use eframe::egui::{Context, Ui, ViewportBuilder};
+use i18n::Choice;
 use rfd::AsyncFileDialog;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -42,10 +43,15 @@ impl App {
         // Sem isto a janela funciona igual, apenas não é encontrada por assistentes.
         let host =
             live::meeting_place().and_then(|folder| Host::start(&folder, Arc::clone(&notify)).ok());
-        let folder = files::data_folder().map(|folder| folder.join("recuperacao"));
+        let data = files::data_folder();
+        let folder = data.as_ref().map(|folder| folder.join("recuperacao"));
+        let preferences = data.map(|folder| folder.join(PREFERENCES));
+        // Antes do primeiro quadro, para que tudo já apareça no idioma certo.
+        let saved = preferences.as_deref().map(files::preferences).unwrap_or_default();
+        let language = Choice::new(sys_locale::get_locale().as_deref(), &saved);
         let (workspace, failure) =
             Workspace::new(RealDisk, folder.as_deref(), Instant::now(), notify);
-        let mut window = Window::new(workspace, host, failure);
+        let mut window = Window::new(workspace, host, failure, language, preferences);
         if let Some(file) = file {
             window.request(Next::OpenFile(file));
         }
@@ -56,8 +62,8 @@ impl App {
     /// Abre o diálogo do sistema. Ele é criado nesta thread, como o macOS exige, e esperado em
     /// outra, para que a janela continue respondendo.
     fn choose(&mut self, ask: Ask, context: &Context, frame: &eframe::Frame) {
-        let dialog =
-            AsyncFileDialog::new().set_parent(frame).add_filter("Projeto do ArgIO", &[EXTENSION]);
+        let kind = self.window.texts().project_file();
+        let dialog = AsyncFileDialog::new().set_parent(frame).add_filter(kind, &[EXTENSION]);
         let (sender, context) = (self.sender.clone(), context.clone());
         let answer = move |ask, file: Option<rfd::FileHandle>| {
             // Sem destinatário, a janela já fechou.

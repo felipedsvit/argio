@@ -8,7 +8,7 @@
 
 O ArgIO deve editar e simular esquemas de comando em Windows, Linux e macOS. O catálogo prevê 19 categorias com necessidades distintas de desenho e simulação. A primeira versão precisa executar circuitos com relés, inclusive um circuito de selo, e preservar o esquema ao trocar de plataforma.
 
-Os registros abaixo propõem uma arquitetura para essa primeira versão. O repositório já contém o núcleo sem interface (domínio, catálogo, motor, formato, gravação atômica, cópias de recuperação, edição com histórico, controle da simulação e salvamento em outra thread), a linha de comando com o servidor MCP e uma janela que edita, simula, abre, salva e atende um assistente de IA. Os três idiomas, o uso completo pelo teclado, o leitor de tela e o empacotamento ainda não foram implementados.
+Os registros abaixo propõem uma arquitetura para essa primeira versão. O repositório já contém o núcleo sem interface (domínio, catálogo, motor, formato, gravação atômica, cópias de recuperação, edição com histórico, controle da simulação e salvamento em outra thread), a linha de comando com o servidor MCP e uma janela que edita, simula, abre, salva e atende um assistente de IA. A janela está em português do Brasil, espanhol e inglês. O uso completo pelo teclado, o leitor de tela e o empacotamento ainda não foram implementados.
 
 | ADR | Decisão | Estado |
 | --- | --- | --- |
@@ -65,7 +65,7 @@ Cada crate fica em `crates/<nome>`. A tabela indica como agrupar o código confo
 | `argio-simulation` | Valida a execução, compila as redes, calcula estados e produz diagnósticos vinculados aos IDs do documento. | `compiler`, `network`, `engine`, `session`, `diagnostics` |
 | `argio-storage` | Converte arquivos versionados, mede a saída, protege a gravação e gerencia arquivos de recuperação e preferências locais. | `format`, `project`, `recovery`, `atomic_write`, `disk`, `fingerprint`, `migration`, `preferences` |
 | `argio-app` | Controla o documento ativo, recebe ações e coordena edições, histórico, sessão de simulação e pedidos de gravação. | `editor`, `actions`, `history`, `project`, `simulation`, `files`, `workspace`, `worker` |
-| `argio-desktop` | Interpreta gestos e atalhos, desenha o esquema, integra janelas e diálogos, fornece acessibilidade e traduz os textos. | `window`, `canvas`, `view`, `symbol`, `text`. Previstos: `accessibility` e `i18n` |
+| `argio-desktop` | Interpreta gestos e atalhos, desenha o esquema, integra janelas e diálogos, fornece acessibilidade e traduz os textos. | `window`, `canvas`, `view`, `symbol`, `i18n`. Previsto: `accessibility` |
 | `argio-tools` | Define as ferramentas para quem opera sem ponteiro: pedidos e resultados em JSON, referência por rótulo, códigos de problema, limite à pasta autorizada e conversa com a janela aberta ([ADR-015](#adr-015--assistente-no-projeto-aberto-na-janela)). | `assistant`, `edit`, `query`, `problem`, `reference`, `folder`, `live` |
 | `argio-cli` | Interpreta argumentos, atende o protocolo MCP e apresenta resultados em texto ou JSON. Gera o executável `argio`. | `main`, `text`, `mcp` |
 
@@ -262,13 +262,28 @@ A janela foi escrita direto em `argio-desktop`, sem o protótipo separado, e só
 
 **Decisão proposta** — Concentrar a localização em um módulo de `argio-desktop`. Incluir no executável um catálogo de mensagens em UTF-8 por idioma, com chaves estáveis. O aplicativo deve conseguir apresentar a tela de recuperação e os erros de abertura no idioma escolhido antes de carregar qualquer projeto.
 
+**Mecanismo** — Usar um leitor próprio, no módulo `i18n` de `argio-desktop`. Cada catálogo é um arquivo de texto com uma linha `chave = texto` por mensagem, e `{nome}` marca um valor. Cada mensagem é um método de `Texts`, com um parâmetro para cada valor. A comparação foi feita em 17/12/2026 com `fluent-bundle` 0.16.0:
+
+| Critério | Solução própria | `fluent-bundle` |
+| --- | --- | --- |
+| Argumentos nomeados | Parâmetros do método. Esquecer um não compila. | Conferidos só ao formatar a mensagem. |
+| Plural | Uma forma por linha (`[one]`, `[other]`), pelas regras do Unicode CLDR para números inteiros nos três idiomas | Completo, para qualquer idioma |
+| Texto ausente | Chave inexistente não compila. Os testes comparam os três catálogos com a lista de mensagens. | Precisaria de um teste equivalente |
+| Troca sem reiniciar | Sim | Sim |
+| Texto do usuário | Entra em uma única passagem e nunca é interpretado | Não é interpretado. Por padrão, recebe marcas invisíveis de direção. |
+| Dependências novas | Nenhuma | Sete crates |
+
+O leitor próprio tem poucas linhas porque há quatro mensagens com plural e três idiomas com regras simples. Reavaliar `fluent` se entrar um idioma com outras formas de plural, com gênero variável ou escrito da direita para a esquerda.
+
+O idioma do sistema vem de `sys-locale` 0.3 (MIT ou Apache-2.0), que o `eframe` já trazia. Ela lê as variáveis de ambiente em Linux e chama o sistema em Windows e macOS. O `deny.toml` impede outros crates do ArgIO de usá-la.
+
 **Seleção de idioma** — Resolver a preferência da [primeira versão](PRD.md#internacionalização-i18n) na inicialização e sempre que o usuário mudar a opção.
 
 1. Usar a escolha manual se ela corresponder a um catálogo disponível (`pt-BR`, `es` ou `en`). Uma preferência inválida equivale a seguir o sistema.
-2. No modo automático, procurar a variante exata do sistema e depois o idioma base. Mapear `pt` para `pt-BR`, `es` para `es` e `en` para `en`. Se não houver correspondência, usar inglês.
-3. Usar `en` como catálogo de referência. Quando faltar uma tradução, buscar apenas aquela mensagem em inglês. Se a chave também faltar em inglês, exibir uma mensagem genérica de recurso indisponível e registrar a chave para diagnóstico.
+2. No modo automático, considerar só o primeiro idioma informado pelo sistema, em qualquer variante. Mapear `pt` para `pt-BR`, `es` para `es` e `en` para `en`. Se não houver correspondência, usar inglês.
+3. Usar `en` como catálogo de referência. Quando faltar uma tradução, buscar apenas aquela mensagem em inglês. Se a chave também faltar em inglês, exibir uma mensagem genérica de recurso indisponível, sem a chave. Os testes impedem a publicação nesse caso.
 
-**Preferência do usuário** — O desktop solicita a `argio-app` a leitura e a gravação da preferência local por meio de `argio-storage`. O módulo `i18n` do desktop resolve o idioma e seleciona as traduções. Ao trocar de idioma, atualizar os textos visíveis, inclusive diagnósticos já apresentados e nomes acessíveis, sem recriar o editor ou reiniciar a simulação. A troca não gera comando de edição, alteração pendente ou cópia de recuperação.
+**Preferência do usuário** — O desktop solicita a `argio-app` a leitura e a gravação da preferência local por meio de `argio-storage`. Ela fica em `preferencias.json`, na pasta de dados do usuário, com até 4 KiB, leitura estrita e gravação atômica. Um arquivo ausente ou inválido equivale a seguir o sistema. Se a gravação falhar, a escolha vale só naquela sessão, e a barra de estado avisa. O módulo `i18n` do desktop resolve o idioma e seleciona as traduções. Ao trocar de idioma, atualizar os textos visíveis, inclusive diagnósticos já apresentados e nomes acessíveis, sem recriar o editor ou reiniciar a simulação. A troca não gera comando de edição, alteração pendente ou cópia de recuperação.
 
 **Mensagens e dados** — O núcleo fornece códigos de diagnóstico, argumentos nomeados e referências aos elementos afetados. A interface escolhe a mensagem e formata o texto completo, com plurais e números adequados ao idioma. Assim, um erro de vínculo continua apontando para o mesmo contato mesmo quando a frase muda. Os rótulos do usuário entram como valores literais.
 
@@ -282,7 +297,7 @@ O [formato `.aio` v1](formato/aio-v1.schema.json) e as cópias de recuperação 
 
 **Alternativas e consequências** — Traduzir mensagens dentro do motor exigiria consultar o idioma durante a simulação e refazer diagnósticos na troca de idioma. Centralizar a apresentação permite testar o núcleo pelos códigos e identificadores. As traduções incorporadas funcionam sem rede, e sua atualização exige distribuir uma nova versão do aplicativo.
 
-**Verificação** — A integração contínua deve verificar se todas as chaves usadas pelo aplicativo existem em inglês e comparar as chaves e os argumentos nomeados dos três catálogos. Traduções ausentes, vazias ou com argumentos incompatíveis impedem a publicação. Simular a ausência de uma mensagem em um catálogo de teste. Executar os [cenários CA-14 a CA-16](PRD.md#cenários-de-aceite) com os pacotes de cada plataforma.
+**Verificação** — A integração contínua deve verificar se todas as chaves usadas pelo aplicativo existem em inglês e comparar as chaves e os argumentos nomeados dos três catálogos. Traduções ausentes, vazias ou com argumentos incompatíveis impedem a publicação. Simular a ausência de uma mensagem em um catálogo de teste. Procurar no código da janela textos visíveis que não passem pelo catálogo. Nas telas principais, conferir em cada idioma que nenhum texto sai cortado ou por cima de outro, no tamanho normal e no mínimo da janela. Executar os [cenários CA-14 a CA-16](PRD.md#cenários-de-aceite) com os pacotes de cada plataforma.
 
 ## ADR-008 — Concorrência e estado salvo
 

@@ -10,9 +10,6 @@ use std::path::{Path, PathBuf};
 const WITHOUT_TEST: &[(&str, &str)] = &[
     ("CA-11", "o uso completo pelo teclado ainda não foi implementado"),
     ("CA-13", "as medições de desempenho ainda não foram feitas"),
-    ("CA-14", "os três idiomas ainda não foram implementados"),
-    ("CA-15", "os três idiomas ainda não foram implementados"),
-    ("CA-16", "os três idiomas ainda não foram implementados"),
     ("CA-29", "ainda não há pacotes para conferir"),
 ];
 

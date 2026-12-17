@@ -16,27 +16,32 @@ use std::time::{Duration, Instant};
 type Answer = Result<Value, Value>;
 
 /// O assistente, do lado de fora da janela.
-struct Outside {
+pub(super) struct Outside {
     /// `None` enquanto um pedido está em andamento.
     guest: Option<Guest>,
+    name: &'static str,
 }
 
 impl Outside {
     fn new(screen: &Screen, write: bool) -> Self {
-        Self { guest: Some(Guest::new(&screen.path("encontro"), write)) }
+        Self::named("claude-code", screen, write)
+    }
+
+    pub(super) fn named(name: &'static str, screen: &Screen, write: bool) -> Self {
+        Self { guest: Some(Guest::new(&screen.path("encontro"), write)), name }
     }
 
     /// Faz um pedido enquanto a janela continua funcionando. `meanwhile` é chamada a cada quadro.
-    fn call_while(
+    pub(super) fn call_while(
         &mut self,
         screen: &mut Screen,
         tool: &'static str,
         arguments: Value,
         mut meanwhile: impl FnMut(&mut Screen),
     ) -> Answer {
-        let mut guest = self.guest.take().unwrap();
+        let (mut guest, name) = (self.guest.take().unwrap(), self.name);
         let asked = thread::spawn(move || {
-            let answer = guest.call("claude-code", tool, arguments);
+            let answer = guest.call(name, tool, arguments);
             (guest, answer)
         });
         let limit = Instant::now() + Duration::from_secs(20);
@@ -52,7 +57,12 @@ impl Outside {
         answer
     }
 
-    fn call(&mut self, screen: &mut Screen, tool: &'static str, arguments: Value) -> Answer {
+    pub(super) fn call(
+        &mut self,
+        screen: &mut Screen,
+        tool: &'static str,
+        arguments: Value,
+    ) -> Answer {
         self.call_while(screen, tool, arguments, |_| ())
     }
 

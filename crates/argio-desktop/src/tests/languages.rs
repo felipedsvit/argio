@@ -1,0 +1,447 @@
+//! Os três idiomas da interface (ADR-007).
+
+use super::assistant::Outside;
+use super::*;
+use crate::i18n::{Language, Texts};
+use eframe::egui::{MouseWheelSource, MouseWheelUnit, Order, Rect, TouchPhase, vec2};
+
+/// Troca o idioma pelo menu, com o mouse.
+fn choose(screen: &mut Screen, option: &str) {
+    let texts = screen.harness.state().texts();
+    for step in [texts.menu_preferences(), texts.menu_language(), option] {
+        screen.press(step);
+    }
+    screen.settle();
+}
+
+/// Tudo o que está escrito na tela, com o lugar de cada linha e o limite de onde ela aparece.
+fn written_texts(screen: &Screen) -> Vec<(String, Rect, Rect)> {
+    fn visit(shape: &Shape, clip: Rect, found: &mut Vec<(String, Rect, Rect)>) {
+        if let Shape::Vec(shapes) = shape {
+            shapes.iter().for_each(|shape| visit(shape, clip, found));
+        }
+        let Shape::Text(text) = shape else { return };
+        for row in &text.galley.rows {
+            // Na barra de estado, a primeira linha de um texto começa depois do anterior.
+            let (Some(first), Some(last)) = (row.glyphs.first(), row.glyphs.last()) else {
+                continue;
+            };
+            let mut place = row.rect();
+            place.max.x = place.min.x + last.max_x();
+            place.min.x += first.pos.x;
+            let place = place.translate(text.pos.to_vec2());
+            found.push((text.galley.text().to_owned(), place, clip));
+        }
+    }
+    let mut found = vec![];
+    for clipped in &screen.harness.output().shapes {
+        visit(&clipped.shape, clipped.clip_rect, &mut found);
+    }
+    found
+}
+
+/// Nenhum texto fora da área de desenho pode sair cortado nem por cima de outro. Um que passe do
+/// limite de baixo precisa aparecer com a roda do mouse.
+fn assert_readable(screen: &mut Screen, context: &str) {
+    let canvas = screen.harness.state().canvas().area();
+    let window = screen.harness.ctx.content_rect();
+    let mut texts = written_texts(screen);
+    texts.retain(|(_, _, clip)| !canvas.expand(1.0).contains_rect(*clip));
+    assert!(texts.len() > 10, "{context}");
+    let floating = screen.harness.ctx.memory(|memory| {
+        memory.areas().visible_layer_ids().iter().any(|layer| layer.order != Order::Background)
+    });
+    for (index, (text, place, clip)) in texts.iter().enumerate() {
+        let limit = clip.intersect(window).expand(1.0);
+        let inside = place.left() >= limit.left() && place.right() <= limit.right();
+        if place.bottom() > limit.bottom() && inside && !clip.contains_rect(window) {
+            // Atrás de um diálogo ou menu, a rolagem espera.
+            if floating {
+                continue;
+            }
+            scroll(screen, clip.center(), -2000.0);
+            let mut now = written_texts(screen).into_iter();
+            let seen = now.any(|(now, place, _)| now == *text && limit.contains_rect(place));
+            scroll(screen, clip.center(), 2000.0);
+            assert!(seen, "{context}: “{text}” inalcançável");
+            continue;
+        }
+        assert!(limit.contains_rect(*place), "{context}: “{text}” cortado: {place:?} em {limit:?}");
+        if floating {
+            continue;
+        }
+        for (other, over, _) in &texts[..index] {
+            let shared = place.intersect(*over);
+            assert!(
+                !shared.is_positive() || shared.width() < 1.0 || shared.height() < 1.0,
+                "{context}: “{text}” por cima de “{other}”"
+            );
+        }
+    }
+}
+
+fn scroll(screen: &mut Screen, at: Pos2, amount: f32) {
+    screen.harness.event(Event::PointerMoved(at));
+    screen.harness.event(Event::MouseWheel {
+        unit: MouseWheelUnit::Point,
+        delta: vec2(0.0, amount),
+        phase: TouchPhase::Move,
+        source: MouseWheelSource::Wheel,
+        modifiers: Modifiers::NONE,
+    });
+    // A rolagem é animada.
+    screen.harness.run_steps(12);
+}
+
+#[test]
+fn ca_14_language_should_follow_the_system_until_one_is_chosen() {
+    let mut screen = Screen::empty();
+    let folder = screen.folder.clone();
+    let start = |system| window_in(system, &folder, TestDisk::default());
+    for (system, word) in [
+        (Some("pt-PT"), "Arquivo"),
+        (Some("es-MX"), "Archivo"),
+        (Some("en-US"), "File"),
+        (Some("fr-FR"), "File"),
+        (None, "File"),
+    ] {
+        // O primeiro quadro já sai no idioma certo.
+        assert!(start(system).query_by_label(word).is_some(), "{system:?}");
+    }
+
+    screen.harness = start(Some("fr-FR"));
+    choose_with_keys(&mut screen, "Español");
+    assert!(screen.shows("Archivo") && !screen.shows("File"));
+    screen.harness = start(Some("fr-FR"));
+    assert!(screen.shows("Archivo"), "a escolha vale na próxima abertura");
+    choose_with_keys(&mut screen, "Seguir el sistema");
+    assert!(screen.shows("File"));
+    screen.harness = start(Some("pt-PT"));
+    assert!(screen.shows("Arquivo"), "sem escolha, muda com o sistema");
+}
+
+#[test]
+fn choice_that_could_not_be_saved_should_still_apply_and_be_reported() {
+    let mut screen = Screen::empty();
+    // Uma pasta no lugar do arquivo impede a leitura e a gravação.
+    fs::create_dir(screen.path(PREFERENCES)).unwrap();
+    choose(&mut screen, "English");
+    assert!(screen.shows("File"));
+    assert!(screen.shows("The choice was not saved and only applies to this session."));
+}
+
+/// Troca o idioma sem o mouse: `Tab` até o menu, `Enter` para abrir, `Tab` até a opção.
+fn choose_with_keys(screen: &mut Screen, option: &str) {
+    let texts = screen.harness.state().texts();
+    for step in [texts.menu_preferences(), texts.menu_language(), option] {
+        let focused =
+            |screen: &Screen| screen.harness.get_all_by_label(step).any(|node| node.is_focused());
+        for _ in 0..60 {
+            if focused(screen) {
+                break;
+            }
+            screen.key(Modifiers::NONE, Key::Tab);
+        }
+        assert!(focused(screen), "{step}");
+        screen.key(Modifiers::NONE, Key::Enter);
+    }
+    screen.settle();
+}
+
+#[test]
+fn ca_15_language_change_should_not_touch_the_simulation() {
+    let mut screen = Screen::seal();
+    let coil = screen.symbol("K1");
+    screen.click(coil);
+    screen.key(Modifiers::NONE, Key::ArrowDown);
+    screen.key(COMMAND, Key::Z);
+    let before = screen.document().clone();
+    let version = screen.harness.state().project().version();
+    let selection = screen.harness.state().canvas().selection.clone();
+    assert_eq!(selection.components.len(), 1);
+    screen.press("Simular");
+    let (start, stop) = (screen.symbol("S1"), screen.symbol("S0"));
+    screen.click(start);
+    for (language, lit) in [("English", "lit"), ("Español", "encendida"), ("English", "lit")] {
+        choose(&mut screen, language);
+        assert_eq!(screen.active(), labels(&["H1", "K1"]));
+        assert!(written(&screen, lit) && !written(&screen, "acesa"));
+    }
+    screen.click(stop);
+    assert_eq!(screen.active(), labels(&[]));
+    screen.press("Stop");
+    let window = screen.harness.state();
+    assert_eq!(window.document(), &before);
+    assert_eq!(window.project().version(), version);
+    assert_eq!(window.canvas().selection, selection);
+    let editor = window.project().editor();
+    assert!(!screen.pending() && !editor.can_undo() && editor.can_redo());
+    assert_eq!(fs::read_to_string(screen.path("selo.aio")).unwrap(), SEAL);
+}
+
+#[test]
+fn ca_16_visible_diagnosis_should_change_language_at_200_percent() {
+    let mut screen = Screen::seal();
+    screen.harness.set_pixels_per_point(2.0).set_size(MINIMUM);
+    screen.harness.run();
+    screen.press("Ver tudo");
+    let coil = screen.symbol("K1");
+    screen.click(coil);
+    screen.key(Modifiers::NONE, Key::Delete);
+    screen.key(Modifiers::NONE, Key::F5);
+    let said = [
+        ("Português (Brasil)", "Contato sem bobina. Escolha uma nas propriedades."),
+        ("Español", "Contacto sin bobina. Elija una en las propiedades."),
+        ("English", "Contact without a coil. Choose one in the properties."),
+    ];
+    let shown = |screen: &Screen, text: &str| {
+        // O nome acessível e o que está escrito são conferidos separadamente.
+        ["K1.1", "K1.2"].map(|contact| {
+            let line = format!("{contact}: {text}");
+            assert_eq!(written(screen, &line), screen.harness.query_by_label(&line).is_some());
+            written(screen, &line)
+        })
+    };
+    for (language, text) in said {
+        choose(&mut screen, language);
+        for (_, other) in said {
+            assert_eq!(shown(&screen, other), [other == text; 2], "{language}: {other}");
+        }
+        assert!(framed(&screen, "K1.1") && framed(&screen, "K1.2") && !framed(&screen, "S1"));
+        assert_readable(&mut screen, language);
+    }
+
+    choose(&mut screen, "Español");
+    let window = screen.harness.state_mut();
+    window.speak(|texts| texts.without("problem.unlinked_contact"));
+    screen.harness.run();
+    assert_eq!(shown(&screen, said[2].1), [true; 2]);
+    assert!(screen.shows("Archivo") && screen.shows("Propiedades"), "só a mensagem que falta muda");
+    assert!(!screen.shows("unlinked_contact"));
+}
+
+/// A menor janela permitida.
+const MINIMUM: Vec2 = vec2(720.0, 480.0);
+
+/// Mostra as telas principais e chama `look` em cada uma.
+fn tour(language: Language, size: Vec2, scale: f32, mut look: impl FnMut(&mut Screen, &str)) {
+    let mut screen = Screen::empty();
+    choose(&mut screen, language.name());
+    screen.harness.set_pixels_per_point(scale).set_size(size);
+    screen.harness.run();
+    let texts = screen.harness.state().texts();
+    look(&mut screen, "vazia");
+    for menu in [texts.menu_file(), texts.menu_edit(), texts.menu_assistant()] {
+        screen.press(menu);
+        look(&mut screen, menu);
+        screen.key(Modifiers::NONE, Key::Escape);
+    }
+    screen.press(texts.menu_preferences());
+    screen.press(texts.menu_language());
+    look(&mut screen, "idiomas");
+    screen.key(Modifiers::NONE, Key::Escape);
+    screen.key(Modifiers::NONE, Key::Escape);
+
+    let seal = screen.path("selo.aio");
+    fs::write(&seal, SEAL).unwrap();
+    screen.open(seal.clone());
+    for tool in [texts.kind("lamp.pilot"), texts.wire(), texts.junction()] {
+        screen.press(tool);
+        look(&mut screen, tool);
+        screen.press(tool);
+    }
+    let contact = screen.symbol("K1.1");
+    screen.click(contact);
+    look(&mut screen, "contato");
+    screen.press(texts.simulate());
+    look(&mut screen, "simulação");
+    let start = screen.symbol("S1");
+    screen.click(start);
+    look(&mut screen, "simulação ligada");
+    screen.press(texts.stop());
+
+    let coil = screen.symbol("K1");
+    screen.click(coil);
+    screen.key(Modifiers::NONE, Key::Delete);
+    screen.key(Modifiers::NONE, Key::F5);
+    look(&mut screen, "pendências");
+    screen.key(COMMAND, Key::N);
+    look(&mut screen, "não salvas");
+    screen.press(texts.cancel());
+    fs::write(&seal, "{}").unwrap();
+    screen.key(COMMAND, Key::S);
+    screen.settle();
+    look(&mut screen, "substituir");
+    screen.press(texts.replace());
+    screen.settle();
+    look(&mut screen, "salvo");
+    fs::write(&seal, "{").unwrap();
+    screen.open(seal);
+    look(&mut screen, "falha");
+    screen.press(texts.close());
+
+    screen.key(COMMAND, Key::Z);
+    screen.harness.state_mut().pass(COPY_INTERVAL);
+    screen.settle();
+    let other = screen.path("outra");
+    fs::create_dir(&other).unwrap();
+    screen.harness = window(&other, TestDisk::default());
+    screen.harness = window(&screen.folder, TestDisk::default());
+    screen.harness.set_pixels_per_point(scale).set_size(size);
+    screen.harness.run();
+    look(&mut screen, "recuperação");
+}
+
+#[test]
+fn whole_drawing_should_include_the_texts_beside_the_symbols() {
+    let mut screen = Screen::seal();
+    let coil = screen.symbol("K1");
+    screen.click(coil);
+    screen.key(Modifiers::NONE, Key::Delete);
+    for language in Language::ALL {
+        choose(&mut screen, language.name());
+        screen.press(screen.harness.state().texts().show_all());
+        let area = screen.harness.state().canvas().area();
+        let mut texts = written_texts(&screen);
+        texts.retain(|(_, _, clip)| area.expand(1.0).contains_rect(*clip));
+        assert!(texts.len() > 7);
+        for (text, place, _) in texts {
+            // A folga é para a fonte do sistema, que pode ser mais larga do que a dos testes.
+            assert!(area.shrink(20.0).contains_rect(place), "{}: “{text}”", language.name());
+        }
+    }
+}
+
+/// Os avisos mais longos da barra de estado, junto da dica mais longa, e o assistente com o maior
+/// nome aceito.
+#[test]
+fn notices_should_fit_in_every_language() {
+    for language in Language::ALL {
+        let mut screen = Screen::seal();
+        choose(&mut screen, language.name());
+        screen.harness.set_size(MINIMUM);
+        let texts = screen.harness.state().texts();
+        screen.press(texts.kind("lamp.pilot"));
+        for (index, notice) in NOTICES.into_iter().enumerate() {
+            screen.harness.state_mut().notify(notice);
+            screen.harness.run();
+            assert!(screen.shows(notice(texts)));
+            assert_readable(&mut screen, &format!("{} aviso {index}", language.name()));
+        }
+
+        screen.welcome_assistants();
+        let name = "ASSISTENTE COM O MAIOR NOME POSSÍVEL WWW";
+        assert_eq!(name.chars().count(), 40);
+        let mut outside = Outside::named(name, &screen, true);
+        let mut allowed = false;
+        let answer = outside.call_while(&mut screen, "check", json!({}), |screen| {
+            if !allowed && screen.shows(texts.permission_warning()) {
+                screen.harness.run_steps(8);
+                assert_readable(screen, &format!("{} permissão", language.name()));
+                screen.press(texts.allow());
+                allowed = true;
+            }
+        });
+        assert!(answer.is_ok() && allowed, "{answer:?}");
+        assert!(screen.shows(&texts.assistant_connected(name)));
+        assert_readable(&mut screen, &format!("{} conectado", language.name()));
+        assert!(screen.harness.query_by_label(texts.disconnect()).is_some());
+    }
+}
+
+const NOTICES: [fn(Texts) -> &'static str; 5] = [
+    Texts::saved_unconfirmed,
+    Texts::open_cancelled,
+    Texts::no_recovery,
+    Texts::preferences_not_saved,
+    Texts::assistant_changed,
+];
+
+#[test]
+fn texts_should_fit_in_every_language() {
+    for language in Language::ALL {
+        for (size, scale) in [(vec2(1100.0, 720.0), 1.0), (MINIMUM, 1.0), (MINIMUM, 2.0)] {
+            tour(language, size, scale, |screen, place| {
+                assert_readable(screen, &format!("{} {size} {scale}x {place}", language.name()));
+            });
+        }
+    }
+}
+
+/// Textos entre aspas de um arquivo Rust, com o código que vem antes de cada um.
+fn literals(source: &str) -> Vec<(String, String)> {
+    let mut found = vec![];
+    let mut before = String::new();
+    let mut rest = source.replace("'\"'", "' '").chars().collect::<Vec<_>>().into_iter().peekable();
+    while let Some(next) = rest.next() {
+        if next == '/' && rest.peek() == Some(&'/') {
+            rest.by_ref().find(|c| *c == '\n');
+        } else if next == '"' {
+            let mut text = String::new();
+            while let Some(c) = rest.next().filter(|c| *c != '"') {
+                text.push(c);
+                if c == '\\' {
+                    text.extend(rest.next());
+                }
+            }
+            found.push((before.trim_end().to_owned(), text));
+        } else {
+            before.push(next);
+        }
+    }
+    found
+}
+
+/// Textos que a pessoa veria sem passar pelo catálogo.
+fn untranslated(source: &str) -> Vec<String> {
+    let internal = |before: &str| {
+        let identifiers = ["Id::unique(", "reason =", "windows_subsystem ="];
+        let panels = ["top", "bottom", "left", "right"].map(|side| format!("Panel::{side}("));
+        // As mensagens para o assistente são em inglês e vêm depois do código.
+        let call = before.rsplit('(').next().unwrap_or_default().trim();
+        identifiers.iter().any(|end| before.ends_with(end))
+            || panels.iter().any(|end| before.ends_with(end))
+            || (call.starts_with("Code::") && call.ends_with(','))
+    };
+    let names = ["argio", "recuperacao", "component", "X"];
+    let outside = |text: &str| {
+        let parts = text.split('{').map(|part| part.split_once('}').map_or(part, |(_, rest)| rest));
+        parts.collect::<String>().replace("ArgIO", "")
+    };
+    let mut found = literals(source);
+    found.retain(|(before, text)| {
+        !internal(before)
+            && !names.contains(&text.as_str())
+            && outside(text).contains(char::is_alphabetic)
+    });
+    found.into_iter().map(|(_, text)| text).collect()
+}
+
+#[test]
+fn every_visible_text_should_come_from_the_catalog() {
+    for bad in
+        ["ui.label(\"Salvar\")", "format!(\"{name}: erro\")", "f(Code::A); g(\"Olá \\\" b\")"]
+    {
+        assert_eq!(untranslated(bad).len(), 1, "{bad}");
+    }
+    let good =
+        "Id::unique(\"a b\") // \"nota\"\nProblem::new(Code::A, \"text\"); format!(\"{a}: {b}\")";
+    assert_eq!(untranslated(good), [""; 0]);
+
+    let mut folders = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
+    let mut read = 0;
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_str().unwrap();
+            if path.is_dir() && name != "tests" {
+                folders.push(path);
+            } else if name.ends_with(".rs") && name != "tests.rs" && name != "i18n.rs" {
+                let found = untranslated(&fs::read_to_string(&path).unwrap());
+                assert!(found.is_empty(), "{}: {found:?}", path.display());
+                read += 1;
+            }
+        }
+    }
+    assert!(read >= 6, "{read}");
+}
