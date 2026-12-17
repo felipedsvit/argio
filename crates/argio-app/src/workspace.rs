@@ -29,8 +29,9 @@ pub enum Event {
     OpenCancelled,
     /// O arquivo foi gravado. `false` se o sistema não confirmou que chegou ao dispositivo.
     Saved(bool),
-    /// O arquivo continua como estava, e o projeto, pendente.
-    SaveFailed(PathBuf, SaveError),
+    /// O arquivo continua como estava, e o projeto, pendente. `false` se ele já não é o projeto
+    /// ativo, e repetir gravaria outro no lugar.
+    SaveFailed(PathBuf, SaveError, bool),
     /// A thread de entrada e saída parou. O que estava em andamento precisa ser pedido de novo.
     Interrupted,
     /// Há trabalho de sessões que terminaram sem salvar, em [`Workspace::recoverable`].
@@ -53,7 +54,7 @@ pub enum RecoverError {
 }
 
 enum Done {
-    Opened(PathBuf, Result<(CheckedDocument, ProjectFile), OpenError>),
+    Opened(u64, PathBuf, Result<(CheckedDocument, ProjectFile), OpenError>),
     Saved(PathBuf, Version, Result<Saved, SaveError>),
     Copied(Version, Result<(), RecoveryError>),
     Cleared(io::Result<()>),
@@ -75,8 +76,10 @@ pub struct Workspace<D = RealDisk> {
     copied: Option<Version>,
     copying: bool,
     next_copy: Instant,
-    /// A versão ativa quando a abertura foi pedida.
-    opening: Option<Version>,
+    /// O número da última abertura pedida e a versão ativa naquele momento. O resultado de um pedido
+    /// anterior é ignorado.
+    opening: Option<(u64, Version)>,
+    openings: u64,
     saving: bool,
     /// Salvamento pedido durante outro. Espera porque depende do resultado dele.
     next_save: Option<(PathBuf, bool)>,
@@ -116,6 +119,7 @@ impl<D: Disk + Send + Sync + 'static> Workspace<D> {
             copying: false,
             next_copy: now + COPY_INTERVAL,
             opening: None,
+            openings: 0,
             saving: false,
             next_save: None,
         };
@@ -153,12 +157,14 @@ impl<D: Disk + Send + Sync + 'static> Workspace<D> {
     }
 
     /// Pede a abertura de um arquivo. Ao terminar, ele substitui o projeto ativo, e as alterações
-    /// não salvas são descartadas.
+    /// não salvas são descartadas. Se outra abertura estiver em andamento, vale só esta.
     pub fn open(&mut self, path: PathBuf) {
-        self.opening = Some(self.project.version());
+        self.openings += 1;
+        let number = self.openings;
+        self.opening = Some((number, self.project.version()));
         self.worker.send(move |disk| {
             let result = files::open_on(disk, &path);
-            Done::Opened(path, result)
+            Done::Opened(number, path, result)
         });
     }
 
@@ -260,8 +266,11 @@ impl<D: Disk + Send + Sync + 'static> Workspace<D> {
 
     fn receive(&mut self, done: Done) -> Option<Event> {
         match done {
-            Done::Opened(path, result) => {
-                let expected = self.opening.take();
+            Done::Opened(number, path, result) => {
+                if number != self.openings {
+                    return None;
+                }
+                let expected = self.opening.take().map(|(_, version)| version);
                 match result {
                     Err(error) => Some(Event::OpenFailed(path, error)),
                     Ok(_) if expected != Some(self.project.version()) => Some(Event::OpenCancelled),
@@ -283,7 +292,7 @@ impl<D: Disk + Send + Sync + 'static> Workspace<D> {
                     }
                     Err(error) => {
                         self.next_save = None;
-                        Event::SaveFailed(path, error)
+                        Event::SaveFailed(path, error, self.project.owns(version))
                     }
                 };
                 if let Some((path, replace)) = self.next_save.take() {

@@ -48,6 +48,10 @@ impl History {
         self.redo.last().map(|step| &step.change)
     }
 
+    pub(crate) fn redo_revision(&self) -> Option<Revision> {
+        self.redo.last().map(|step| step.to)
+    }
+
     /// Registra uma edição já aplicada. O que havia para refazer deixa de existir.
     pub(crate) fn record(&mut self, change: Change) {
         self.redo.clear();

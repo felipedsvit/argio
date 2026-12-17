@@ -700,7 +700,7 @@ fn closing_with_changes_should_ask_first() {
     // Salvar um projeto sem arquivo pede o nome, e a janela só fecha depois de gravar.
     close(&mut screen);
     screen.press("Salvar");
-    let ask = screen.harness.state_mut().ask.take().unwrap();
+    let ask = screen.harness.state_mut().next_ask().unwrap();
     assert_eq!(ask, Ask::Save("sem título.aio".to_owned()));
     assert!(!screen.harness.state().is_closing());
     let path = screen.path("novo");
@@ -970,4 +970,64 @@ fn whole_selection_should_move_as_one_step() {
     assert_straight(screen.document());
     screen.key(COMMAND, Key::Z);
     assert!(!screen.pending());
+}
+
+/// A gravação de um projeto falha depois de a pessoa já ter passado para outro.
+#[test]
+fn late_failure_should_not_offer_to_replace_the_file_with_another_project() {
+    let mut screen = Screen::seal();
+    let path = screen.path("selo.aio");
+    let lamp = screen.symbol("H1");
+    screen.click(lamp);
+    screen.key(Modifiers::NONE, Key::ArrowRight);
+    let external = SEAL.replacen("\"H1\"", "\"H9\"", 1);
+    fs::write(&path, &external).unwrap();
+    screen.disk.hold();
+    screen.key(COMMAND, Key::S);
+    screen.key(COMMAND, Key::N);
+    screen.press("Não salvar");
+    assert!(screen.document().components().is_empty());
+    screen.disk.release();
+    screen.settle();
+    assert!(!screen.shows("Substituir o arquivo?"));
+    assert!(screen.shows("selo.aio"), "a falha continua sendo contada");
+    screen.press("Fechar");
+    assert_eq!(fs::read_to_string(&path).unwrap(), external);
+}
+
+/// A pergunta já estava na tela quando outro arquivo, pedido antes, terminou de abrir.
+#[test]
+fn question_about_replacing_should_not_outlive_its_project() {
+    let mut screen = Screen::seal();
+    let (path, other) = (screen.path("selo.aio"), screen.path("outro.aio"));
+    fs::write(&other, SEAL.replacen("\"K1\"", "\"K7\"", 1)).unwrap();
+    let external = SEAL.replacen("\"H1\"", "\"H9\"", 1);
+    fs::write(&path, &external).unwrap();
+    screen.disk.hold();
+    screen.key(COMMAND, Key::S);
+    screen.harness.state_mut().picked(&Ask::Open, Some(other.clone()));
+    screen.disk.release();
+    screen.settle();
+    assert_eq!(screen.harness.state().project().file().unwrap().path, other);
+    assert!(!screen.shows("Substituir o arquivo?"));
+    assert!(screen.shows("selo.aio"), "a falha continua sendo contada");
+    assert_eq!(fs::read_to_string(&path).unwrap(), external);
+}
+
+/// A pessoa pediu para abrir outro arquivo e mudou o desenho antes de escolher qual. Nem todo sistema
+/// impede isso.
+#[test]
+fn change_made_while_choosing_a_file_should_not_be_lost() {
+    let mut screen = Screen::seal();
+    let other = screen.path("outro.aio");
+    fs::write(&other, SEAL).unwrap();
+    screen.key(COMMAND, Key::O);
+    let lamp = screen.symbol("H1");
+    screen.click(lamp);
+    screen.key(Modifiers::NONE, Key::ArrowRight);
+    screen.open(other.clone());
+    assert!(screen.shows("Salvar as alterações?"));
+    screen.press("Não salvar");
+    screen.settle();
+    assert_eq!(screen.harness.state().project().file().unwrap().path, other);
 }

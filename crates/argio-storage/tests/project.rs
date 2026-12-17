@@ -3,7 +3,7 @@
 mod common;
 
 use argio_storage::{
-    Expected, Fingerprint, MAX_BYTES, OpenError, ReadError, RealDisk, SaveError, Saved,
+    Disk, Expected, Fingerprint, MAX_BYTES, OpenError, ReadError, RealDisk, SaveError, Saved,
     backup_path, open, save, write,
 };
 use common::{FaultyDisk, Folder, SEAL, seal, seal_without_wires};
@@ -153,6 +153,58 @@ fn failure_at_any_step_should_keep_a_complete_file() {
     }
 }
 
+/// Um arquivo novo aparece inteiro ou não aparece.
+#[test]
+fn failure_while_creating_should_leave_nothing_behind() {
+    let mut steps = BTreeSet::new();
+    for operation in 0.. {
+        let folder = Folder::new();
+        let path = folder.join("selo.aio");
+        let disk = FaultyDisk::failing_at(operation, false);
+        let result = save(&disk, &path, &seal(), Expected::Absent);
+        let Some(step) = disk.failed() else {
+            assert!(result.unwrap().unconfirmed.is_none());
+            break;
+        };
+        steps.insert(step);
+        if step == "sync_folder" {
+            assert!(result.unwrap().unconfirmed.is_some());
+            assert_eq!(fs::read(&path).unwrap(), write(&seal()).unwrap());
+        } else {
+            assert!(result.is_err(), "{step}");
+            assert!(folder.names().is_empty(), "{step}: {:?}", folder.names());
+        }
+    }
+    let expected = [
+        "create_new",
+        "permissions",
+        "read",
+        "rename_new",
+        "resolve",
+        "sync",
+        "sync_folder",
+        "write",
+    ];
+    assert_eq!(steps, BTreeSet::from(expected));
+}
+
+#[test]
+fn name_already_taken_should_not_be_given_to_another_file() {
+    let folder = Folder::new();
+    let [from, to] = ["novo", "antigo"].map(|name| folder.join(name));
+    fs::write(&from, "novo").unwrap();
+    fs::write(&to, "antigo").unwrap();
+    let error = RealDisk.rename_new(&from, &to).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(fs::read_to_string(&to).unwrap(), "antigo");
+    fs::remove_file(&to).unwrap();
+    RealDisk.rename_new(&from, &to).unwrap();
+    assert_eq!(
+        (folder.names(), fs::read_to_string(&to).unwrap()),
+        (vec!["antigo".into()], "novo".into())
+    );
+}
+
 #[cfg(unix)]
 mod unix {
     use super::*;
@@ -170,6 +222,23 @@ mod unix {
         assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
         assert_eq!(open(&RealDisk, &real.join("selo.aio")).unwrap().0, seal_without_wires(1));
         assert_eq!(fs::read_to_string(real.join("selo.aio.bak")).unwrap(), SEAL);
+    }
+
+    #[test]
+    fn link_in_the_place_of_the_previous_version_should_not_be_followed() {
+        let folder = Folder::new();
+        let path = folder.join("selo.aio");
+        for outside in ["outro.txt", "nada.txt"] {
+            fs::write(&path, SEAL).unwrap();
+            fs::write(folder.join("outro.txt"), "x").unwrap();
+            symlink(outside, backup_path(&path)).unwrap();
+            let _ = save(&RealDisk, &path, &seal_without_wires(1), Expected::Anything).unwrap();
+            assert_eq!(folder.names(), ["outro.txt", "selo.aio", "selo.aio.bak"]);
+            assert_eq!(fs::read_to_string(folder.join("outro.txt")).unwrap(), "x");
+            assert!(!fs::symlink_metadata(backup_path(&path)).unwrap().is_symlink());
+            assert_eq!(fs::read_to_string(backup_path(&path)).unwrap(), SEAL);
+            fs::remove_file(backup_path(&path)).unwrap();
+        }
     }
 
     #[test]
@@ -195,7 +264,6 @@ mod unix {
 #[cfg(windows)]
 mod windows {
     use super::*;
-    use argio_storage::Disk;
     use std::os::windows::fs::OpenOptionsExt;
     use std::thread;
     use std::time::{Duration, Instant};

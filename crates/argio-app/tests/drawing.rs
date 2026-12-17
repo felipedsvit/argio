@@ -6,9 +6,10 @@ mod common;
 
 use argio_app::editor::{Anchor, Edit, EditError, Editor, Selection};
 use argio_catalog::check;
-use argio_domain::{ComponentId, Document, Endpoint, Point, Rotation};
+use argio_domain::{Change, ComponentId, Document, Endpoint, Point, Replace, Rotation};
 use argio_storage::read;
 use common::{assert_readable, groups, line, nets};
+use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
@@ -193,6 +194,104 @@ fn drawing_already_out_of_the_rule_should_be_open_to_correction() {
     let wires = document(&editor).wires().keys().cloned().collect();
     editor.edit(&Edit::Arrange(Selection { wires, ..Selection::default() })).unwrap();
     assert_readable(document(&editor));
+}
+
+fn lamp(id: &str, x: i32, y: i32, rotation: i32) -> Value {
+    json!({
+        "id": id, "type": "lamp.pilot", "label": id, "x": x, "y": y, "rotation": rotation,
+        "params": {},
+    })
+}
+
+/// Um fio, `w`, que sai de uma ponta solta cercada por paredes, passa por cima de `wall` e chega a
+/// `h1`. Ele não tem outro caminho.
+fn cornered(others: &[Value], junction: &Value, wires: &[Value]) -> String {
+    let around = [(-3, -4, 0), (0, -4, 0), (3, -4, 0), (-3, 5, 0), (0, 5, 0), (3, 5, 0)]
+        .into_iter()
+        .chain([(-6, -1, 90), (-6, 2, 90), (6, 2, 90)]);
+    let walls = around.enumerate().map(|(n, (x, y, turn))| lamp(&format!("p{n}"), x, y, turn));
+    let ends = [lamp("wall", 6, -1, 90), lamp("h1", 30, 2, 0)];
+    let components: Vec<_> = walls.chain(ends).chain(others.iter().cloned()).collect();
+    let cornered = json!({
+        "id": "w", "from": { "junction": "j" }, "to": { "component": "h1", "terminal": "X1" },
+        "points": [],
+    });
+    let wires: Vec<_> = [cornered].iter().chain(wires).cloned().collect();
+    json!({
+        "format": "aio", "version": 1, "components": components,
+        "junctions": [{ "id": "j", "x": 0, "y": 0 }, junction], "wires": wires,
+    })
+    .to_string()
+}
+
+/// Um fio sem caminho livre, que já passava sobre um componente, pode continuar como está. Isso não
+/// autoriza a edição a criar outra irregularidade nele.
+#[test]
+fn wire_already_out_of_the_rule_should_not_get_worse() {
+    let text = cornered(
+        &[lamp("a", 40, -12, 0), lamp("b", 40, 12, 0)],
+        &json!({ "id": "k", "x": 40, "y": 0 }),
+        &[
+            json!({
+                "id": "w1", "from": { "component": "a", "terminal": "X2" },
+                "to": { "junction": "k" }, "points": [],
+            }),
+            json!({
+                "id": "w2", "from": { "junction": "k" },
+                "to": { "component": "b", "terminal": "X1" }, "points": [],
+            }),
+        ],
+    );
+    let before = open(&text).document().clone();
+    let moves = (-8..=16).step_by(2).flat_map(|dx| (-14..=14).map(move |dy| shift("h1", dx, dy)));
+    let inserts = (10..=28).step_by(3).flat_map(|x| (-3..=3).map(move |y| (x, y)));
+    let inserts = inserts.map(|(x, y)| insert("lamp.pilot", "H3", x, y));
+    let (mut accepted, mut refused) = (0, 0);
+    for edit in moves.chain(inserts) {
+        let mut editor = open(&text);
+        match editor.edit(&edit) {
+            Ok(_) => accepted += 1,
+            Err(EditError::NoRoute(..)) => {
+                refused += 1;
+                assert_eq!(editor.document(), &before);
+                continue;
+            }
+            Err(EditError::Occupied(_)) => continue,
+            Err(error) => panic!("{edit:?}: {error:?}"),
+        }
+        // Sem o componente que já estava no caminho, não sobra nada fora da regra.
+        let mut rest = document(&editor).clone();
+        let wall = rest.components()[&cid("wall")].clone();
+        let removed = Replace { id: cid("wall"), before: Some(wall), after: None };
+        rest.apply(&Change { components: vec![removed], ..Change::default() }).unwrap();
+        assert_readable(&rest);
+    }
+    assert!(accepted > 100 && refused > 20, "{accepted} e {refused}");
+}
+
+/// Uma ponta solta ou um fio de outra rede também contam, cada um sozinho.
+#[test]
+fn wire_already_out_of_the_rule_should_not_reach_another_net() {
+    let loose = cornered(&[], &json!({ "id": "k", "x": 36, "y": 0 }), &[]);
+    // Este fio corre por `y = 0` entre 33 e 36, longe das próprias pontas.
+    let parallel = cornered(
+        &[lamp("a", 33, -12, 0), lamp("b", 36, 12, 0)],
+        &json!({ "id": "k", "x": 0, "y": 40 }),
+        &[json!({
+            "id": "w1", "from": { "component": "a", "terminal": "X2" },
+            "to": { "component": "b", "terminal": "X1" },
+            "points": [{ "x": 33, "y": 0 }, { "x": 36, "y": 0 }],
+        })],
+    );
+    for text in [loose, parallel] {
+        let before = open(&text).document().clone();
+        // Até aqui o fio só se estende, e continua com a irregularidade que já tinha.
+        assert!(open(&text).edit(&shift("h1", -4, 0)).is_ok());
+        let mut editor = open(&text);
+        let refused = editor.edit(&shift("h1", 14, 0));
+        assert!(matches!(refused, Err(EditError::NoRoute(..))), "{refused:?}");
+        assert_eq!(editor.document(), &before);
+    }
 }
 
 #[test]

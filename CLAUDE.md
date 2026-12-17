@@ -77,7 +77,8 @@ Pontos que não se percebem lendo um arquivo só:
 
 - A saída é canônica: o mesmo documento gera sempre os mesmos bytes. Qualquer mudança no que o arquivo aceita, inclusive um tipo de componente novo, incrementa `version` e ganha um DTO próprio em `src/format/`.
 - Acesso ao disco para abrir e gravar passa pela trait `Disk`. Os testes usam `FaultyDisk` (`tests/common/mod.rs`) para fazer falhar cada operação, uma a uma. Uma etapa nova na gravação precisa entrar na trait e na lista esperada de `failure_at_any_step_should_keep_a_complete_file`.
-- `Saved::unconfirmed` preenchido significa que o conteúdo novo já está no destino, mas o projeto continua pendente.
+- Um destino que não pode existir usa `rename_new`, e não `rename`, que substituiria o arquivo que outro programa acabou de criar.
+- `Saved::unconfirmed` preenchido significa que o conteúdo novo já está no destino, mas o projeto continua pendente. Nenhuma revisão conta como salva, nem a anterior.
 - A trava de recuperação é solta com `unlock()` explícito. Só fechar o arquivo falha de forma intermitente em Unix, porque um processo filho em criação herda a trava.
 - As funções bloqueiam por até segundos. A janela só as alcança por `argio_app::workspace::Workspace`, que usa uma thread de E/S e entrega os resultados em `poll`. `argio_app::files` bloqueia, e é para a linha de comando.
 
@@ -104,7 +105,8 @@ assistente -> argio mcp -> live::Guest -> socket ou pipe local -> live::Host -> 
 
 - `argio_tools::live` tem os dois lados da conversa. `Host` só entrega pedidos e acorda a janela. Quem os executa é `window/assistant.rs`, na thread da interface, com o mesmo `argio_tools::Assistant` que atende arquivos.
 - Nada chega ao projeto antes de a pessoa permitir. Um pedido de que o assistente desistiu precisa ser retirado, para não ser executado depois da resposta de falha.
-- Uma interação nova que deixe algo pela metade na janela (gesto, diálogo, texto) precisa entrar em `Window::is_busy`.
+- Uma interação nova que deixe algo pela metade na janela (gesto, diálogo, texto) precisa entrar em `Window::is_busy`. O diálogo do sistema para escolher um arquivo já entra, por `next_ask` e `picked`.
+- O assistente nunca confirma no lugar da pessoa. Na janela, `replace` de `save` não tem efeito.
 - `Window::advance` roda também com a janela minimizada, quando não há quadro para desenhar. O que o assistente precisa fica nele, não em `show`.
 - Mudar as mensagens trocadas incrementa `PROTOCOL`.
 - Os testes de `argio-desktop/src/tests/assistant.rs` usam o socket real. Para um teste que espera a pessoa, usar `call_while`, que mantém a janela funcionando durante o pedido.

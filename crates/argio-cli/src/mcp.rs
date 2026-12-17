@@ -1,6 +1,6 @@
 //! Servidor MCP sobre a entrada e a saída padrão. Nenhuma porta de rede é aberta.
 
-use argio_tools::live::{Guest, meeting_place};
+use argio_tools::live::{GiveUp, Guest, meeting_place};
 use argio_tools::{Code, Desk, Problem, Tool};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, Implementation, ListToolsResult,
@@ -59,10 +59,16 @@ impl Place {
     }
 
     /// Atende uma chamada. A recusa já sai em JSON.
-    fn call(&mut self, assistant: &str, tool: &str, arguments: Value) -> Result<Value, Value> {
+    fn call(
+        &mut self,
+        assistant: &str,
+        tool: &str,
+        arguments: Value,
+        give_up: &GiveUp,
+    ) -> Result<Value, Value> {
         match self {
             Self::Folder(desk) => desk.call(tool, arguments).map_err(|problem| json!(problem)),
-            Self::Window(guest) => guest.call(assistant, tool, arguments),
+            Self::Window(guest) => guest.call(assistant, tool, arguments, give_up),
         }
     }
 }
@@ -122,14 +128,29 @@ impl ServerHandler for Server {
         let place = Arc::clone(&self.place);
         let assistant = context.peer.peer_info();
         let arguments = request.arguments.map_or(Value::Null, Value::Object);
+        let give_up = GiveUp::default();
+        let given_up = give_up.clone();
         // Abrir, gravar e esperar a pessoa bloqueiam, e o servidor precisa continuar respondendo.
-        let result = tokio::task::spawn_blocking(move || {
+        let mut call = tokio::task::spawn_blocking(move || {
             let assistant = assistant.as_ref().map_or("", |info| info.client_info.name.as_str());
             let mut place = place.lock().unwrap_or_else(PoisonError::into_inner);
-            place.call(assistant, &request.name, arguments)
-        })
-        .await
-        .map_err(|_| ErrorData::internal_error("the tool failed", None))?;
+            // A vez chegou depois de o assistente desistir.
+            if given_up.is_given_up() {
+                return None;
+            }
+            Some(place.call(assistant, &request.name, arguments, &given_up))
+        });
+        let result = tokio::select! {
+            result = &mut call => result,
+            () = context.ct.cancelled() => {
+                // Escrever para a janela também pode bloquear.
+                drop(tokio::task::spawn_blocking(move || give_up.now()));
+                call.await
+            }
+        };
+        let result = result
+            .map_err(|_| ErrorData::internal_error("the tool failed", None))?
+            .ok_or_else(|| ErrorData::internal_error("the request was cancelled", None))?;
         // Uma recusa é um resultado: o assistente precisa lê-la para corrigir o pedido.
         Ok(match result {
             Ok(value) => CallToolResult::structured(value),

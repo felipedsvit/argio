@@ -152,7 +152,7 @@ A aplicação mantém, para cada botão, o conjunto de origens ativas (ponteiro,
 - **Junção em um ponto** — Une todos os fios que passam pelo ponto e as junções que já estejam nele. Com um único fio, cria uma derivação. Sem fio, é recusada. Sobre um terminal, também: o fio deve ser ligado ao próprio terminal, para que o desenho não pareça unir o que está separado.
 - **Fio novo** — As pontas podem ser um terminal, uma junção ou um ponto. Em um ponto, vale a regra acima, e um lugar vazio recebe uma junção. Fios apenas cruzados no caminho continuam separados. Os vértices escolhidos por quem desenha são mantidos se o traçado respeitar a regra do desenho. Sem vértices, o caminho é automático. Tudo ocupa uma etapa do histórico.
 - **Regra do desenho** — Um fio só tem trechos horizontais e verticais e não passa sobre componentes. Também não corre junto de um fio de outra rede nem dobra sobre ele, o que pareceria uma ligação. Cruzar em ângulo reto é permitido. Toda edição, ou lote, termina com um acerto (`editor/settle.rs`) que retraça os fios fora da regra entre as mesmas pontas. Só entram no acerto os fios alterados, os que um componente cobriu e os de uma rede dividida.
-- **Sem lugar** — Colocar um componente sobre outro é recusado com `Occupied`. Se uma junção ficar sob um componente ou sobre outra rede, a rede é refeita sem ela. Se não houver caminho para um fio, a edição é recusada com `NoRoute`. Um desenho que já chegou fora da regra pode continuar assim, para que corrigi-lo aos poucos seja possível.
+- **Sem lugar** — Colocar um componente sobre outro é recusado com `Occupied`. Se uma junção ficar sob um componente ou sobre outra rede, a rede é refeita sem ela. Se não houver caminho para um fio, a edição é recusada com `NoRoute`. Um desenho que já chegou fora da regra pode continuar assim, para que corrigi-lo aos poucos seja possível. A edição não pode piorá-lo: um fio sem caminho só fica como está se não ganhar nenhuma irregularidade nova, como outro componente no meio dele.
 - **Mover e girar** — O fio com as duas pontas deslocadas por igual mantém a forma. Nos demais, o vértice vizinho acompanha a ponta, e um fio reto ganha vértices no meio. O resultado vale se respeitar a regra acima. Cada componente gira em torno da própria origem, inclusive em uma seleção múltipla.
 - **Desenho automático** — `Edit::Arrange` posiciona os componentes escolhidos e refaz os fios deles. Um circuito novo sai na forma usual de comando: positivo em cima, negativo embaixo, um ramo por coluna, paralelos lado a lado e cargas na última linha. Um componente acrescentado vai para o lugar livre mais próximo dos terminais a que se liga. Cada rede é religada como uma árvore, pelo caminho mais curto com poucas dobras e cruzamentos, com junções nas derivações. O fio cruza outra rede apenas em ângulo reto. Empates são resolvidos pelo rótulo, e não pelo identificador, que é aleatório: o mesmo pedido gera o mesmo desenho. Se não houver caminho livre, vale a recusa da regra do desenho.
 - **Desligar um terminal** — `Edit::Disconnect` solta um terminal e religa os demais entre si. Remover um componente, por outro lado, leva os fios ligados a ele.
@@ -213,7 +213,7 @@ O circuito de selo ilustra por que a ordem importa. Quando S1 é solto, K1.2 já
 - **Evolução** — Qualquer mudança no que o arquivo aceita, inclusive um novo tipo de componente, incrementa `version`. O aplicativo lê a versão atual e as anteriores e grava a atual. Uma versão antiga do aplicativo recusa arquivos de versão nova.
 - **Tipos de arquivo** — `argio-storage` usa estruturas próprias para cada versão (DTO), separadas dos tipos do domínio, e converte uma versão na seguinte antes de construir o `Document`. Manter exemplos de cada versão para testar leitura e migração.
 - **Alteração externa** — Guardar o SHA-256 do conteúdo lido ou gravado. O hash padrão da biblioteca do Rust não serve, pois pode mudar entre versões e o valor é persistido na recuperação. Antes de salvar, comparar com o destino. Se diferir ou o arquivo tiver sumido, perguntar antes de sobrescrever. A verificação não elimina uma alteração feita entre a comparação e a substituição.
-- **Cópia anterior** — Antes de substituir um destino válido, preservar seu conteúdo em `<nome>.aio.bak`, também por gravação atômica. Se isso falhar, não substituir o destino. Um destino corrompido não é copiado, para não apagar a última versão boa. Se o destino for um link, a cópia fica ao lado do arquivo apontado.
+- **Cópia anterior** — Antes de substituir um destino válido, preservar seu conteúdo em `<nome>.aio.bak`, também por gravação atômica. Se isso falhar, não substituir o destino. Um destino corrompido não é copiado, para não apagar a última versão boa. Se o destino for um link, a cópia fica ao lado do arquivo apontado. Um link no lugar da cópia é substituído, e não seguido: ele poderia levar a gravação para fora da pasta do projeto.
 
 **Recuperação** — Cada janela grava um arquivo próprio, `<id-da-sessão>.aio-recovery`, no diretório de dados do aplicativo. O envelope tem `format: "aio-recovery"`, versão, ID da sessão, caminho e hash do arquivo de origem (ausentes se nunca salvo), data e o documento `.aio`. O limite é o do documento mais 64 KiB. Cada sessão mantém um arquivo de trava, `<id-da-sessão>.lock`, com `File::try_lock`. Só são oferecidas, ou apagadas, cópias cuja trava possa ser obtida.
 
@@ -229,6 +229,7 @@ O circuito de selo ilustra por que a ordem importa. Quando S1 é solto, K1.2 já
 3. Escrever o conteúdo e chamar `File::sync_all` (`fsync` no Linux, `F_FULLFSYNC` no macOS, `FlushFileBuffers` no Windows). Tratar o erro como falha. Fechar o arquivo.
 4. Substituir o destino:
    - **Todos** — `std::fs::rename`, sem apagar o destino antes.
+   - **Arquivo que não pode existir** — `std::fs::hard_link`, que falha se o nome já estiver em uso, e depois apagar o temporário. `rename` substituiria um arquivo criado por outro programa durante a gravação. Onde não há links físicos, como em FAT, conferir de novo logo antes do `rename`, o que deixa um intervalo mínimo.
    - **Linux e macOS** — Em seguida, `sync_all` no diretório.
    - **Windows** — Em violação de compartilhamento ou acesso negado (antivírus, indexador), tentar de novo por até 2 segundos.
 5. Em falha antes da substituição, apagar o temporário. Se a falha for o `sync_all` do diretório, o conteúdo novo já está no destino: avisar que a durabilidade não foi confirmada e manter a pendência.
@@ -319,10 +320,11 @@ O [formato `.aio` v1](formato/aio-v1.schema.json) e as cópias de recuperação 
 - Ao iniciar a aplicação, `argio-desktop` fornece uma função de notificação que a thread de E/S pode chamar. Primeiro a thread enfileira o resultado, inclusive em caso de erro. Depois chama a função para acordar a interface. O aviso não contém dados do projeto. No próximo quadro, a aplicação processa os resultados disponíveis na thread da interface.
 - Os pedidos de um assistente conectado à janela chegam por threads próprias e usam o mesmo aviso. Só a thread da interface os aplica ao projeto ([ADR-015](#adr-015--assistente-no-projeto-aberto-na-janela)).
 - Cada estado do histórico tem um número de revisão. Desfazer e refazer restauram o número correspondente, e uma edição nova cria um número nunca usado. Há alterações pendentes quando a revisão atual difere da última revisão gravada.
-- Ao terminar um salvamento, registrar como gravada a revisão da cópia, não a atual.
+- Ao terminar um salvamento, registrar como gravada a revisão da cópia, não a atual. Se o sistema não confirmar a gravação, nenhuma revisão conta como gravada, nem a anterior, porque o arquivo já não a contém.
+- Se um salvamento falhar depois de outro projeto se tornar o ativo, só informar a falha. Oferecer a substituição gravaria o projeto errado no arquivo.
 - Havendo gravação em andamento, ou se a revisão atual já estiver na recuperação, pular o ciclo do salvamento automático.
 - Um salvamento pedido durante outro espera o primeiro terminar, pois o conteúdo esperado no arquivo depende dele. Só o último pedido em espera é mantido.
-- Se o projeto mudar enquanto outro arquivo é aberto, cancelar a abertura, para não descartar a mudança.
+- Se o projeto mudar enquanto outro arquivo é aberto, cancelar a abertura, para não descartar a mudança. De dois arquivos pedidos em seguida, abrir só o último.
 - Se desfazer levar o projeto de volta ao que está no arquivo, apagar a cópia de recuperação.
 - Ao fechar, a janela continua respondendo enquanto a fila termina e oferece fechar sem esperar. Uma pasta de rede indisponível não pode prender o aplicativo.
 - Se a thread de E/S entrar em pânico, o canal se desconecta. A aplicação trata isso como falha de gravação, mantém as alterações pendentes e inicia outra thread. Manter `panic = "unwind"`.
@@ -546,8 +548,9 @@ Se aparecer um aviso de segurança ou a versão for retirada antes da data, perm
 - **Saída** — Texto por padrão e JSON com `--json`. Códigos de saída: 0 para sucesso, 1 para problema no circuito e 2 para falha de uso, leitura ou gravação. O JSON usa tipos próprios de `argio-tools`, para que uma mudança interna não altere o contrato. Com `--json`, uma falha também sai em JSON, no campo `error`. Um erro de digitação do comando sai sempre em texto.
 - **Diagnósticos** — Cada variante de `Blocker`, `Warning`, `Halt` e dos erros de edição tem um código fixo em texto, como `unlinked_contact`, acompanhado dos identificadores e rótulos. O código não é traduzido.
 - **Ferramentas MCP** — Com `--folder`, são `catalog`, `list`, `new`, `open`, `describe`, `edit`, `undo`, `redo`, `check`, `simulate` e `save`: as mesmas funções dos comandos, sobre um projeto ativo mantido em memória. Elas ficam em `argio-tools`, sem depender do protocolo, e o esquema de cada uma é gerado a partir dos tipos.
-- **Edição** — Um pedido leva uma lista de até 1.000 operações (`insert`, `connect`, `disconnect`, `remove`, `rename`, `link`, `move`, `rotate` e `arrange`), aplicadas como uma única etapa do histórico ou recusadas em conjunto, com a posição da operação inválida. Um terminal é escrito como `K1.A1`. Sem posição informada, o componente é colocado e os fios são traçados automaticamente no fim do lote. Remover um componente mantém ligado entre si o que passava pelos terminais dele.
+- **Edição** — Um pedido leva uma lista de até 1.000 operações (`insert`, `connect`, `disconnect`, `remove`, `rename`, `link`, `move`, `rotate` e `arrange`), aplicadas como uma única etapa do histórico ou recusadas em conjunto, com a posição da operação inválida. Um terminal é escrito como `K1.A1`. Sem posição informada, o componente é colocado e os fios são traçados automaticamente no fim do lote. Uma posição pedida depois, no mesmo lote, vale mais que a automática. Remover um componente mantém ligado entre si o que passava pelos terminais dele.
 - **Versão** — `describe` e cada mudança devolvem a versão do desenho. `edit`, `undo` e `redo` precisam recebê-la de volta e são recusados com `stale_version` se o desenho já mudou. Um projeto aberto de novo tem outra versão, mesmo com o conteúdo igual.
+- **Desistência** — Uma chamada cancelada pelo assistente antes de começar não é executada. A que já começou vai até o fim.
 - **Transporte** — Somente entrada e saída padrão. O programa do assistente inicia o processo, e nenhuma porta é aberta.
 - **SDK** — `rmcp`, o SDK oficial em Rust, só em `argio-cli` e com `tokio` em uma única thread. `deny.toml` impede o `rmcp` nos demais crates. As macros dele não são usadas.
 
@@ -578,7 +581,7 @@ Se aparecer um aviso de segurança ou a versão for retirada antes da data, perm
 
 **Decisão proposta**
 
-- **Conversa** — Um socket local em Linux e macOS e um pipe nomeado em Windows, pelo crate `interprocess`, só em `argio-tools` (módulo `live`). Cada mensagem é um JSON em uma linha, de até 64 MiB. A primeira traz a versão da conversa, e versões diferentes são recusadas com `incompatible_window`. Nenhuma porta de rede é aberta.
+- **Conversa** — Um socket local em Linux e macOS e um pipe nomeado em Windows, pelo crate `interprocess`, só em `argio-tools` (módulo `live`). Cada mensagem é um JSON em uma linha, de até 64 MiB. Enquanto um pedido espera, o assistente pode desistir dele, e a janela continua lendo para perceber isso e a saída dele. A primeira traz a versão da conversa, e versões diferentes são recusadas com `incompatible_window`. Nenhuma porta de rede é aberta.
 - **Somente o mesmo usuário** — Em Linux e macOS, o socket fica em uma pasta com permissão 0700. Em Windows, o pipe tem uma regra de acesso que só admite o dono.
 - **Endereço** — Cada janela sorteia o seu. Um arquivo na pasta de dados do usuário guarda o da última janela usada, e é nela que o assistente entra. Em Windows, qualquer programa pode criar antes um pipe de nome conhecido, e por isso o nome não é fixo.
 - **Permissão** — A janela começa a pedir no primeiro pedido do assistente e a cada conexão nova. O pedido é uma faixa abaixo dos menus, que não interrompe a pessoa, com o nome do assistente, o que ele poderá fazer e o aviso de que o desenho pode sair do computador. Os botões só funcionam depois de 0,8 s, porque a faixa aparece sem aviso e poderia receber um clique destinado a outro lugar. Antes da permissão, nenhum pedido chega ao projeto.
@@ -592,12 +595,14 @@ Se aparecer um aviso de segurança ou a versão for retirada antes da data, perm
 | Situação | Resposta |
 | --- | --- |
 | O desenho mudou depois da última leitura do assistente | `stale_version`, sem mudar nada |
-| Há um gesto, um fio começado, um texto sendo digitado, um diálogo ou uma abertura em andamento | `user_busy`, só para pedidos que mudam algo |
+| Há um gesto, um fio começado, um texto sendo digitado, um diálogo, inclusive o do sistema para escolher um arquivo, ou uma abertura em andamento | `user_busy`, só para pedidos que mudam algo |
 | A última alteração ou a simulação em andamento é da pessoa | O assistente não a desfaz nem a encerra |
+| A última alteração desfeita foi desfeita pela pessoa | O assistente não a refaz |
+| O assistente desiste ou sai antes de a janela começar a atendê-lo | O pedido é retirado e não será executado depois |
 | A janela não atende em 10 s | `window_not_responding`. O pedido é retirado e não será executado depois. |
 | A pessoa não responde à permissão em 30 s | `waiting_for_permission`. O pedido continua na tela, e o assistente pode tentar de novo. |
 
-- **Salvar** — Só no arquivo em que o projeto já está. Um projeto nunca salvo é recusado com `no_path`, e outro caminho, com `path_not_allowed`. Escolher o lugar continua sendo da pessoa. A gravação segue a [ADR-005](#adr-005--projetos-locais-com-formato-versionado), e a resposta sai depois que ela termina.
+- **Salvar** — Só no arquivo em que o projeto já está. Um projeto nunca salvo é recusado com `no_path`, e outro caminho, com `path_not_allowed`. Escolher o lugar continua sendo da pessoa. A gravação segue a [ADR-005](#adr-005--projetos-locais-com-formato-versionado), e a resposta sai depois que ela termina. Se o arquivo não for o esperado, a pergunta sobre substituí-lo aparece para a pessoa, e o assistente não pode respondê-la no pedido.
 - **Vista** — Se o desenho inteiro estava visível, ele continua inteiro depois de uma mudança do assistente. Se a pessoa olhava um detalhe, a vista não se move.
 
 **Limites**
@@ -612,4 +617,4 @@ Se aparecer um aviso de segurança ou a versão for retirada antes da data, perm
 **Pendências**
 
 - **Windows e macOS** — O código passa pela análise para os dois, mas nunca foi executado neles. Em Windows, falta confirmar que outro usuário não consegue abrir o pipe e que a janela minimizada responde.
-- **Idioma e acessibilidade** — A faixa de permissão está só em português e ainda não foi conferida com leitor de tela.
+- **Acessibilidade** — A faixa de permissão ainda não foi conferida com leitor de tela.

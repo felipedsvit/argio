@@ -93,6 +93,11 @@ impl Disk for TestDisk {
         RealDisk.rename(from, to)
     }
 
+    fn rename_new(&self, from: &Path, to: &Path) -> io::Result<()> {
+        self.0.lock().unwrap()(to);
+        RealDisk.rename_new(from, to)
+    }
+
     fn sync_folder(&self, folder: &Path) -> io::Result<()> {
         RealDisk.sync_folder(folder)
     }
@@ -228,7 +233,7 @@ fn ca_22_change_by_another_program_should_wait_for_confirmation() {
     window.workspace.save(folder.seal(), false);
     let events = window.settle();
     assert!(
-        matches!(&events[..], [Event::SaveFailed(path, SaveError::Changed)] if *path == folder.seal())
+        matches!(&events[..], [Event::SaveFailed(path, SaveError::Changed, true)] if *path == folder.seal())
     );
     assert!(window.pending());
     assert_eq!(fs::read_to_string(folder.seal()).unwrap(), external);
@@ -389,6 +394,66 @@ fn opening_should_not_discard_changes_made_in_the_meantime() {
     let events = window.settle();
     assert!(matches!(events[..], [Event::OpenFailed(..)]), "{events:?}");
     assert_eq!(window.label(), "K2");
+}
+
+/// Quem pede um segundo arquivo antes de o primeiro chegar quer o segundo.
+#[test]
+fn last_file_asked_for_should_be_the_one_opened() {
+    let folder = Folder::new();
+    let other = folder.0.join("outro.aio");
+    fs::write(&other, SEAL.replacen("\"K1\"", "\"K7\"", 1)).unwrap();
+    for first in [folder.seal(), folder.0.join("nada.aio")] {
+        let mut window = Window::new(RealDisk, &folder);
+        window.workspace.open(first);
+        window.workspace.open(other.clone());
+        assert!(window.workspace.is_opening());
+        let events = window.settle();
+        assert!(matches!(events[..], [Event::Opened]), "{events:?}");
+        assert_eq!(window.workspace.project().file().unwrap().path, other);
+        assert_eq!(window.label(), "K7");
+        assert!(!window.workspace.is_opening());
+    }
+}
+
+#[test]
+fn late_failure_should_tell_that_the_project_is_no_longer_the_active_one() {
+    let folder = Folder::new();
+    let (disk, allow) = slow_disk();
+    let mut window = Window::new(disk, &folder);
+    window.open(folder.seal());
+    window.rename("K2");
+    window.workspace.save(folder.seal(), false);
+    // O segundo salvamento esperaria o primeiro, mas é do projeto que saiu.
+    window.workspace.save(folder.seal(), false);
+    window.workspace.new_project();
+    fs::remove_file(folder.seal()).unwrap();
+    fs::create_dir(folder.seal()).unwrap();
+    allow.send(()).unwrap();
+    let events = window.settle();
+    assert!(matches!(&events[..], [Event::SaveFailed(_, _, false)]), "{events:?}");
+}
+
+/// Outro programa cria o arquivo depois de conferido que ele não existia.
+#[test]
+fn file_created_during_the_save_should_not_be_replaced() {
+    let folder = Folder::new();
+    let path = folder.0.join("novo.aio");
+    let target = path.clone();
+    let disk = TestDisk::new(move |to| {
+        if to == target && !to.exists() {
+            fs::write(to, "de outro programa").unwrap();
+        }
+    });
+    let mut window = Window::new(disk, &folder);
+    window.workspace.save(path.clone(), false);
+    let events = window.settle();
+    assert!(
+        matches!(&events[..], [Event::SaveFailed(found, SaveError::Exists, true)] if *found == path),
+        "{events:?}"
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), "de outro programa");
+    let names = fs::read_dir(&folder.0).unwrap().map(|entry| entry.unwrap().file_name());
+    assert!(!names.into_iter().any(|name| name.to_string_lossy().contains(".tmp")));
 }
 
 #[test]

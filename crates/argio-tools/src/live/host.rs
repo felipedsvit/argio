@@ -1,5 +1,5 @@
 use super::address::Address;
-use super::{Call, Hello, PROTOCOL, Reply, read_line, write_line};
+use super::{Call, Hello, Message, PROTOCOL, Reply, Socket, read_line, write_line};
 use crate::assistant::value;
 use crate::{Code, Problem, Request, Scope};
 use argio_app::Notify;
@@ -7,6 +7,7 @@ use interprocess::local_socket::prelude::*;
 use serde_json::Value;
 use std::io::{self, BufReader};
 use std::path::Path;
+use std::sync::mpsc::{SyncSender, sync_channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
@@ -39,6 +40,8 @@ struct Seat {
     /// Pedido que a janela ainda não viu.
     request: Option<Request>,
     answer: Option<Result<Value, Problem>>,
+    /// O último pedido de que ele desistiu.
+    cancelled: Option<u64>,
 }
 
 struct State {
@@ -203,17 +206,22 @@ impl Shared {
         let number = state.last;
         let visitor =
             Visitor { number, name: shown(&hello.name), write: hello.write, allowed: false };
-        state.seat = Some(Seat { visitor, request: None, answer: None });
+        state.seat = Some(Seat { visitor, request: None, answer: None, cancelled: None });
         drop(state);
         (self.notify)();
         Ok((number, Scope::Window { write: hello.write }))
     }
 
-    /// Leva um pedido à janela e espera a resposta.
-    fn ask(&self, number: u64, request: Request) -> Result<Value, Problem> {
+    /// Leva um pedido à janela e espera a resposta. `call` é o número dele na conversa.
+    fn ask(&self, number: u64, call: u64, request: Request) -> Result<Value, Problem> {
+        let given_up = |seat: &Seat| seat.cancelled == Some(call);
         let mut state = self.lock();
-        state = self.wait(state, PERMISSION, |seat| !seat.visitor.allowed, number);
+        let undecided = |seat: &Seat| !seat.visitor.allowed && !given_up(seat);
+        state = self.wait(state, PERMISSION, undecided, number);
         let seat = state.seat(number).ok_or_else(disconnected)?;
+        if given_up(seat) {
+            return Err(not_attended());
+        }
         if !seat.visitor.allowed {
             return Err(Problem::new(
                 Code::WaitingForPermission,
@@ -224,14 +232,12 @@ impl Shared {
         seat.request = Some(request);
         drop(state);
         (self.notify)();
-        state = self.wait(self.lock(), ATTENTION, |seat| seat.request.is_some(), number);
+        let unseen = |seat: &Seat| seat.request.is_some() && !given_up(seat);
+        state = self.wait(self.lock(), ATTENTION, unseen, number);
         let seat = state.seat(number).ok_or_else(disconnected)?;
         // O pedido é retirado para que não seja atendido depois de o assistente desistir dele.
         if seat.request.take().is_some() {
-            return Err(Problem::new(
-                Code::WindowNotResponding,
-                "the ArgIO window did not answer; nothing was done",
-            ));
+            return Err(not_attended());
         }
         state = self.wait(state, Duration::MAX, |seat| seat.answer.is_none(), number);
         let answer = state.seat(number).and_then(|seat| seat.answer.take());
@@ -241,37 +247,69 @@ impl Shared {
     fn is_here(&self, number: u64) -> bool {
         self.lock().seat(number).is_some()
     }
-}
 
-/// Libera o lugar do visitante ao fim da conversa.
-struct Leave<'a> {
-    shared: &'a Shared,
-    number: u64,
-}
+    fn cancel(&self, number: u64, call: u64) {
+        if let Some(seat) = self.lock().seat(number) {
+            seat.cancelled = Some(call);
+        }
+        self.changed.notify_all();
+    }
 
-impl Drop for Leave<'_> {
-    fn drop(&mut self) {
-        let mut state = self.shared.lock();
-        if state.seat(self.number).is_some() {
+    /// Libera o lugar do visitante. O pedido que ele deixou sai junto.
+    fn leave(&self, number: u64) {
+        let mut state = self.lock();
+        let here = state.seat(number).is_some();
+        if here {
             state.seat = None;
         }
         drop(state);
-        (self.shared.notify)();
+        self.changed.notify_all();
+        if here {
+            (self.notify)();
+        }
     }
 }
 
-fn converse(stream: LocalSocketStream, shared: &Shared) -> io::Result<()> {
-    let mut stream = BufReader::new(stream);
+fn converse(stream: LocalSocketStream, shared: &Arc<Shared>) -> io::Result<()> {
+    let mut stream = BufReader::new(Socket::new(stream));
     let Some(hello) = read_line(&mut stream)? else { return Ok(()) };
     let hello = serde_json::from_slice(&hello).map_err(|_| incompatible());
-    let admitted = hello.and_then(|hello| shared.admit(hello));
-    let _leave = admitted.as_ref().ok().map(|(number, _)| Leave { shared, number: *number });
-    while let Some(line) = read_line(&mut stream)? {
-        let result = admitted.clone().and_then(|(number, scope)| {
-            let call: Call = serde_json::from_slice(&line).map_err(|_| incompatible())?;
-            shared.ask(number, Request::parse(scope, &call.tool, call.arguments)?)
+    let (number, scope) = match hello.and_then(|hello| shared.admit(hello)) {
+        Ok(admitted) => admitted,
+        Err(problem) => {
+            // A recusa é a resposta ao primeiro pedido.
+            if read_line(&mut stream)?.is_some() {
+                write_line(stream.get_mut(), &Reply::Closed(value(&problem).unwrap_or_default()))?;
+            }
+            return Ok(());
+        }
+    };
+    let result = attend(stream, shared, number, scope);
+    shared.leave(number);
+    result
+}
+
+/// Responde aos pedidos, um por vez. Outra thread continua lendo, para que uma desistência ou a saída
+/// do assistente sejam percebidas enquanto um pedido espera.
+fn attend(
+    stream: BufReader<Socket>,
+    shared: &Arc<Shared>,
+    number: u64,
+    scope: Scope,
+) -> io::Result<()> {
+    let mut output = stream.get_ref().clone();
+    let (sender, calls) = sync_channel(1);
+    let listener = Arc::clone(shared);
+    thread::Builder::new().name("assistente-leitura".to_owned()).spawn(move || {
+        // O outro programa pode sumir a qualquer momento, e não há a quem avisar.
+        drop(listen(stream, &listener, number, &sender));
+        listener.leave(number);
+    })?;
+    for call in calls {
+        let result = call.and_then(|call: Call| {
+            shared.ask(number, call.number, Request::parse(scope, &call.tool, call.arguments)?)
         });
-        let stays = admitted.as_ref().is_ok_and(|(number, _)| shared.is_here(*number));
+        let stays = shared.is_here(number);
         let reply = match result {
             Ok(result) => Reply::Result(result),
             Err(problem) => {
@@ -279,8 +317,31 @@ fn converse(stream: LocalSocketStream, shared: &Shared) -> io::Result<()> {
                 if stays { Reply::Error(problem) } else { Reply::Closed(problem) }
             }
         };
-        write_line(stream.get_mut(), &reply)?;
+        write_line(&mut output, &reply)?;
         if !stays {
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn listen(
+    mut input: BufReader<Socket>,
+    shared: &Shared,
+    number: u64,
+    calls: &SyncSender<Result<Call, Problem>>,
+) -> io::Result<()> {
+    while let Some(line) = read_line(&mut input)? {
+        let call = match serde_json::from_slice(&line) {
+            Ok(Message::Cancel(call)) => {
+                shared.cancel(number, call);
+                continue;
+            }
+            Ok(Message::Call(call)) => Ok(call),
+            Err(_) => Err(incompatible()),
+        };
+        // Sem destinatário, a conversa terminou.
+        if calls.send(call).is_err() {
             break;
         }
     }
@@ -294,6 +355,11 @@ fn shown(name: &str) -> String {
     let name: String = name.chars().filter(plain).take(MAX_NAME).collect();
     let name = name.trim();
     if name.is_empty() { "?" } else { name }.to_owned()
+}
+
+/// O pedido foi retirado antes de a janela começar a atendê-lo.
+fn not_attended() -> Problem {
+    Problem::new(Code::WindowNotResponding, "the ArgIO window did not answer; nothing was done")
 }
 
 fn disconnected() -> Problem {

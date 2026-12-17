@@ -17,6 +17,16 @@ use uuid::Uuid;
 /// O traçado de cada fio, com a rede dele.
 type Lines = BTreeMap<WireId, (Option<usize>, Vec<Xy>)>;
 
+/// O que deixa um fio fora da regra.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Fault {
+    Slanted,
+    /// Passa sobre o símbolo ou sobre um terminal de outra rede.
+    Component(ComponentId),
+    Junction(JunctionId),
+    Wire(WireId),
+}
+
 impl<F: FnMut() -> Uuid> Draft<'_, F> {
     /// Retraça os fios que a edição deixou fora da regra.
     pub(super) fn settle(&mut self) -> Result<(), EditError> {
@@ -171,12 +181,16 @@ impl<F: FnMut() -> Uuid> Draft<'_, F> {
             let net = nets.get(&wire.from).copied();
             let line = match self.route(nets, &lines, &wire)? {
                 Some(line) => line,
-                // O que já estava fora da regra pode continuar, para não impedir a correção.
-                None if self.was_wrong(&id)? => {
-                    lines.extend(old.get_key_value(&id).map(|(id, old)| (id.clone(), old.clone())));
+                // O que já estava fora da regra pode continuar, para não impedir a correção, mas só se
+                // a edição não acrescentou nada.
+                None => {
+                    let Some((net, line)) = old.get(&id) else { continue };
+                    if !self.faults(nets, &lines, *net, line).is_subset(&self.faults_before(&id)?) {
+                        return Err(EditError::NoRoute(wire.from, wire.to));
+                    }
+                    lines.insert(id, (*net, line.clone()));
                     continue;
                 }
-                None => return Err(EditError::NoRoute(wire.from, wire.to)),
             };
             self.wires.set(id.clone(), Wire { points: inner(&line)?, ..wire });
             lines.insert(id, (net, line));
@@ -233,12 +247,39 @@ impl<F: FnMut() -> Uuid> Draft<'_, F> {
             || self.components.iter().any(|(id, c)| is_on_terminal(nets, net, line, id, c))
     }
 
-    /// Se o fio já estava fora da regra antes da edição.
-    fn was_wrong(&mut self, id: &WireId) -> Result<bool, EditError> {
+    /// Tudo o que deixa o traçado fora da regra. Vazio quando [`is_free`](Self::is_free).
+    fn faults(
+        &self,
+        nets: &Nets,
+        lines: &Lines,
+        net: Option<usize>,
+        line: &[Xy],
+    ) -> BTreeSet<Fault> {
+        let slanted = line.windows(2).any(|pair| pair[0].0 != pair[1].0 && pair[0].1 != pair[1].1);
+        let passes = |at: Xy| line.windows(2).any(|pair| on_segment(pair[0], pair[1], at));
+        let components = self.components.iter().filter(|(id, c)| is_over(nets, net, line, id, c));
+        let junctions = self.junctions.iter().filter(|(id, junction)| {
+            passes((junction.at.x(), junction.at.y()))
+                && nets.get(&Endpoint::Junction((*id).clone())).copied() != net
+        });
+        let wires =
+            lines.iter().filter(|(_, (other, drawn))| *other != net && conflict(line, drawn));
+        slanted
+            .then_some(Fault::Slanted)
+            .into_iter()
+            .chain(components.map(|(id, _)| Fault::Component(id.clone())))
+            .chain(junctions.map(|(id, _)| Fault::Junction(id.clone())))
+            .chain(wires.map(|(id, _)| Fault::Wire(id.clone())))
+            .collect()
+    }
+
+    /// O que já deixava o fio fora da regra antes da edição.
+    fn faults_before(&mut self, id: &WireId) -> Result<BTreeSet<Fault>, EditError> {
         let before = self.original();
         let nets = before.nets();
         let lines = before.lines(&nets)?;
-        Ok(!before.is_clear(&nets, &lines, id)?)
+        let Some((net, line)) = lines.get(id) else { return Ok(BTreeSet::new()) };
+        Ok(before.faults(&nets, &lines, *net, line))
     }
 
     /// O melhor traçado entre as extremidades do fio.

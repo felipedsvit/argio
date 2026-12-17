@@ -6,7 +6,7 @@ use crate::canvas::Canvas;
 use crate::window::{Ask, Next};
 use argio_app::workspace::COPY_INTERVAL;
 use argio_tools::Desk;
-use argio_tools::live::{Guest, Host};
+use argio_tools::live::{GiveUp, Guest, Host};
 use eframe::egui::{Event, Key, Modifiers, pos2};
 use egui_kittest::kittest::Queryable;
 use serde_json::{Value, json};
@@ -43,7 +43,7 @@ impl Outside {
     ) -> Answer {
         let (mut guest, name) = (self.guest.take().unwrap(), self.name);
         let asked = thread::spawn(move || {
-            let answer = guest.call(name, tool, arguments);
+            let answer = guest.call(name, tool, arguments, &GiveUp::default());
             (guest, answer)
         });
         let limit = Instant::now() + Duration::from_secs(20);
@@ -457,6 +457,26 @@ fn ca_39_assistant_should_save_only_with_permission_and_only_the_open_file() {
     assert_eq!(fs::read_to_string(&path).unwrap(), super::SEAL);
 }
 
+/// A confirmação é da pessoa, na janela. O assistente não pode dá-la por ela.
+#[test]
+fn ca_39_assistant_should_not_confirm_the_replacement() {
+    let (mut screen, mut outside) = connected(Screen::seal(), true);
+    let path = screen.path("selo.aio");
+    outside
+        .edit(&mut screen, &json!([{ "op": "rename", "component": "H1", "label": "H9" }]))
+        .unwrap();
+    let other = super::SEAL.replacen("\"K1\"", "\"K7\"", 1);
+    fs::write(&path, &other).unwrap();
+    let refused = outside.call(&mut screen, "save", json!({ "replace": true })).unwrap_err();
+    assert_eq!(refused["code"], "changed_outside");
+    assert!(refused["message"].as_str().unwrap().contains("only the person can decide"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), other);
+    assert!(screen.shows("Substituir o arquivo?") && screen.pending());
+    screen.press("Substituir");
+    screen.settle();
+    assert!(fs::read_to_string(&path).unwrap().contains("H9") && !screen.pending());
+}
+
 #[test]
 fn ca_39_assistant_should_not_save_during_another_save() {
     let (mut screen, mut outside) = connected(Screen::seal(), true);
@@ -526,7 +546,7 @@ fn ca_37_each_assistant_should_wait_for_its_own_time_to_be_read() {
     let enter = |name: &str| {
         let id = fs::read_to_string(place.join("janela")).unwrap();
         let mut stream = UnixStream::connect(place.join(format!("{id}.sock"))).unwrap();
-        writeln!(stream, "{}", json!({ "protocol": 1, "name": name, "write": false })).unwrap();
+        writeln!(stream, "{}", json!({ "protocol": 2, "name": name, "write": false })).unwrap();
         changed.recv_timeout(Duration::from_secs(20)).unwrap();
         stream
     };
@@ -563,20 +583,20 @@ fn next_assistant_should_not_inherit_the_changes_of_the_previous() {
     assert_eq!(answer.unwrap_err()["code"], "not_yours");
 }
 
-/// A pessoa pediu para abrir outro arquivo, e o desenho mudou antes de ela escolher qual.
+/// O diálogo do sistema para escolher um arquivo também é da pessoa.
 #[test]
-fn change_made_while_choosing_a_file_should_not_be_lost() {
+fn ca_38_assistant_should_wait_while_the_person_chooses_a_file() {
     let (mut screen, mut outside) = connected(Screen::seal(), false);
-    let other = screen.path("outro.aio");
-    fs::write(&other, super::SEAL).unwrap();
     screen.key(COMMAND, Key::O);
+    assert_busy(&mut screen, &mut outside);
+    let ask = screen.harness.state_mut().next_ask().unwrap();
+    assert_busy(&mut screen, &mut outside);
+    // Um segundo pedido não abre outro diálogo.
+    screen.key(COMMAND, Key::O);
+    assert_eq!(screen.harness.state_mut().next_ask(), None);
+    screen.harness.state_mut().picked(&ask, None);
     let rename = json!([{ "op": "rename", "component": "H1", "label": "H9" }]);
     outside.edit(&mut screen, &rename).unwrap();
-    screen.open(other.clone());
-    assert!(screen.shows("Salvar as alterações?"));
-    screen.press("Não salvar");
-    screen.settle();
-    assert_eq!(screen.harness.state().project().file().unwrap().path, other);
 }
 
 /// Quem está olhando um detalhe não perde o lugar.

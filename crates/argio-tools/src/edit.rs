@@ -223,6 +223,8 @@ impl<F: FnMut() -> Uuid> Work<'_, '_, F> {
                 let from = self.document().components()[&id].at;
                 self.redraw_around(&id);
                 let (dx, dy) = (to.x() - from.x(), to.y() - from.y());
+                // O lugar pedido vale mais que o automático, que só é escolhido no fim.
+                self.redraw.components.remove(&id);
                 let selection = Selection { components: [id].into(), ..Selection::default() };
                 self.edit(&Edit::Move { selection, dx, dy })?;
             }

@@ -168,6 +168,24 @@ fn ca_33_symbolic_links_to_the_outside_should_be_refused() {
     assert_eq!(folder.files(), before);
 }
 
+/// A cópia anterior também é gravada, e um link no lugar dela não pode levá-la para fora.
+#[cfg(unix)]
+#[test]
+fn ca_33_previous_version_should_not_leave_the_folder_through_a_link() {
+    use std::os::unix::fs::symlink;
+    let folder = Folder::new();
+    let (inside, outside) = (folder.0.join("dentro"), folder.0.join("fora.txt"));
+    fs::write(&outside, "x").unwrap();
+    symlink(&outside, inside.join("selo.aio.bak")).unwrap();
+    let mut desk = folder.desk(true);
+    call(&mut desk, "open", json!({ "path": "selo.aio" }));
+    edit(&mut desk, json!([{ "op": "rename", "component": "H1", "label": "H5" }]));
+    call(&mut desk, "save", json!({}));
+    assert_eq!(fs::read_to_string(&outside).unwrap(), "x");
+    assert_eq!(fs::read_to_string(inside.join("selo.aio.bak")).unwrap(), SEAL);
+    assert!(!fs::symlink_metadata(inside.join("selo.aio.bak")).unwrap().is_symlink());
+}
+
 #[test]
 fn ca_33_saving_without_permission_should_not_be_offered() {
     let folder = Folder::new();
@@ -340,4 +358,31 @@ fn moving_and_removing_should_keep_the_other_connections() {
     };
     let expected: Vec<_> = opened["nets"].as_array().unwrap().iter().map(without).collect();
     assert_eq!(removed["nets"], json!(expected));
+}
+
+/// A posição pedida depois de inserir vale mais que a automática, e a automática continua valendo
+/// para os demais.
+#[test]
+fn position_given_after_the_insertion_should_be_kept() {
+    let folder = Folder::new();
+    let mut desk = folder.desk(false);
+    let moved = |component: &str| json!({ "op": "move", "component": component, "at": [40, 18] });
+    let place = |desk: &mut Desk, label: &str| {
+        let drawing = call(desk, "describe", json!({ "layout": true }));
+        let all = drawing["components"].as_array().unwrap().clone();
+        all.into_iter().find(|component| component["label"] == label).unwrap()["at"].clone()
+    };
+    edit(
+        &mut desk,
+        json!([
+            insert("source.dc2", "G1"),
+            insert("lamp.pilot", "H1"),
+            connect("G1.+", "H1.X1"),
+            moved("H1"),
+        ]),
+    );
+    assert_eq!(place(&mut desk, "H1"), json!([40, 18]));
+    assert_ne!(place(&mut desk, "G1"), json!([0, 0]), "G1 continua sem posição pedida");
+    edit(&mut desk, json!([{ "op": "arrange" }, moved("G1")]));
+    assert_eq!(place(&mut desk, "G1"), json!([40, 18]));
 }

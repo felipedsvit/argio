@@ -23,6 +23,28 @@ pub(crate) fn replace<D: Disk>(
     target: &Path,
     bytes: &[u8],
 ) -> io::Result<Option<io::Error>> {
+    put(disk, target, bytes, D::rename)
+}
+
+/// Como [`replace`], para um destino que não pode existir.
+///
+/// # Errors
+///
+/// [`io::ErrorKind::AlreadyExists`] se ele existir, mesmo que criado durante a gravação.
+pub(crate) fn create<D: Disk>(
+    disk: &D,
+    target: &Path,
+    bytes: &[u8],
+) -> io::Result<Option<io::Error>> {
+    put(disk, target, bytes, D::rename_new)
+}
+
+fn put<D: Disk>(
+    disk: &D,
+    target: &Path,
+    bytes: &[u8],
+    rename: impl Fn(&D, &Path, &Path) -> io::Result<()>,
+) -> io::Result<Option<io::Error>> {
     let permissions = disk.permissions(target)?;
     if permissions.as_ref().is_some_and(std::fs::Permissions::readonly) {
         return Err(io::Error::new(io::ErrorKind::PermissionDenied, "the file is read-only"));
@@ -43,7 +65,7 @@ pub(crate) fn replace<D: Disk>(
     })();
     // O Windows não troca o nome de um arquivo aberto.
     drop(file);
-    if let Err(error) = written.and_then(|()| disk.rename(&temporary, target)) {
+    if let Err(error) = written.and_then(|()| rename(disk, &temporary, target)) {
         // A falha original explica o problema melhor que a da limpeza.
         let _ = disk.remove(&temporary);
         return Err(error);

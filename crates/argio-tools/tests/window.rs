@@ -53,6 +53,48 @@ fn assistant_should_not_undo_what_the_person_did() {
     assert_eq!(project.version().to_string(), version);
 }
 
+/// Refazer só vale para o que o assistente desfez, e não para o que a pessoa desfez no mesmo ponto.
+#[test]
+fn assistant_should_not_redo_what_the_person_undid() {
+    let (mut project, mut assistant) = (seal(), Assistant::default());
+    let start = project.version().to_string();
+    let operations = json!([{ "op": "rename", "component": "H1", "label": "H2" }]);
+    let edit = json!({ "version": start, "operations": operations });
+    let changed = call(&mut assistant, &mut project, "edit", edit).unwrap();
+    call(&mut assistant, &mut project, "undo", json!({ "version": changed["version"] })).unwrap();
+    project.perform(&rename("K5")).unwrap();
+    project.perform(&Action::Undo).unwrap();
+    assert_eq!(project.version().to_string(), start);
+    let redo = json!({ "version": start });
+    let refused = call(&mut assistant, &mut project, "redo", redo.clone()).unwrap_err();
+    assert_eq!(refused.code.as_str(), "nothing_to_redo");
+
+    // Nem para o próprio trabalho, se foi a pessoa que o desfez por último.
+    let edit = json!({ "version": start, "operations": operations });
+    let changed = call(&mut assistant, &mut project, "edit", edit).unwrap();
+    call(&mut assistant, &mut project, "undo", json!({ "version": changed["version"] })).unwrap();
+    call(&mut assistant, &mut project, "redo", redo.clone()).unwrap();
+    project.perform(&Action::Undo).unwrap();
+    let refused = call(&mut assistant, &mut project, "redo", redo).unwrap_err();
+    assert_eq!(refused.code.as_str(), "nothing_to_redo");
+    assert_eq!(project.version().to_string(), start);
+}
+
+/// A contagem das simulações recomeça em cada projeto.
+#[test]
+fn simulation_of_another_project_should_not_be_taken_for_the_own() {
+    let mut assistant = Assistant::default();
+    let press = json!({ "buttons": ["S1"] });
+    let mut first = seal();
+    call(&mut assistant, &mut first, "press", press.clone()).unwrap();
+    let mut second = seal();
+    second.perform(&Action::Start).unwrap();
+    for (tool, arguments) in [("press", press), ("stop", json!({}))] {
+        let refused = call(&mut assistant, &mut second, tool, arguments).unwrap_err();
+        assert_eq!(refused.code.as_str(), "simulation_in_use", "{tool}");
+    }
+}
+
 #[test]
 fn visible_simulation_should_belong_to_who_started_it() {
     let (mut project, mut assistant) = (seal(), Assistant::default());

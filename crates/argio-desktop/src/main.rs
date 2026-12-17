@@ -30,7 +30,6 @@ type Picked = (Ask, Option<PathBuf>);
 
 struct App {
     window: Window,
-    choosing: bool,
     picked: Receiver<Picked>,
     sender: Sender<Picked>,
 }
@@ -58,7 +57,7 @@ impl App {
             window.request(Next::OpenFile(file));
         }
         let (sender, picked) = channel();
-        Self { window, choosing: false, picked, sender }
+        Self { window, picked, sender }
     }
 
     /// Abre o diálogo do sistema. Ele é criado nesta thread, como o macOS exige, e esperado em
@@ -83,7 +82,9 @@ impl App {
                     .spawn(move || answer(Ask::Save(name), pollster::block_on(chosen)))
             }
         };
-        self.choosing = spawned.is_ok();
+        if spawned.is_err() {
+            self.window.picked(&Ask::Open, None);
+        }
     }
 }
 
@@ -94,13 +95,10 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         while let Ok((ask, path)) = self.picked.try_recv() {
-            self.choosing = false;
             self.window.picked(&ask, path);
         }
         self.window.show(ui);
-        if let Some(ask) = self.window.ask.take()
-            && !self.choosing
-        {
+        if let Some(ask) = self.window.next_ask() {
             self.choose(ask, ui.ctx(), frame);
         }
     }

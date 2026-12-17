@@ -163,3 +163,35 @@ fn server_should_end_while_waiting_for_permission() {
     drop(client);
     assert!(left.elapsed() < Duration::from_secs(10), "{:?}", left.elapsed());
 }
+
+/// O assistente desistiu da chamada enquanto esperava a pessoa, e ela permitiu depois.
+#[test]
+fn cancelled_call_should_not_be_carried_out() {
+    let home = Home::new();
+    let host = Host::start(&home.meeting_place(), Arc::new(|| ())).unwrap();
+    let mut client = Client::start(home.command(&[]));
+    for id in [8, 9] {
+        client.send(&json!({
+            "jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "params": { "name": "check", "arguments": {} },
+        }));
+    }
+    let limit = Instant::now() + Duration::from_secs(20);
+    while host.visitor().is_none() {
+        assert!(Instant::now() < limit, "o assistente não chegou");
+        thread::sleep(Duration::from_millis(1));
+    }
+    for id in [8, 9] {
+        client.send(&json!({
+            "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": id },
+        }));
+    }
+    thread::sleep(Duration::from_millis(200));
+    if let Some(visitor) = host.visitor() {
+        host.allow(visitor.number);
+    }
+    for _ in 0..200 {
+        assert!(host.next().is_none());
+        thread::sleep(Duration::from_millis(1));
+    }
+}

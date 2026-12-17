@@ -307,6 +307,19 @@ impl Problem {
         }
     }
 
+    /// Como [`save`](Self::save), para o projeto aberto na janela. Nela, só a pessoa confirma uma
+    /// substituição.
+    #[must_use]
+    pub fn save_in_window(error: &SaveError) -> Self {
+        let problem = Self::save(error);
+        if matches!(error, SaveError::Changed | SaveError::Missing | SaveError::Exists) {
+            let message = "the file is not the one that the window opened or saved last; only the \
+                           person can decide to replace it, in the ArgIO window";
+            return Self { message, ..problem };
+        }
+        problem
+    }
+
     fn refused() -> Self {
         Self::new(Code::Refused, "the change is not valid for the current drawing")
     }

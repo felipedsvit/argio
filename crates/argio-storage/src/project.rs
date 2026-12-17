@@ -1,6 +1,6 @@
 //! Abertura e salvamento de um arquivo de projeto.
 
-use crate::atomic_write::replace;
+use crate::atomic_write::{create, replace};
 use crate::disk::Disk;
 use crate::fingerprint::Fingerprint;
 use crate::format::{self, MAX_BYTES, ReadError, WriteError};
@@ -80,7 +80,8 @@ pub fn open<D: Disk>(disk: &D, path: &Path) -> Result<(Document, Fingerprint), O
 /// Salva um projeto com gravação atômica.
 ///
 /// Se o destino contiver um projeto válido, ele é guardado antes em [`backup_path`]. Uma alteração
-/// feita por outro programa entre a comparação e a substituição não é percebida.
+/// feita por outro programa entre a comparação e a substituição não é percebida. Com
+/// [`Expected::Absent`], um arquivo criado nesse intervalo não é substituído.
 ///
 /// # Errors
 ///
@@ -111,10 +112,19 @@ pub fn save<D: Disk>(
     let mut unconfirmed = None;
     // Um destino corrompido não pode tomar o lugar da última cópia boa.
     if let Some(previous) = previous.filter(|previous| format::read(previous).is_ok()) {
-        let backup = disk.resolve(&backup_path(&target)).map_err(SaveError::Backup)?;
+        // Um link no lugar da cópia é substituído, e não seguido: ele poderia levar a gravação para
+        // fora da pasta do projeto.
+        let backup = backup_path(&target);
         unconfirmed = replace(disk, &backup, &previous).map_err(SaveError::Backup)?;
     }
-    let target_unconfirmed = replace(disk, &target, &bytes)?;
+    let target_unconfirmed = if expected == Expected::Absent {
+        create(disk, &target, &bytes).map_err(|error| {
+            let taken = error.kind() == io::ErrorKind::AlreadyExists;
+            if taken { SaveError::Exists } else { error.into() }
+        })?
+    } else {
+        replace(disk, &target, &bytes)?
+    };
     Ok(Saved {
         fingerprint: Fingerprint::of(&bytes),
         unconfirmed: target_unconfirmed.or(unconfirmed),

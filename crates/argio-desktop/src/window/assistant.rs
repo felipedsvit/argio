@@ -97,12 +97,15 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         typing
             || self.canvas.is_busy()
             || self.dialog.is_some()
+            || self.ask.is_some()
+            || self.choosing
             || self.closing
             || self.workspace.is_opening()
             || !self.workspace.recoverable().is_empty()
     }
 
-    fn save_for_assistant(&mut self, Save { path, replace }: &Save) -> Result<(), Problem> {
+    /// O assistente não confirma uma substituição: a pergunta aparece para a pessoa, na janela.
+    fn save_for_assistant(&mut self, Save { path, replace: _ }: &Save) -> Result<(), Problem> {
         if path.is_some() {
             return Err(Problem::new(
                 Code::PathNotAllowed,
@@ -119,7 +122,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             return Err(busy());
         }
         let path = file.path.clone();
-        self.workspace.save(path, *replace);
+        self.workspace.save(path, false);
         Ok(())
     }
 
@@ -130,7 +133,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         let Some(number) = live.saving.take() else { return };
         let result = match result {
             Ok(confirmed) => Ok(saved(&name, confirmed)),
-            Err(Some(error)) => Err(Problem::save(error)),
+            Err(Some(error)) => Err(Problem::save_in_window(error)),
             Err(None) => Err(Problem::new(Code::SaveInterrupted, "the project was not saved")),
         };
         live.host.answer(number, result);

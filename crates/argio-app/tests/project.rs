@@ -252,3 +252,21 @@ fn unconfirmed_save_should_keep_the_project_pending() {
     assert!(project.has_unsaved_changes());
     assert_eq!(project.file().map(|file| file.fingerprint), Some(saved.fingerprint));
 }
+
+/// O arquivo já tem o conteúdo novo. Voltar ao que estava salvo antes não é voltar ao arquivo.
+#[test]
+fn undoing_after_an_unconfirmed_save_should_keep_the_project_pending() {
+    let folder = Folder::new();
+    let path = folder.0.join("selo.aio");
+    let mut project = open(seal());
+    let first = files::save(&path, project.editor().document(), Expected::Absent).unwrap();
+    project.record_save(project.version(), path.clone(), &first);
+    assert!(!project.has_unsaved_changes());
+    project.perform(&rename("K2")).unwrap();
+    let expected = project.expected(&path, false);
+    let mut second = files::save(&path, project.editor().document(), expected).unwrap();
+    second.unconfirmed = Some(std::io::ErrorKind::Other.into());
+    project.record_save(project.version(), path, &second);
+    project.perform(&Action::Undo).unwrap();
+    assert!(project.has_unsaved_changes());
+}

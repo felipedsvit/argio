@@ -168,6 +168,11 @@ impl Disk for FaultyDisk {
         RealDisk.rename(from, to)
     }
 
+    fn rename_new(&self, from: &Path, to: &Path) -> io::Result<()> {
+        self.plan.step("rename_new")?;
+        RealDisk.rename_new(from, to)
+    }
+
     fn sync_folder(&self, folder: &Path) -> io::Result<()> {
         self.plan.step("sync_folder")?;
         RealDisk.sync_folder(folder)

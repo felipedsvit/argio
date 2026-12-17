@@ -1,7 +1,7 @@
 use crate::edit::{Changed, Operation, edit};
 use crate::query::{Description, State, buttons, catalog, check, describe, problems, simulate};
 use crate::{Code, Problem};
-use argio_app::{Action, Project, Simulation, Version};
+use argio_app::{Action, Project, Version};
 use schemars::{JsonSchema, schema_for};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -113,6 +113,7 @@ pub struct Save {
     /// opened. Not available for the project open in the window.
     pub path: Option<String>,
     /// Replace a file that already exists or that another program changed. Ask the person first.
+    /// Has no effect on the project open in the window, where the person answers.
     #[serde(default)]
     pub replace: bool,
 }
@@ -276,7 +277,8 @@ pub fn tools(scope: Scope) -> Vec<Tool> {
 pub struct Assistant {
     made: HashSet<Version>,
     undone: HashSet<Version>,
-    simulating: Option<u64>,
+    /// A simulação que ele iniciou. A contagem recomeça em cada projeto.
+    simulating: Option<(Version, u64)>,
 }
 
 #[derive(Serialize)]
@@ -340,13 +342,18 @@ impl Assistant {
             }
             Request::Redo(AtVersion { version }) => {
                 require(project, version)?;
-                if !self.undone.contains(&project.version()) || !project.editor().can_redo() {
+                // A pessoa pode ter voltado a este mesmo ponto desfazendo outra alteração.
+                let own =
+                    project.redo_version().is_some_and(|version| self.made.contains(&version));
+                if !own || !self.undone.contains(&project.version()) {
                     return Err(Problem::new(
                         Code::NothingToRedo,
                         "you have not undone any change",
                     ));
                 }
+                let before = project.version();
                 perform(project, &Action::Redo)?;
+                self.undone.remove(&before);
                 value(&Changed::of(project, vec![]))
             }
             Request::Press(Press { buttons: labels }) => self.press(project, labels),
@@ -374,7 +381,7 @@ impl Assistant {
         let mut result = Ok(Default::default());
         if project.simulation().is_none() {
             result = project.perform(&Action::Start);
-            self.simulating = project.simulation().map(Simulation::number);
+            self.simulating = current_simulation(project);
         }
         let result = result.and_then(|_| project.perform(&Action::Hold(buttons)));
         let problems = result.err().map(|error| problems(&document, &error)).unwrap_or_default();
@@ -387,10 +394,11 @@ impl Assistant {
         &self,
         project: &Project<F>,
     ) -> Result<(), Problem> {
-        let Some(simulation) = project.simulation() else {
+        let current = current_simulation(project);
+        if current.is_none() {
             return Err(Problem::new(Code::SimulationNotRunning, "the simulation is not running"));
-        };
-        if self.simulating != Some(simulation.number()) {
+        }
+        if self.simulating != current {
             return Err(Problem::new(
                 Code::SimulationInUse,
                 "the person is running the simulation; wait until it ends",
@@ -398,6 +406,11 @@ impl Assistant {
         }
         Ok(())
     }
+}
+
+/// A simulação em andamento. O desenho não muda durante ela, então a versão identifica o projeto.
+fn current_simulation<F: FnMut() -> Uuid>(project: &Project<F>) -> Option<(Version, u64)> {
+    project.simulation().map(|simulation| (project.version(), simulation.number()))
 }
 
 fn perform<F: FnMut() -> Uuid>(project: &mut Project<F>, action: &Action) -> Result<(), Problem> {

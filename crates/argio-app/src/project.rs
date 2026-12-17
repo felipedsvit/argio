@@ -61,6 +61,16 @@ impl<F: FnMut() -> Uuid> Project<F> {
         Version { project: self.id, revision: self.editor.revision() }
     }
 
+    /// Se a versão é de algum estado deste projeto.
+    pub fn owns(&self, version: Version) -> bool {
+        version.project == self.id
+    }
+
+    /// O estado a que [`Action::Redo`] levaria.
+    pub fn redo_version(&self) -> Option<Version> {
+        Some(Version { project: self.id, revision: self.editor.redo_revision()? })
+    }
+
     /// O arquivo do projeto, se já foi aberto de um ou salvo.
     pub fn file(&self) -> Option<&ProjectFile> {
         self.file.as_ref()
@@ -83,13 +93,12 @@ impl<F: FnMut() -> Uuid> Project<F> {
     /// Registra que um estado foi gravado em um arquivo, mesmo que já não seja o atual.
     ///
     /// Não tem efeito se a versão for de outro projeto. Uma gravação que o sistema não confirmou
-    /// atualiza o arquivo, mas mantém o projeto pendente.
+    /// atualiza o arquivo, mas mantém o projeto pendente. Nem o estado gravado antes serve mais: o
+    /// arquivo já não o contém.
     pub fn record_save(&mut self, version: Version, path: PathBuf, result: &Saved) {
-        if version.project == self.id {
+        if self.owns(version) {
             self.file = Some(ProjectFile { path, fingerprint: result.fingerprint });
-            if result.unconfirmed.is_none() {
-                self.saved = Some(version.revision);
-            }
+            self.saved = result.unconfirmed.is_none().then_some(version.revision);
         }
     }
 

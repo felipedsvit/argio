@@ -1,7 +1,7 @@
 //! Os dois lados da conversa, pelo socket real. Os limites de espera são menores que os de uso.
 
 use super::address::Address;
-use super::{Guest, Hello, Host, PROTOCOL, read_line, write_line};
+use super::{Call, GiveUp, Guest, Hello, Host, Message, PROTOCOL, read_line, write_line};
 use crate::Request;
 use interprocess::local_socket::prelude::*;
 use serde_json::{Value, json};
@@ -53,7 +53,7 @@ type Answer = Result<Value, Value>;
 /// Faz um pedido em outra thread, como outro processo faria.
 fn ask(mut guest: Guest, tool: &'static str) -> JoinHandle<(Guest, Answer)> {
     thread::spawn(move || {
-        let answer = guest.call("teste", tool, json!({}));
+        let answer = guest.call("teste", tool, json!({}), &GiveUp::default());
         (guest, answer)
     })
 }
@@ -165,6 +165,88 @@ fn request_given_up_should_not_be_carried_out_later() {
     welcome_again(&host, guest);
 }
 
+/// Desistir retira o pedido, antes e depois da permissão, sem perder a conexão.
+#[test]
+fn cancelled_request_should_be_withdrawn() {
+    let folder = Folder::new();
+    let host = folder.host();
+    let ask = |mut guest: Guest, give_up: &GiveUp| {
+        let give_up = give_up.clone();
+        thread::spawn(move || {
+            let started = Instant::now();
+            let answer = guest.call("teste", "check", json!({}), &give_up);
+            (guest, answer, started.elapsed())
+        })
+    };
+    // Desistir antes de pedir também vale.
+    let give_up = GiveUp::default();
+    give_up.now();
+    let (guest, answer, _) = ask(folder.guest(), &give_up).join().unwrap();
+    assert_eq!(code(&answer), "window_not_responding");
+    let number = host.visitor().unwrap().number;
+
+    let give_up = GiveUp::default();
+    let asked = ask(guest, &give_up);
+    thread::sleep(Duration::from_millis(50));
+    give_up.now();
+    let (guest, answer, elapsed) = asked.join().unwrap();
+    assert_eq!(code(&answer), "window_not_responding");
+    assert!(elapsed < Duration::from_millis(800), "não esperou o limite: {elapsed:?}");
+    host.allow(number);
+    assert!(host.next().is_none());
+
+    let give_up = GiveUp::default();
+    let asked = ask(guest, &give_up);
+    // Há um pedido à espera da janela, que está ocupada.
+    thread::sleep(Duration::from_millis(50));
+    give_up.now();
+    let (guest, answer, _) = asked.join().unwrap();
+    assert_eq!(code(&answer), "window_not_responding");
+    assert!(host.next().is_none());
+
+    // Uma desistência atrasada não alcança o pedido seguinte, e quem já tem permissão a mantém.
+    give_up.now();
+    assert_eq!(host.visitor().unwrap().number, number);
+    welcome_again(&host, guest);
+}
+
+/// O que a janela já começou a fazer vai até o fim, e o assistente recebe o resultado.
+#[test]
+fn request_already_started_should_not_be_withdrawn() {
+    let folder = Folder::new();
+    let host = folder.host();
+    let mut guest = welcome(&host, folder.guest());
+    let give_up = GiveUp::default();
+    let given = give_up.clone();
+    let asked = thread::spawn(move || guest.call("teste", "check", json!({}), &given));
+    let (number, _) = until(|| host.next());
+    give_up.now();
+    thread::sleep(Duration::from_millis(50));
+    assert!(!asked.is_finished());
+    host.answer(number, Ok(json!("feito")));
+    assert_eq!(asked.join().unwrap(), Ok(json!("feito")));
+}
+
+/// O programa do assistente saiu antes de a pessoa responder.
+#[test]
+fn request_of_who_left_should_not_be_carried_out() {
+    let folder = Folder::new();
+    let host = folder.host();
+    let mut stream = raw(&folder.0);
+    let hello = Hello { protocol: PROTOCOL, name: "teste".to_owned(), write: false };
+    write_line(stream.get_mut(), &hello).unwrap();
+    let call = Call { number: 1, tool: "check".to_owned(), arguments: json!({}) };
+    write_line(stream.get_mut(), &Message::Call(call)).unwrap();
+    let number = until(|| host.visitor()).number;
+    drop(stream);
+    // Tempo para a saída ser percebida.
+    thread::sleep(Duration::from_millis(50));
+    host.allow(number);
+    thread::sleep(Duration::from_millis(50));
+    assert!(host.next().is_none());
+    assert!(host.visitor().is_none());
+}
+
 /// Quem já tem permissão não a pede de novo.
 fn welcome_again(host: &Host, guest: Guest) {
     let asked = ask(guest, "check");
@@ -179,9 +261,16 @@ fn only_offered_tools_should_reach_the_window() {
     let host = folder.host();
     let mut guest = welcome(&host, folder.guest());
     for tool in ["save", "open", "new", "list", "format"] {
-        assert_eq!(code(&guest.call("teste", tool, json!({}))), "unknown_tool", "{tool}");
+        assert_eq!(
+            code(&guest.call("teste", tool, json!({}), &GiveUp::default())),
+            "unknown_tool",
+            "{tool}"
+        );
     }
-    assert_eq!(code(&guest.call("teste", "check", json!({ "x": 1 }))), "invalid_arguments");
+    assert_eq!(
+        code(&guest.call("teste", "check", json!({ "x": 1 }), &GiveUp::default())),
+        "invalid_arguments"
+    );
     assert!(host.next().is_none());
     drop(guest);
     until(|| host.visitor().is_none().then_some(()));
@@ -197,13 +286,19 @@ fn only_offered_tools_should_reach_the_window() {
 #[test]
 fn closed_window_should_be_reported() {
     let folder = Folder::new();
-    assert_eq!(code(&folder.guest().call("teste", "check", json!({}))), "window_not_open");
+    assert_eq!(
+        code(&folder.guest().call("teste", "check", json!({}), &GiveUp::default())),
+        "window_not_open"
+    );
     let guest = {
         let host = folder.host();
         welcome(&host, folder.guest())
     };
     // O endereço anunciado já não existe.
-    assert_eq!(code(&folder.guest().call("teste", "check", json!({}))), "window_not_open");
+    assert_eq!(
+        code(&folder.guest().call("teste", "check", json!({}), &GiveUp::default())),
+        "window_not_open"
+    );
     let (guest, answer) = ask(guest, "check").join().unwrap();
     assert_eq!(code(&answer), "disconnected");
     let host = folder.host();
@@ -252,7 +347,8 @@ fn name_should_be_shown_without_characters_that_disguise_it() {
     ] {
         let name = name.to_owned();
         let mut guest = folder.guest();
-        let asked = thread::spawn(move || drop(guest.call(&name, "check", json!({}))));
+        let asked =
+            thread::spawn(move || drop(guest.call(&name, "check", json!({}), &GiveUp::default())));
         assert_eq!(until(|| host.visitor()).name, shown);
         asked.join().unwrap();
         until(|| host.visitor().is_none().then_some(()));
@@ -260,7 +356,7 @@ fn name_should_be_shown_without_characters_that_disguise_it() {
     let long = "x".repeat(1_000);
     let asked = thread::spawn({
         let mut guest = folder.guest();
-        move || drop(guest.call(&long, "check", json!({})))
+        move || drop(guest.call(&long, "check", json!({}), &GiveUp::default()))
     });
     assert_eq!(until(|| host.visitor()).name.len(), 40);
     asked.join().unwrap();

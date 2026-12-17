@@ -75,7 +75,9 @@ pub struct Window<D = RealDisk> {
     canvas: Canvas,
     dialog: Option<Dialog>,
     /// Pedido de escolha de arquivo, atendido por quem tem acesso ao sistema.
-    pub ask: Option<Ask>,
+    ask: Option<Ask>,
+    /// Se o diálogo do sistema está aberto.
+    choosing: bool,
     /// O que fazer quando o salvamento terminar.
     after_save: Option<Next>,
     /// A versão que pode ser descartada quando o usuário escolher o arquivo a abrir.
@@ -134,6 +136,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             canvas: Canvas::default(),
             dialog: None,
             ask: None,
+            choosing: false,
             after_save: None,
             discardable: None,
             report: None,
@@ -202,6 +205,11 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         (self.report, self.renaming, self.status) = (None, None, None);
         self.refused.clear();
         self.show_problems = false;
+        // Responder agora gravaria o projeto novo no lugar do que saiu.
+        self.dialog = self.dialog.take().map(|dialog| match dialog {
+            Dialog::Replace(path, reason) => Dialog::Failure(reason, Some(path)),
+            Dialog::Unsaved(_) | Dialog::Failure(..) | Dialog::DamagedCopy => dialog,
+        });
     }
 
     fn save_as(&mut self) {
@@ -225,8 +233,17 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         }
     }
 
+    /// O próximo pedido de escolha de arquivo. Enquanto o diálogo do sistema não responder a ele,
+    /// por [`picked`](Self::picked), não há outro.
+    pub fn next_ask(&mut self) -> Option<Ask> {
+        let ask = self.ask.take().filter(|_| !self.choosing)?;
+        self.choosing = true;
+        Some(ask)
+    }
+
     /// Recebe a escolha feita no diálogo do sistema.
     pub fn picked(&mut self, ask: &Ask, path: Option<PathBuf>) {
+        self.choosing = false;
         let Some(path) = path else {
             self.after_save = None;
             return;
@@ -302,14 +319,15 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                         self.request(next);
                     }
                 }
-                Event::SaveFailed(path, error) => {
+                Event::SaveFailed(path, error, current) => {
                     self.report_save(Err(Some(&error)));
                     self.after_save = None;
                     let reason = Problem::save(&error).code;
-                    let replaceable = matches!(
-                        error,
-                        SaveError::Changed | SaveError::Missing | SaveError::Exists
-                    );
+                    let replaceable = current
+                        && matches!(
+                            error,
+                            SaveError::Changed | SaveError::Missing | SaveError::Exists
+                        );
                     self.dialog = Some(if replaceable {
                         Dialog::Replace(path, reason)
                     } else {

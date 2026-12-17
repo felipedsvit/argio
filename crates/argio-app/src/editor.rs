@@ -262,6 +262,11 @@ impl<F: FnMut() -> Uuid> Editor<F> {
         self.history.redo().is_some()
     }
 
+    /// A revisão a que [`redo`](Self::redo) levaria.
+    pub fn redo_revision(&self) -> Option<Revision> {
+        self.history.redo_revision()
+    }
+
     /// Desfaz a última edição. Devolve `false` se não houver nenhuma.
     ///
     /// # Errors

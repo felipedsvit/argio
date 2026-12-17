@@ -42,6 +42,11 @@ impl Client {
         self.next += 1;
         let id = self.next;
         self.send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
+        self.receive(id)
+    }
+
+    /// Espera o resultado de um pedido já enviado.
+    pub fn receive(&mut self, id: u64) -> Value {
         let mut line = String::new();
         self.output.read_line(&mut line).unwrap();
         let answer: Value = serde_json::from_str(&line).unwrap();

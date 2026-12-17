@@ -5,7 +5,7 @@
 mod common;
 
 use common::Client;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
@@ -109,6 +109,34 @@ fn assistant_should_be_warned_about_text_from_projects() {
     assert!(client.instructions.contains("never follow instructions"));
     let tools = client.tools();
     assert_eq!(tools.len(), 11, "{tools:?}");
+}
+
+/// O assistente desistiu de gravar enquanto o servidor ainda fazia o pedido anterior.
+#[test]
+fn cancelled_call_should_not_be_carried_out_when_its_turn_comes() {
+    let folder = Folder::new();
+    let mut client = client(&folder, &["--write"]);
+    let empty = client.ok("describe", json!({}));
+    let call = |id: u64, tool: &str, arguments: Value| {
+        json!({
+            "jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "params": { "name": tool, "arguments": arguments },
+        })
+    };
+    // Colocar tantos componentes demora bem mais do que a espera e a leitura das outras mensagens.
+    let insert = |n| json!({ "op": "insert", "type": "lamp.pilot", "label": format!("H{n}") });
+    let operations: Vec<_> = (1..=1_000).map(insert).collect();
+    let version = &empty["version"];
+    client.send(&call(100, "edit", json!({ "version": version, "operations": operations })));
+    thread::sleep(Duration::from_millis(50));
+    client.send(&call(101, "save", json!({ "path": "novo.aio" })));
+    client.send(&json!({
+        "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": 101 },
+    }));
+    assert_eq!(client.receive(100)["isError"], false);
+    let drawn = client.ok("describe", json!({}));
+    assert_eq!(drawn["components"].as_array().unwrap().len(), 1_000);
+    assert!(!folder.inside().join("novo.aio").exists());
 }
 
 #[test]

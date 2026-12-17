@@ -60,6 +60,14 @@ pub trait Disk {
     /// Em caso de falha, o arquivo de destino continua como estava.
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
 
+    /// Dá a um arquivo um nome que ainda não está em uso.
+    ///
+    /// # Errors
+    ///
+    /// Falha com [`io::ErrorKind::AlreadyExists`] se o nome estiver em uso, mesmo que outro programa
+    /// acabe de criá-lo. O arquivo que está lá continua como estava.
+    fn rename_new(&self, from: &Path, to: &Path) -> io::Result<()>;
+
     /// Espera a troca de nomes dentro da pasta chegar ao dispositivo, onde o sistema permite.
     ///
     /// # Errors
@@ -145,6 +153,22 @@ impl Disk for RealDisk {
                 }
                 result => return result,
             }
+        }
+    }
+
+    fn rename_new(&self, from: &Path, to: &Path) -> io::Result<()> {
+        match fs::hard_link(from, to) {
+            Ok(()) => {
+                // O conteúdo já está no destino. Se o temporário sobrar, não o afeta.
+                let _ = fs::remove_file(from);
+                Ok(())
+            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Err(error),
+            // Nem todo sistema de arquivos tem links físicos. Resta conferir logo antes da troca.
+            Err(_) => match fs::symlink_metadata(to) {
+                Ok(_) => Err(io::ErrorKind::AlreadyExists.into()),
+                Err(_) => self.rename(from, to),
+            },
         }
     }
 

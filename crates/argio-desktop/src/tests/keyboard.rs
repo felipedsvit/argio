@@ -229,7 +229,7 @@ fn ca_11_reference_exercise_should_be_done_without_the_mouse() {
 
     keys.with(COMMAND, Key::S);
     let path = keys.0.path("exercicio.aio");
-    let ask = keys.0.harness.state_mut().ask.take().unwrap();
+    let ask = keys.0.harness.state_mut().next_ask().unwrap();
     assert!(matches!(ask, Ask::Save(_)));
     keys.0.harness.state_mut().picked(&ask, Some(path.clone()));
     keys.0.settle();
