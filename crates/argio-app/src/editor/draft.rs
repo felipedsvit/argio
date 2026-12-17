@@ -4,7 +4,7 @@
 
 use super::route::{Xy, reroute, simplify, split};
 use super::{Anchor, EditError, Selection};
-use argio_catalog::{CatalogError, terminals};
+use argio_catalog::{CatalogError, find, terminals};
 use argio_domain::{
     Change, Component, ComponentId, Document, DomainError, Endpoint, Junction, JunctionId, Label,
     Point, Replace, Wire, WireId,
@@ -43,6 +43,17 @@ impl<'a, K: Ord + Clone, V: Clone + PartialEq> Layer<'a, K, V> {
         kept.chain(self.changed.iter().filter_map(|(id, value)| Some((id, value.as_ref()?))))
     }
 
+    /// O valor antes da edição.
+    pub(super) fn before(&self, id: &K) -> Option<&V> {
+        self.base.get(id)
+    }
+
+    /// Cada entidade alterada, com o valor anterior e o atual.
+    pub(super) fn changes(&self) -> impl Iterator<Item = (&K, Option<&V>, Option<&V>)> {
+        let changed = self.changed.iter();
+        changed.map(|(id, after)| (id, self.base.get(id), after.as_ref()))
+    }
+
     fn finish(self) -> Vec<Replace<K, V>> {
         let Self { base, changed } = self;
         let replace = |(id, after): (K, Option<V>)| {
@@ -67,6 +78,27 @@ impl<'a, F: FnMut() -> Uuid> Draft<'a, F> {
             junctions: Layer::new(document.junctions()),
             wires: Layer::new(document.wires()),
             new_id,
+        }
+    }
+
+    /// Retoma um rascunho já aplicado a uma cópia do documento.
+    pub(super) fn resume(document: &'a Document, change: Change, new_id: &'a mut F) -> Self {
+        let mut draft = Self::new(document, new_id);
+        let Change { components, junctions, wires } = change;
+        draft.components.changed =
+            components.into_iter().map(|item| (item.id, item.after)).collect();
+        draft.junctions.changed = junctions.into_iter().map(|item| (item.id, item.after)).collect();
+        draft.wires.changed = wires.into_iter().map(|item| (item.id, item.after)).collect();
+        draft
+    }
+
+    /// O documento antes da edição.
+    pub(super) fn original(&mut self) -> Draft<'_, F> {
+        Draft {
+            components: Layer::new(self.components.base),
+            junctions: Layer::new(self.junctions.base),
+            wires: Layer::new(self.wires.base),
+            new_id: self.new_id,
         }
     }
 
@@ -99,7 +131,10 @@ impl<'a, F: FnMut() -> Uuid> Draft<'a, F> {
     }
 
     pub(super) fn insert(&mut self, component: Component) -> Result<(), EditError> {
-        let id = self.id().as_str().try_into()?;
+        let id: ComponentId = self.id().as_str().try_into()?;
+        if find(&component.kind).is_none() {
+            return Err(CatalogError::UnknownType { id, kind: component.kind }.into());
+        }
         self.components.set(id, component);
         Ok(())
     }
@@ -320,7 +355,7 @@ impl<'a, F: FnMut() -> Uuid> Draft<'a, F> {
         owner.map(|(id, _)| id.clone())
     }
 
-    fn component(&self, id: &ComponentId) -> Result<&Component, EditError> {
+    pub(super) fn component(&self, id: &ComponentId) -> Result<&Component, EditError> {
         Ok(self.components.get(id).ok_or_else(|| DomainError::UnknownComponent(id.clone()))?)
     }
 

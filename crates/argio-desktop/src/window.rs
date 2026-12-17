@@ -1,0 +1,830 @@
+//! A janela: menus, painéis, diálogos e o andamento dos pedidos.
+
+use crate::canvas::{Canvas, Tool};
+use crate::symbol::{self, Ink, State};
+use crate::text;
+use crate::view::View;
+use argio_app::editor::{Edit, EditError, Selection};
+use argio_app::files::{EXTENSION, SaveError};
+use argio_app::model::{
+    Component, ComponentId, Document, ElectricalRole, Label, Point, Rotation, TypeKey, definitions,
+    find,
+};
+use argio_app::workspace::{ActiveProject, Event, Workspace};
+use argio_app::{Action, ActionError, Version};
+use argio_tools::{Element, Problem, Report, check, problems};
+use eframe::egui::{
+    Align, Button, CentralPanel, ComboBox, Frame, Id, Key, KeyboardShortcut, Layout, MenuBar,
+    Modal, Modifiers, Panel, RichText, ScrollArea, Sense, TextEdit, Ui, ViewportCommand, vec2,
+};
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+/// O que o usuário pediu e que substitui ou fecha o projeto atual.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Next {
+    New,
+    Open,
+    /// Um arquivo já escolhido, como o da linha de comando.
+    OpenFile(PathBuf),
+    Recover(usize),
+    Close,
+}
+
+/// Arquivo que o usuário precisa escolher em um diálogo do sistema.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Ask {
+    Open,
+    /// Com o nome sugerido.
+    Save(String),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Dialog {
+    /// Há alterações não salvas.
+    Unsaved(Next),
+    /// O arquivo não é o esperado. Substituir mesmo assim?
+    Replace(PathBuf, &'static str),
+    /// Uma falha que o usuário precisa ver.
+    Failure(String),
+}
+
+/// Rótulo em edição.
+struct Renaming {
+    id: ComponentId,
+    /// O rótulo de que a edição partiu.
+    from: String,
+    typed: String,
+}
+
+/// Estado da janela.
+pub struct Window {
+    workspace: Workspace,
+    canvas: Canvas,
+    dialog: Option<Dialog>,
+    /// Pedido de escolha de arquivo, atendido por quem tem acesso ao sistema.
+    pub ask: Option<Ask>,
+    /// O que fazer quando o salvamento terminar.
+    after_save: Option<Next>,
+    /// A verificação da versão atual do desenho.
+    report: Option<(Version, Report)>,
+    /// O que encerrou a simulação ou recusou a última ação.
+    refused: Vec<Problem>,
+    show_problems: bool,
+    renaming: Option<Renaming>,
+    status: Option<String>,
+    closing: bool,
+    /// Se o pedido para fechar já foi enviado ao sistema.
+    closed: bool,
+    /// O título já enviado. Cada envio pede um quadro novo, e repeti-lo não deixaria parar.
+    shown_title: String,
+}
+
+const fn shortcut(modifiers: Modifiers, key: Key) -> KeyboardShortcut {
+    KeyboardShortcut::new(modifiers, key)
+}
+
+const NEW: KeyboardShortcut = shortcut(Modifiers::COMMAND, Key::N);
+const OPEN: KeyboardShortcut = shortcut(Modifiers::COMMAND, Key::O);
+const SAVE: KeyboardShortcut = shortcut(Modifiers::COMMAND, Key::S);
+const SAVE_AS: KeyboardShortcut = shortcut(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::S);
+const UNDO: KeyboardShortcut = shortcut(Modifiers::COMMAND, Key::Z);
+const REDO: KeyboardShortcut = shortcut(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
+const START: KeyboardShortcut = shortcut(Modifiers::NONE, Key::F5);
+const STOP: KeyboardShortcut = shortcut(Modifiers::SHIFT, Key::F5);
+
+impl Window {
+    /// `failure` é o motivo de não haver cópias de recuperação, se for o caso.
+    pub fn new(workspace: Workspace, failure: Option<std::io::Error>) -> Self {
+        Self {
+            workspace,
+            canvas: Canvas::default(),
+            dialog: None,
+            ask: None,
+            after_save: None,
+            report: None,
+            refused: vec![],
+            show_problems: false,
+            renaming: None,
+            status: failure.map(|_| NO_RECOVERY.to_owned()),
+            closing: false,
+            closed: false,
+            shown_title: String::new(),
+        }
+    }
+
+    pub fn project(&self) -> &ActiveProject {
+        self.workspace.project()
+    }
+
+    pub fn document(&self) -> &Document {
+        self.project().editor().document().document()
+    }
+
+    /// Pede algo que substitui o projeto atual, com confirmação se houver alterações pendentes.
+    pub fn request(&mut self, next: Next) {
+        self.finish_renaming();
+        if self.project().has_unsaved_changes() {
+            self.dialog = Some(Dialog::Unsaved(next));
+        } else {
+            self.proceed(next);
+        }
+    }
+
+    fn proceed(&mut self, next: Next) {
+        match next {
+            Next::New => {
+                self.workspace.new_project();
+                self.changed_project();
+            }
+            Next::Open => self.ask = Some(Ask::Open),
+            Next::OpenFile(path) => self.workspace.open(path),
+            Next::Recover(index) => match self.workspace.recover(index) {
+                Ok(()) => self.changed_project(),
+                Err(_) => {
+                    let message = "Esta cópia está danificada e não pode ser recuperada.";
+                    self.dialog = Some(Dialog::Failure(message.to_owned()));
+                }
+            },
+            Next::Close => {
+                self.workspace.close();
+                self.closing = true;
+            }
+        }
+    }
+
+    fn changed_project(&mut self) {
+        self.canvas.reset();
+        (self.report, self.renaming, self.status) = (None, None, None);
+        self.refused.clear();
+        self.show_problems = false;
+    }
+
+    fn save_as(&mut self) {
+        self.finish_renaming();
+        self.ask = Some(Ask::Save(self.name()));
+    }
+
+    fn start(&mut self) {
+        self.finish_renaming();
+        self.perform(&Action::Start);
+    }
+
+    fn save(&mut self) {
+        self.finish_renaming();
+        match self.project().file() {
+            Some(file) => {
+                let path = file.path.clone();
+                self.workspace.save(path, false);
+            }
+            None => self.save_as(),
+        }
+    }
+
+    /// Recebe a escolha feita no diálogo do sistema.
+    pub fn picked(&mut self, ask: &Ask, path: Option<PathBuf>) {
+        let Some(path) = path else {
+            self.after_save = None;
+            return;
+        };
+        match ask {
+            Ask::Open => self.workspace.open(path),
+            Ask::Save(_) => {
+                // Nem todo sistema acrescenta a extensão. O nome mudado não foi confirmado.
+                let complete = path.extension().is_some_and(|extension| extension == EXTENSION);
+                let mut name = path.into_os_string();
+                if !complete {
+                    name.push(".");
+                    name.push(EXTENSION);
+                }
+                self.workspace.save(name.into(), complete);
+            }
+        }
+    }
+
+    fn name(&self) -> String {
+        let name = self.project().file().and_then(|file| file.path.file_name());
+        name.map_or_else(
+            || format!("sem título.{EXTENSION}"),
+            |name| name.to_string_lossy().into_owned(),
+        )
+    }
+
+    pub fn title(&self) -> String {
+        let mark = if self.project().has_unsaved_changes() { "• " } else { "" };
+        format!("{mark}{} — ArgIO", self.name())
+    }
+
+    /// Executa uma ação e guarda a recusa para mostrar.
+    fn perform(&mut self, action: &Action) {
+        let result = self.workspace.project_mut().perform(action).map(drop);
+        self.after(result);
+    }
+
+    fn after(&mut self, result: Result<(), ActionError>) {
+        match result {
+            Ok(()) => self.refused.clear(),
+            Err(error) => {
+                self.refused = problems(self.project().editor().document(), &error);
+                let elements = self.refused.iter().flat_map(|problem| &problem.elements);
+                let components = components(elements);
+                self.show_problems = true;
+                if !components.is_empty() {
+                    let document = self.project().editor().document().clone();
+                    self.canvas.point_out(document.document(), components);
+                }
+            }
+        }
+    }
+
+    /// Trata o que chegou da thread de entrada e saída.
+    fn poll(&mut self) {
+        for event in self.workspace.poll(Instant::now()) {
+            match event {
+                Event::Opened => self.changed_project(),
+                Event::OpenFailed(path, error) => self.fail(&path, text::open_error(&error)),
+                Event::OpenCancelled => {
+                    self.status = Some("Abertura cancelada: o projeto mudou.".to_owned());
+                }
+                Event::Saved(confirmed) => {
+                    self.status = Some(if confirmed { "Salvo." } else { UNCONFIRMED }.to_owned());
+                    if let Some(next) = self.after_save.take() {
+                        self.request(next);
+                    }
+                }
+                Event::SaveFailed(path, error) => {
+                    self.after_save = None;
+                    let reason = text::save_error(&error);
+                    if matches!(error, SaveError::Changed | SaveError::Missing | SaveError::Exists)
+                    {
+                        self.dialog = Some(Dialog::Replace(path, reason));
+                    } else {
+                        self.fail(&path, reason);
+                    }
+                }
+                Event::Interrupted => {
+                    self.after_save = None;
+                    let message = "A gravação parou de forma inesperada. Salve de novo.";
+                    self.dialog = Some(Dialog::Failure(message.to_owned()));
+                }
+                Event::Recoverable => {}
+                Event::RecoveryFailed(_) => self.status = Some(NO_RECOVERY.to_owned()),
+            }
+        }
+    }
+
+    fn fail(&mut self, path: &Path, reason: &str) {
+        self.dialog = Some(Dialog::Failure(format!("{reason}\n\n{}", path.display())));
+    }
+
+    /// Desenha um quadro.
+    pub fn show(&mut self, ui: &mut Ui) {
+        self.poll();
+        if let Some(wait) = self.workspace.next_copy_in(Instant::now()) {
+            ui.request_repaint_after(wait);
+        }
+        self.close_if_asked(ui);
+        if self.dialog.is_none() && self.workspace.recoverable().is_empty() && !self.closing {
+            self.shortcuts(ui);
+        }
+        self.update_report();
+        Panel::top("menus").show(ui, |ui| self.menus(ui));
+        Panel::bottom("estado").show(ui, |ui| self.status_bar(ui));
+        if self.show_problems {
+            Panel::bottom("problemas")
+                .resizable(true)
+                .default_size(110.0)
+                .show(ui, |ui| self.problem_list(ui));
+        }
+        Panel::left("componentes")
+            .resizable(false)
+            .exact_size(150.0)
+            .show(ui, |ui| self.catalog(ui));
+        Panel::right("propriedades")
+            .resizable(false)
+            .exact_size(210.0)
+            .show(ui, |ui| self.properties(ui));
+        CentralPanel::no_frame().show(ui, |ui| {
+            let simulating = self.project().simulation().map(|found| found.number());
+            let result = self.canvas.show(ui, self.workspace.project_mut());
+            if let Some(error) = result {
+                self.after(Err(error));
+            } else if simulating.is_none() && self.report_is_old() {
+                self.refused.clear();
+            }
+        });
+        self.dialogs(ui);
+        let title = self.title();
+        if title != self.shown_title {
+            self.shown_title.clone_from(&title);
+            ui.send_viewport_cmd(ViewportCommand::Title(title));
+        }
+    }
+
+    fn close_if_asked(&mut self, ui: &Ui) {
+        let asked = ui.input(|input| input.viewport().close_requested());
+        if self.closing && self.workspace.is_idle() {
+            if !asked && !self.closed {
+                self.closed = true;
+                ui.send_viewport_cmd(ViewportCommand::Close);
+            }
+        } else if asked {
+            ui.send_viewport_cmd(ViewportCommand::CancelClose);
+            if !self.closing {
+                self.request(Next::Close);
+            }
+        }
+    }
+
+    fn shortcuts(&mut self, ui: &Ui) {
+        // O atalho mais específico vem primeiro: `consume_shortcut` aceita um `Shift` a mais.
+        let pressed = |shortcut| ui.input_mut(|input| input.consume_shortcut(&shortcut));
+        if pressed(SAVE_AS) {
+            self.save_as();
+        } else if pressed(SAVE) {
+            self.save();
+        } else if pressed(NEW) {
+            self.request(Next::New);
+        } else if pressed(OPEN) {
+            self.request(Next::Open);
+        } else if pressed(STOP) {
+            self.perform(&Action::Stop);
+        } else if pressed(START) {
+            self.start();
+        }
+        // Em um campo de texto, desfazer vale para o texto.
+        if !ui.ctx().text_edit_focused() {
+            if pressed(REDO) {
+                self.perform(&Action::Redo);
+            } else if pressed(UNDO) {
+                self.perform(&Action::Undo);
+            }
+        }
+    }
+
+    fn report_is_old(&self) -> bool {
+        self.report.as_ref().is_none_or(|(version, _)| *version != self.project().version())
+    }
+
+    fn update_report(&mut self) {
+        if self.report_is_old() {
+            let report = check(self.project().editor().document());
+            self.report = Some((self.project().version(), report));
+        }
+    }
+
+    fn menus(&mut self, ui: &mut Ui) {
+        let running = self.project().simulation().is_some();
+        let editor = self.project().editor();
+        let (can_undo, can_redo) = (!running && editor.can_undo(), !running && editor.can_redo());
+        let some = !running && self.canvas.selection != Selection::default();
+        MenuBar::new().ui(ui, |ui| {
+            let item = |ui: &mut Ui, enabled, text: &str, shortcut: Option<KeyboardShortcut>| {
+                let hint = shortcut.map(|shortcut| ui.ctx().format_shortcut(&shortcut));
+                let button = Button::new(text).shortcut_text(hint.unwrap_or_default());
+                ui.add_enabled(enabled, button).clicked()
+            };
+            ui.menu_button("Arquivo", |ui| {
+                if item(ui, true, "Novo", Some(NEW)) {
+                    self.request(Next::New);
+                }
+                if item(ui, true, "Abrir…", Some(OPEN)) {
+                    self.request(Next::Open);
+                }
+                if item(ui, true, "Salvar", Some(SAVE)) {
+                    self.save();
+                }
+                if item(ui, true, "Salvar como…", Some(SAVE_AS)) {
+                    self.save_as();
+                }
+                ui.separator();
+                if item(ui, true, "Sair", None) {
+                    self.request(Next::Close);
+                }
+            });
+            ui.menu_button("Editar", |ui| {
+                if item(ui, can_undo, "Desfazer", Some(UNDO)) {
+                    self.perform(&Action::Undo);
+                }
+                if item(ui, can_redo, "Refazer", Some(REDO)) {
+                    self.perform(&Action::Redo);
+                }
+                ui.separator();
+                if item(ui, some, "Girar", Some(shortcut(Modifiers::NONE, Key::R))) {
+                    let result = self.canvas.rotate(self.workspace.project_mut());
+                    self.after(result);
+                }
+                if item(ui, some, "Remover", Some(shortcut(Modifiers::NONE, Key::Delete))) {
+                    let result = self.canvas.remove(self.workspace.project_mut());
+                    self.after(result);
+                }
+                if item(ui, !running, "Retraçar os fios", None) {
+                    let wires = self.document().wires().keys().cloned().collect();
+                    let all = Selection { wires, ..Selection::default() };
+                    self.perform(&Action::Edit(Edit::Arrange(all)));
+                }
+                let arrange = if some { "Organizar a seleção" } else { "Organizar tudo" };
+                if item(ui, !running, arrange, None) {
+                    self.arrange();
+                }
+            });
+            if ui.button("Ver tudo").clicked() {
+                self.canvas.fit();
+            }
+            ui.separator();
+            if running {
+                if ui.button("Parar").on_hover_text("Shift+F5").clicked() {
+                    self.perform(&Action::Stop);
+                }
+                ui.strong("Simulando");
+            } else if ui.button("Simular").on_hover_text("F5").clicked() {
+                self.start();
+            }
+        });
+    }
+
+    /// Reposiciona a seleção ou, sem seleção, o desenho inteiro.
+    fn arrange(&mut self) {
+        let Selection { components, wires, .. } = self.canvas.selection.clone();
+        let mut chosen = Selection { components, wires, ..Selection::default() };
+        let all = chosen == Selection::default();
+        if all {
+            chosen.components = self.document().components().keys().cloned().collect();
+        }
+        self.perform(&Action::Edit(Edit::Arrange(chosen)));
+        if all {
+            self.canvas.fit();
+        }
+    }
+
+    fn status_bar(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            let running = self.project().simulation().is_some();
+            let count = self.report.as_ref().map_or(0, |(_, report)| report.problems.len());
+            let text = match count {
+                0 => "Pronto para simular".to_owned(),
+                1 => "1 pendência".to_owned(),
+                count => format!("{count} pendências"),
+            };
+            if ui.selectable_label(self.show_problems, text).clicked() {
+                self.show_problems = !self.show_problems;
+            }
+            ui.separator();
+            let hint = match &self.canvas.tool {
+                Tool::Insert(..) => "Clique para inserir. R gira, Esc cancela.",
+                Tool::Wire(None) => "Clique onde o fio começa.",
+                Tool::Wire(Some(_)) => "Clique no destino do fio. Esc cancela.",
+                Tool::Join => "Clique no cruzamento de dois fios para uni-los.",
+                Tool::Select if running => "Clique em um botão para acioná-lo. Shift+clique trava.",
+                Tool::Select => "Arraste de um terminal para traçar um fio.",
+            };
+            ui.label(hint);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if self.workspace.is_saving() {
+                    ui.label("Salvando…");
+                } else if self.workspace.is_opening() {
+                    ui.label("Abrindo…");
+                } else if let Some(status) = &self.status {
+                    ui.label(status);
+                }
+            });
+        });
+    }
+
+    fn problem_list(&mut self, ui: &mut Ui) {
+        let (problems, warnings) = self
+            .report
+            .as_ref()
+            .map(|(_, report)| (report.problems.clone(), report.warnings.clone()))
+            .unwrap_or_default();
+        // Uma recusa ao iniciar repete o que a verificação já mostra.
+        let refused = self.refused.iter().filter(|problem| !problems.contains(problem));
+        let all: Vec<_> = refused.chain(&problems).chain(&warnings).cloned().collect();
+        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            if all.is_empty() {
+                ui.label("Nenhuma pendência.");
+            }
+            for problem in all {
+                let elements = text::elements(&problem.elements);
+                let explained = text::problem(&problem);
+                let line = if elements.is_empty() {
+                    explained.to_owned()
+                } else {
+                    format!("{elements}: {explained}")
+                };
+                if ui.selectable_label(false, line).clicked() {
+                    let document = self.project().editor().document().clone();
+                    self.canvas.point_out(document.document(), components(&problem.elements));
+                }
+            }
+        });
+    }
+
+    fn catalog(&mut self, ui: &mut Ui) {
+        ui.add_space(4.0);
+        ui.strong("Componentes");
+        if self.project().simulation().is_some() {
+            ui.disable();
+        }
+        for definition in definitions() {
+            let kind = TypeKey::from(definition.key);
+            let chosen = matches!(&self.canvas.tool, Tool::Insert(current, _) if *current == kind);
+            let name = text::kind(definition.key);
+            let icon = vec2(30.0, 34.0);
+            let response = ui
+                .horizontal(|ui| {
+                    let (area, _) = ui.allocate_exact_size(icon, Sense::hover());
+                    if let Ok(label) = Label::try_from("X") {
+                        let mut view = View::default();
+                        view.set_area(area);
+                        view.center_on(8.0);
+                        let at = Point::default();
+                        let sample = Component {
+                            kind: kind.clone(),
+                            label,
+                            at,
+                            rotation: Rotation::R0,
+                            coil: None,
+                        };
+                        let line = ui.visuals().text_color();
+                        let ink = Ink { line, active: line };
+                        symbol::draw(ui.painter(), &view, &sample, State::rest(&sample), ink);
+                    }
+                    ui.selectable_label(chosen, name)
+                })
+                .inner;
+            if response.clicked() {
+                self.canvas.tool =
+                    if chosen { Tool::Select } else { Tool::Insert(kind, Rotation::R0) };
+                ui.memory_mut(|memory| memory.request_focus(Canvas::id()));
+            }
+        }
+        ui.separator();
+        let wiring = matches!(self.canvas.tool, Tool::Wire(_));
+        let joining = self.canvas.tool == Tool::Join;
+        let tools = [(wiring, "Fio (W)", Tool::Wire(None)), (joining, "Junção (J)", Tool::Join)];
+        for (chosen, name, tool) in tools {
+            if ui.selectable_label(chosen, name).clicked() {
+                self.canvas.tool = if chosen { Tool::Select } else { tool };
+                ui.memory_mut(|memory| memory.request_focus(Canvas::id()));
+            }
+        }
+    }
+
+    fn properties(&mut self, ui: &mut Ui) {
+        ui.add_space(4.0);
+        ui.strong("Propriedades");
+        let Selection { components, junctions, wires } = &self.canvas.selection;
+        let mut chosen = components.iter();
+        let (Some(id), None) = (chosen.next().cloned(), chosen.next()) else {
+            let (parts, others) = (components.len(), junctions.len() + wires.len());
+            self.finish_renaming();
+            ui.label(match (parts, others) {
+                (0, 0) => "Nada selecionado.".to_owned(),
+                (0, others) => format!("Fios e junções: {others}"),
+                (parts, _) => format!("Componentes: {parts}"),
+            });
+            return;
+        };
+        if self.renaming.as_ref().is_some_and(|renaming| renaming.id != id) {
+            self.finish_renaming();
+        }
+        let Some(component) = self.document().components().get(&id).cloned() else { return };
+        if self.project().simulation().is_some() {
+            ui.disable();
+        }
+        ui.label(text::kind(component.kind.as_str()));
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            let name = ui.label("Rótulo");
+            self.label_field(ui, name.id, &id, component.label.as_str());
+        });
+        let role = find(&component.kind).map(|definition| definition.role);
+        if matches!(role, Some(ElectricalRole::Contact { .. })) {
+            self.coil_field(ui, &id, component.coil.as_ref());
+        }
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if ui.button("Girar").clicked() {
+                let result = self.canvas.rotate(self.workspace.project_mut());
+                self.after(result);
+            }
+            if ui.button("Remover").clicked() {
+                let result = self.canvas.remove(self.workspace.project_mut());
+                self.after(result);
+            }
+        });
+    }
+
+    /// O rótulo muda ao sair do campo ou com `Enter`, em uma única etapa do histórico. `Esc`
+    /// descarta o que foi digitado.
+    fn label_field(&mut self, ui: &mut Ui, name: Id, id: &ComponentId, current: &str) {
+        let mut typed = match self.renaming.take() {
+            Some(renaming) if renaming.from == current => renaming.typed,
+            Some(_) | None => current.to_owned(),
+        };
+        let field = TextEdit::singleline(&mut typed).desired_width(120.0);
+        let response = ui.add(field).labelled_by(name);
+        let cancelled = ui.input(|input| input.key_pressed(Key::Escape));
+        if !(response.lost_focus() && cancelled) {
+            self.renaming = Some(Renaming { id: id.clone(), from: current.to_owned(), typed });
+        }
+        if response.lost_focus() {
+            self.finish_renaming();
+        }
+    }
+
+    /// Aplica o rótulo que ainda está sendo digitado.
+    fn finish_renaming(&mut self) {
+        let Some(Renaming { id, from, typed }) = self.renaming.take() else { return };
+        let component = self.document().components().get(&id);
+        if typed == from || component.is_none_or(|component| component.label.as_str() != from) {
+            return;
+        }
+        match Label::try_from(typed.as_str()) {
+            Ok(label) => self.perform(&Action::Edit(Edit::Rename { id, label })),
+            Err(error) => self.after(Err(EditError::from(error).into())),
+        }
+    }
+
+    fn coil_field(&mut self, ui: &mut Ui, contact: &ComponentId, current: Option<&ComponentId>) {
+        let is_coil = |component: &Component| {
+            let role = find(&component.kind).map(|definition| definition.role);
+            matches!(role, Some(ElectricalRole::Coil { .. }))
+        };
+        let components = self.document().components().iter();
+        let mut coils: Vec<_> = components
+            .filter(|(_, component)| is_coil(component))
+            .map(|(id, component)| (component.label.as_str().to_owned(), id.clone()))
+            .collect();
+        coils.sort();
+        let label = |id: &ComponentId| coils.iter().find(|(_, coil)| coil == id);
+        let shown = current.and_then(label).map_or("nenhuma", |(label, _)| label);
+        let mut picked = None;
+        ComboBox::from_label("Bobina").selected_text(shown).width(100.0).show_ui(ui, |ui| {
+            if ui.selectable_label(current.is_none(), "nenhuma").clicked() {
+                picked = Some(None);
+            }
+            for (label, id) in &coils {
+                if ui.selectable_label(current == Some(id), label).clicked() {
+                    picked = Some(Some(id.clone()));
+                }
+            }
+        });
+        if let Some(coil) = picked {
+            self.perform(&Action::Edit(Edit::Link { contact: contact.clone(), coil }));
+        }
+    }
+
+    fn dialogs(&mut self, ui: &Ui) {
+        if self.closing {
+            if !self.workspace.is_idle() {
+                self.finishing(ui);
+            }
+            return;
+        }
+        match self.dialog.take() {
+            Some(dialog) => self.dialog = self.dialog(ui, dialog),
+            None if !self.workspace.recoverable().is_empty() => self.recovery(ui),
+            None => {}
+        }
+    }
+
+    /// Mostra um diálogo e devolve o que deve continuar aberto.
+    fn dialog(&mut self, ui: &Ui, dialog: Dialog) -> Option<Dialog> {
+        let response = Modal::new(Id::unique("dialogo")).show(ui.ctx(), |ui| {
+            ui.set_max_width(380.0);
+            match &dialog {
+                Dialog::Unsaved(next) => {
+                    ui.heading("Salvar as alterações?");
+                    ui.label(format!("{} tem alterações que não foram salvas.", self.name()));
+                    buttons(ui, &["Salvar", "Não salvar", "Cancelar"]).map(|choice| match choice {
+                        0 => {
+                            self.after_save = Some(next.clone());
+                            self.save();
+                        }
+                        1 => self.proceed(next.clone()),
+                        _ => {}
+                    })
+                }
+                Dialog::Replace(path, reason) => {
+                    ui.heading("Substituir o arquivo?");
+                    ui.label(*reason);
+                    ui.label(RichText::new(path.display().to_string()).weak());
+                    buttons(ui, &["Substituir", "Cancelar"]).map(|choice| {
+                        if choice == 0 {
+                            self.workspace.save(path.clone(), true);
+                        }
+                    })
+                }
+                Dialog::Failure(message) => {
+                    ui.label(message);
+                    buttons(ui, &["Fechar"]).map(|_| ())
+                }
+            }
+        });
+        if response.inner.is_some() || response.should_close() {
+            // A resposta pode ter aberto outro diálogo.
+            return self.dialog.take();
+        }
+        Some(dialog)
+    }
+
+    fn recovery(&mut self, ui: &Ui) {
+        let copies: Vec<_> = self.workspace.recoverable().iter().map(describe_copy).collect();
+        Modal::new(Id::unique("recuperacao")).show(ui.ctx(), |ui| {
+            ui.set_max_width(440.0);
+            ui.heading("Recuperar trabalho não salvo?");
+            ui.label("O ArgIO foi encerrado antes de salvar estas alterações.");
+            for (index, (name, usable)) in copies.iter().enumerate() {
+                Frame::group(ui.style()).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(name);
+                        if ui.add_enabled(*usable, Button::new("Recuperar")).clicked() {
+                            self.proceed(Next::Recover(index));
+                        }
+                        if ui.button("Descartar").clicked() {
+                            self.workspace.discard(index);
+                        }
+                    });
+                });
+            }
+            if ui.button("Decidir depois").clicked() {
+                self.workspace.postpone();
+            }
+        });
+    }
+
+    fn finishing(&mut self, ui: &Ui) {
+        Modal::new(Id::unique("encerrando")).show(ui.ctx(), |ui| {
+            ui.label("Terminando de gravar…");
+            if ui.button("Fechar sem esperar").clicked() {
+                std::process::exit(0);
+            }
+        });
+    }
+}
+
+const NO_RECOVERY: &str = "As cópias de recuperação não estão funcionando. Salve com frequência.";
+const UNCONFIRMED: &str = "Salvo, mas o sistema não confirmou a gravação no disco.";
+
+#[cfg(test)]
+impl Window {
+    pub fn canvas(&self) -> &Canvas {
+        &self.canvas
+    }
+
+    pub fn is_idle(&self) -> bool {
+        self.workspace.is_idle()
+    }
+
+    pub fn is_closing(&self) -> bool {
+        self.closing
+    }
+
+    /// Como se o tempo tivesse passado para a cópia de recuperação.
+    pub fn pass(&mut self, time: std::time::Duration) {
+        assert!(self.workspace.poll(Instant::now() + time).is_empty());
+    }
+}
+
+/// Nome da cópia e se ela pode ser usada.
+fn describe_copy(copy: &argio_app::workspace::Abandoned) -> (String, bool) {
+    match copy.content() {
+        Ok(content) => {
+            let name = content.origin.as_ref().and_then(|origin| origin.path.file_name());
+            let name = name.map(|name| name.to_string_lossy().into_owned());
+            let minutes = content.saved_at.elapsed().unwrap_or_default().as_secs() / 60;
+            let age = match minutes {
+                0 => "há menos de 1 min".to_owned(),
+                1..60 => format!("há {minutes} min"),
+                60..1440 => format!("há {} h", minutes / 60),
+                _ => format!("há {} dias", minutes / 1440),
+            };
+            (format!("{} ({age})", name.unwrap_or_else(|| "projeto nunca salvo".to_owned())), true)
+        }
+        Err(_) => ("cópia danificada".to_owned(), false),
+    }
+}
+
+fn components<'a>(
+    elements: impl IntoIterator<Item = &'a Element>,
+) -> std::collections::BTreeSet<ComponentId> {
+    let elements = elements.into_iter().filter(|element| element.kind == "component");
+    elements.filter_map(|element| element.id.as_str().try_into().ok()).collect()
+}
+
+/// Botões de um diálogo, com a ação principal primeiro. Devolve o escolhido.
+fn buttons(ui: &mut Ui, names: &[&str]) -> Option<usize> {
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        let mut chosen = None;
+        for (index, name) in names.iter().enumerate() {
+            if ui.button(*name).clicked() {
+                chosen = Some(index);
+            }
+        }
+        chosen
+    })
+    .inner
+}

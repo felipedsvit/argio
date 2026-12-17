@@ -5,6 +5,7 @@ mod draft;
 mod layout;
 mod route;
 mod router;
+mod settle;
 
 use crate::history::{History, Revision};
 use argio_catalog::{CatalogError, ChangeError, CheckedDocument, find};
@@ -124,6 +125,13 @@ pub enum EditError {
     /// Há um terminal no ponto. O fio deve ser ligado diretamente a ele.
     #[error("there is a terminal of component {0} at this point")]
     OnTerminal(ComponentId),
+    /// O lugar já é ocupado por outro componente.
+    #[error("component {0} already occupies this place")]
+    Occupied(ComponentId),
+    /// Não há caminho para um fio entre estas extremidades sem passar sobre um componente ou sobre
+    /// outra ligação.
+    #[error("there is no free path for a wire")]
+    NoRoute(Endpoint, Endpoint),
     /// Nenhum fio passa pelo ponto.
     #[error("there is no wire to join at this point")]
     NothingToJoin,
@@ -176,7 +184,9 @@ impl<F: FnMut() -> Uuid> Editor<F> {
     ///
     /// [`EditError`] se a edição não puder ser planejada.
     pub fn preview(&mut self, edit: &Edit) -> Result<Change, EditError> {
-        plan(&self.document, edit, &mut self.new_id)
+        let mut draft = plan(&self.document, edit, &mut self.new_id)?;
+        draft.settle()?;
+        Ok(draft.finish())
     }
 
     /// Aplica uma edição e devolve as entidades que ela criou.
@@ -201,10 +211,20 @@ impl<F: FnMut() -> Uuid> Editor<F> {
     ///
     /// # Errors
     ///
-    /// O erro da função. O documento volta a ser o de antes da chamada.
-    pub fn batch<T, E>(
+    /// O erro da função, ou um [`EditError`] se o resultado não puder ser desenhado. O documento
+    /// volta a ser o de antes da chamada.
+    pub fn batch<T, E: From<EditError>>(
         &mut self,
         edits: impl FnOnce(&mut Batch<'_, F>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        self.batch_or(edits, E::from)
+    }
+
+    /// Como [`batch`](Self::batch), com a conversão do erro informada.
+    pub(crate) fn batch_or<T, E>(
+        &mut self,
+        edits: impl FnOnce(&mut Batch<'_, F>) -> Result<T, E>,
+        refused: impl FnOnce(EditError) -> E,
     ) -> Result<T, E> {
         let before = Arc::clone(&self.document);
         let mut batch = Batch {
@@ -214,12 +234,22 @@ impl<F: FnMut() -> Uuid> Editor<F> {
         };
         let result = edits(&mut batch);
         let change = batch.change;
-        if result.is_err() {
-            self.document = before;
-        } else if !change.is_empty() {
+        self.document = before;
+        let result = result?;
+        self.settle(change).map_err(refused)?;
+        Ok(result)
+    }
+
+    /// Acerta o desenho depois das edições, e aplica e registra tudo em uma etapa.
+    fn settle(&mut self, change: Change) -> Result<(), EditError> {
+        let mut draft = Draft::resume(self.document.document(), change, &mut self.new_id);
+        draft.settle()?;
+        let change = draft.finish();
+        if !change.is_empty() {
+            Arc::make_mut(&mut self.document).apply(&change)?;
             self.history.record(change);
         }
-        result
+        Ok(())
     }
 
     /// Se há uma edição para desfazer.
@@ -272,11 +302,14 @@ impl<F: FnMut() -> Uuid> Batch<'_, F> {
 
     /// Aplica uma edição e devolve as entidades que ela criou.
     ///
+    /// O desenho só é acertado no fim do lote, então um estado intermediário pode ter componentes
+    /// sobrepostos e fios inclinados.
+    ///
     /// # Errors
     ///
     /// [`EditError`], como em [`Editor::edit`]. Esta edição não muda nada, e as anteriores valem.
     pub fn edit(&mut self, edit: &Edit) -> Result<Selection, EditError> {
-        let change = plan(self.document, edit, self.new_id)?;
+        let change = plan(self.document, edit, self.new_id)?.finish();
         if change.is_empty() {
             return Ok(Selection::default());
         }
@@ -302,11 +335,11 @@ pub fn connections(document: &Document) -> Vec<Vec<(ComponentId, TerminalKey)>> 
     Draft::new(document, &mut Uuid::nil).connections()
 }
 
-fn plan(
-    document: &CheckedDocument,
+fn plan<'a, F: FnMut() -> Uuid>(
+    document: &'a CheckedDocument,
     edit: &Edit,
-    new_id: &mut impl FnMut() -> Uuid,
-) -> Result<Change, EditError> {
+    new_id: &'a mut F,
+) -> Result<Draft<'a, F>, EditError> {
     let mut draft = Draft::new(document.document(), new_id);
     match edit {
         Edit::Insert { kind, label, at, rotation } => {
@@ -335,7 +368,7 @@ fn plan(
             }
         }
     }
-    Ok(draft.finish())
+    Ok(draft)
 }
 
 fn created(change: &Change) -> Selection {

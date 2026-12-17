@@ -123,7 +123,7 @@ impl<F: FnMut() -> Uuid> Project<F> {
         edits: impl FnOnce(&mut Batch<'_, F>) -> Result<T, E>,
     ) -> Result<T, E> {
         self.require_stopped()?;
-        self.editor.batch(edits)
+        self.editor.batch_or(edits, |error| E::from(error.into()))
     }
 
     /// Executa uma ação e devolve as entidades que ela criou. Só uma edição cria entidades.

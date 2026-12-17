@@ -12,6 +12,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 use uuid::Uuid;
 
+/// O projeto de uma janela, com identificadores novos ao acaso.
+pub type ActiveProject = Project<fn() -> Uuid>;
+
 /// Intervalo entre as cópias de recuperação.
 pub const COPY_INTERVAL: Duration = Duration::from_secs(60);
 
@@ -59,7 +62,7 @@ enum Done {
 ///
 /// Nenhuma função espera o disco. Os resultados chegam por [`poll`](Self::poll).
 pub struct Workspace<D = RealDisk> {
-    project: Project<fn() -> Uuid>,
+    project: ActiveProject,
     worker: Worker<D, Done>,
     recovery: Option<Arc<RecoverySession>>,
     recoverable: Vec<Abandoned>,
@@ -117,12 +120,12 @@ impl<D: Disk + Send + Sync + 'static> Workspace<D> {
     }
 
     /// O projeto ativo.
-    pub fn project(&self) -> &Project<fn() -> Uuid> {
+    pub fn project(&self) -> &ActiveProject {
         &self.project
     }
 
     /// O projeto ativo, para alterá-lo.
-    pub fn project_mut(&mut self) -> &mut Project<fn() -> Uuid> {
+    pub fn project_mut(&mut self) -> &mut ActiveProject {
         &mut self.project
     }
 
@@ -302,7 +305,7 @@ impl<D: Disk + Send + Sync + 'static> Workspace<D> {
         }
     }
 
-    fn replace(&mut self, project: Project<fn() -> Uuid>) {
+    fn replace(&mut self, project: ActiveProject) {
         self.discard_adopted();
         self.project = project;
         (self.opening, self.next_save) = (None, None);

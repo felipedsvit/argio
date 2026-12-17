@@ -12,6 +12,24 @@ use std::path::{Path, PathBuf};
 /// Extensão dos projetos.
 pub const EXTENSION: &str = "aio";
 
+/// Pasta dos dados do aplicativo que não são projetos, como as cópias de recuperação.
+///
+/// `None` se o sistema não informar a pasta do usuário.
+#[must_use]
+pub fn data_folder() -> Option<PathBuf> {
+    let absolute = |path: PathBuf| path.is_absolute().then_some(path);
+    let base = if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA").map(PathBuf::from).and_then(absolute)?.join("ArgIO")
+    } else if cfg!(target_os = "macos") {
+        std::env::home_dir().and_then(absolute)?.join("Library/Application Support/ArgIO")
+    } else {
+        let chosen = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).and_then(absolute);
+        let home = || Some(std::env::home_dir().and_then(absolute)?.join(".local/share"));
+        chosen.or_else(home)?.join("argio")
+    };
+    Some(base)
+}
+
 /// Falha ao abrir um projeto.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]

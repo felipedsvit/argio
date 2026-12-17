@@ -2,6 +2,8 @@
 
 #![expect(clippy::unwrap_used, reason = "funções auxiliares de teste ficam fora de `#[test]`")]
 
+mod common;
+
 use argio_app::editor::{Anchor, Edit, EditError, Editor, Selection, suggest_label};
 use argio_catalog::{CatalogError, ChangeError, CheckedDocument, check, terminals};
 use argio_domain::{
@@ -9,6 +11,7 @@ use argio_domain::{
     MAX_WIRES, Point, Rotation, Wire, WireId,
 };
 use argio_storage::{read, write};
+use common::{assert_readable, nets};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -397,15 +400,16 @@ fn revision_should_return_with_the_state_and_never_repeat() {
 #[test]
 fn history_should_keep_the_last_two_hundred_edits() {
     let mut editor = editor(seal());
-    for _ in 0..205 {
-        editor.edit(&Edit::Move { selection: component("k1"), dx: 1, dy: 0 }).unwrap();
+    for step in 0..205 {
+        let dx = if step % 2 == 0 { 1 } else { -1 };
+        editor.edit(&Edit::Move { selection: component("k1"), dx, dy: 0 }).unwrap();
     }
     let mut undone = 0;
     while editor.undo().unwrap() {
         undone += 1;
     }
     assert_eq!(undone, 200);
-    assert_eq!(editor.document().document().components()[&cid("k1")].at, point(15, 18));
+    assert_eq!(editor.document().document().components()[&cid("k1")].at, point(11, 18));
 }
 
 #[test]
@@ -493,10 +497,12 @@ fn any_sequence_of_edits_should_be_reversible() {
         let mut editor = editor(seal());
         let mut states = vec![(bytes(editor.document()), editor.revision())];
         for _ in 0..40 {
-            let before = lines(editor.document().document());
             let edit = random.edit(editor.document().document());
-            let wires = editor.document().document().wires().clone();
-            let moves = matches!(edit, Edit::Move { .. } | Edit::Rotate(_));
+            let before = nets(editor.document().document());
+            let moves = matches!(
+                edit,
+                Edit::Move { .. } | Edit::Rotate(_) | Edit::Arrange(_) | Edit::Insert { .. }
+            );
             if editor.edit(&edit).is_err() {
                 refused += 1;
                 assert_eq!(bytes(editor.document()), states.last().unwrap().0, "{edit:?}");
@@ -507,13 +513,9 @@ fn any_sequence_of_edits_should_be_reversible() {
             }
             accepted += 1;
             states.push((bytes(editor.document()), editor.revision()));
+            assert_readable(editor.document().document());
             if moves {
-                let document = editor.document().document();
-                for (id, line) in lines(document) {
-                    assert_eq!(document.wires()[&id].ends(), wires[&id].ends(), "{edit:?}");
-                    let kept = !is_orthogonal(&before[&id]) || is_orthogonal(&line);
-                    assert!(kept, "{edit:?}: {:?} virou {line:?}", before[&id]);
-                }
+                assert_eq!(nets(editor.document().document()), before, "{edit:?}");
             }
         }
         let check = |editor: &Editor<_>, (bytes_then, revision): &(Vec<u8>, _)| {

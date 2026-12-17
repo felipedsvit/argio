@@ -1,6 +1,8 @@
 use argio_app::editor::EditError;
 use argio_app::files::{OpenError, ReadError, SaveError};
-use argio_app::model::{CatalogError, ChangeError, ComponentId, Document, DomainError, JunctionId};
+use argio_app::model::{
+    CatalogError, ChangeError, ComponentId, Document, DomainError, Endpoint, JunctionId,
+};
 use argio_app::{ActionError, Blocker, Halt, Warning};
 use serde::Serialize;
 
@@ -170,7 +172,29 @@ impl Problem {
             EditError::OnTerminal(id) => {
                 Self::new("on_terminal", "there is a terminal at this point").about(document, [id])
             }
-            EditError::UnknownWire(_) | EditError::NothingToJoin | _ => Self::refused(),
+            EditError::Occupied(id) => Self::new(
+                "occupied",
+                "another component already occupies this place; choose a free position, or leave \
+                 the position out to have one chosen",
+            )
+            .about(document, document.components().contains_key(id).then_some(id)),
+            EditError::NoRoute(from, to) => {
+                let ends = [from, to].into_iter().filter_map(|end| match end {
+                    Endpoint::Terminal(id, _) => Some(id),
+                    Endpoint::Junction(_) => None,
+                });
+                Self::new(
+                    "no_route",
+                    "there is no free path for a wire here; wires only run horizontally and \
+                     vertically and never over components, so move the components apart or arrange \
+                     them",
+                )
+                .about(document, ends.filter(|id| document.components().contains_key(*id)))
+            }
+            EditError::NothingToJoin => {
+                Self::new("nothing_to_join", "there is no wire at this point")
+            }
+            EditError::UnknownWire(_) | _ => Self::refused(),
         }
     }
 

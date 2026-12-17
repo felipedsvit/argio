@@ -75,6 +75,14 @@ impl Canvas {
         Some(Self { left, top, width, height, cells })
     }
 
+    /// Se algum ponto do retângulo está na área.
+    pub(super) fn reaches(&self, low: Xy, high: Xy) -> bool {
+        low.0 < self.left + self.width
+            && high.0 >= self.left
+            && low.1 < self.top + self.height
+            && high.1 >= self.top
+    }
+
     fn index(&self, (x, y): Xy) -> Option<usize> {
         let (x, y) = (x - self.left, y - self.top);
         let inside = (0..self.width).contains(&x) && (0..self.height).contains(&y);

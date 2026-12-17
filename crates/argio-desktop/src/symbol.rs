@@ -1,0 +1,164 @@
+//! Símbolos no padrão IEC 60617, desenhados na vertical e girados conforme o componente.
+
+use crate::view::{View, vec};
+use argio_app::model::{Component, ContactState, ElectricalRole, Rotation, find};
+use eframe::egui::{Color32, Painter, Pos2, Shape, Stroke, Vec2, vec2};
+
+/// Como um símbolo aparece durante a simulação. Cada estado muda a forma, além da cor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct State {
+    /// Contato ou botão fechado.
+    pub closed: bool,
+    /// Bobina energizada ou lâmpada acesa.
+    pub active: bool,
+    /// Botão pressionado.
+    pub pressed: bool,
+}
+
+impl State {
+    /// O estado de repouso, mostrado durante a edição.
+    pub fn rest(component: &Component) -> Self {
+        let rest = match find(&component.kind).map(|definition| definition.role) {
+            Some(ElectricalRole::Contact { rest, .. } | ElectricalRole::Button { rest, .. }) => {
+                rest
+            }
+            Some(
+                ElectricalRole::Source { .. }
+                | ElectricalRole::Coil { .. }
+                | ElectricalRole::Lamp { .. },
+            )
+            | None => ContactState::Open,
+        };
+        Self { closed: rest == ContactState::Closed, active: false, pressed: false }
+    }
+}
+
+/// Cores de um símbolo.
+#[derive(Clone, Copy, Debug)]
+pub struct Ink {
+    pub line: Color32,
+    /// Preenchimento de uma carga ligada.
+    pub active: Color32,
+}
+
+struct Pen<'a> {
+    painter: &'a Painter,
+    view: &'a View,
+    at: Vec2,
+    rotation: Rotation,
+    stroke: Stroke,
+}
+
+impl Pen<'_> {
+    fn place(&self, (x, y): (f32, f32)) -> Pos2 {
+        let turned = match self.rotation.degrees() {
+            90 => vec2(-y, x),
+            180 => vec2(-x, -y),
+            270 => vec2(y, -x),
+            _ => vec2(x, y),
+        };
+        self.view.to_screen(self.at + turned)
+    }
+
+    fn line(&self, points: &[(f32, f32)]) {
+        self.painter.line(points.iter().map(|at| self.place(*at)).collect(), self.stroke);
+    }
+
+    fn dashed(&self, from: (f32, f32), to: (f32, f32)) {
+        let dash = (self.view.scale() * 0.2).max(2.0);
+        let path = [self.place(from), self.place(to)];
+        self.painter.extend(Shape::dashed_line(&path, self.stroke, dash, dash));
+    }
+
+    fn fill(&self, corners: &[(f32, f32)], color: Color32) {
+        let corners = corners.iter().map(|at| self.place(*at)).collect();
+        self.painter.add(Shape::convex_polygon(corners, color, Stroke::NONE));
+    }
+}
+
+/// Desenha um componente.
+pub fn draw(painter: &Painter, view: &View, component: &Component, state: State, ink: Ink) {
+    let Some(definition) = find(&component.kind) else { return };
+    let at = vec((component.at.x(), component.at.y()));
+    let stroke = Stroke::new((view.scale() * 0.11).clamp(1.0, 4.0), ink.line);
+    let pen = Pen { painter, view, at, rotation: component.rotation, stroke };
+    match definition.role {
+        ElectricalRole::Source { .. } => source(&pen),
+        ElectricalRole::Contact { rest, .. } => contact(&pen, rest, state.closed),
+        ElectricalRole::Button { rest, .. } => {
+            contact(&pen, rest, state.closed);
+            actuator(&pen, state.pressed);
+        }
+        ElectricalRole::Coil { .. } => coil(&pen, state.active, ink.active),
+        ElectricalRole::Lamp { .. } => lamp(&pen, state.active, ink.active),
+    }
+}
+
+/// Dois traços, o maior no positivo, e os sinais ao lado.
+fn source(pen: &Pen<'_>) {
+    pen.line(&[(0.0, -2.0), (0.0, -0.25)]);
+    pen.line(&[(0.0, 2.0), (0.0, 0.25)]);
+    pen.line(&[(-1.0, -0.25), (1.0, -0.25)]);
+    let thick = Pen { stroke: Stroke::new(pen.stroke.width * 2.2, pen.stroke.color), ..*pen };
+    thick.line(&[(-0.5, 0.25), (0.5, 0.25)]);
+    pen.line(&[(0.4, -1.1), (1.0, -1.1)]);
+    pen.line(&[(0.7, -1.4), (0.7, -0.8)]);
+    pen.line(&[(0.4, 1.1), (1.0, 1.1)]);
+}
+
+/// O contato aberto tem a lâmina afastada. O normalmente fechado tem um batente, que a lâmina toca
+/// em repouso.
+fn contact(pen: &Pen<'_>, rest: ContactState, closed: bool) {
+    pen.line(&[(0.0, 2.0), (0.0, 0.8)]);
+    let tip = match (rest, closed) {
+        (ContactState::Open, false) => (-0.75, -0.8),
+        (ContactState::Open, true) => (0.0, -0.8),
+        (ContactState::Closed, true) => (0.62, -1.0),
+        (ContactState::Closed, false) => (1.15, -0.45),
+    };
+    pen.line(&[(0.0, 0.8), tip]);
+    match rest {
+        ContactState::Open => pen.line(&[(0.0, -2.0), (0.0, -0.8)]),
+        ContactState::Closed => pen.line(&[(0.0, -2.0), (0.0, -0.8), (0.7, -0.8)]),
+    }
+}
+
+/// Acionamento por pressão, à esquerda, ligado à lâmina por uma linha tracejada.
+fn actuator(pen: &Pen<'_>, pressed: bool) {
+    let x = if pressed { -1.1 } else { -1.5 };
+    pen.dashed((x, 0.0), (-0.1, 0.0));
+    pen.line(&[(x + 0.3, -0.5), (x, -0.5), (x, 0.5), (x + 0.3, 0.5)]);
+}
+
+fn coil(pen: &Pen<'_>, active: bool, color: Color32) {
+    let corners = [(-1.0, -0.6), (1.0, -0.6), (1.0, 0.6), (-1.0, 0.6)];
+    if active {
+        pen.fill(&corners, color);
+    }
+    pen.line(&[(0.0, -2.0), (0.0, -0.6)]);
+    pen.line(&[(0.0, 2.0), (0.0, 0.6)]);
+    pen.line(&[corners[0], corners[1], corners[2], corners[3], corners[0]]);
+    if active {
+        pen.line(&[(-1.0, 0.6), (1.0, -0.6)]);
+    }
+}
+
+fn lamp(pen: &Pen<'_>, active: bool, color: Color32) {
+    const RADIUS: f32 = 0.85;
+    const DIAGONAL: f32 = RADIUS * std::f32::consts::FRAC_1_SQRT_2;
+    let center = pen.place((0.0, 0.0));
+    let radius = RADIUS * pen.view.scale();
+    if active {
+        pen.painter.circle_filled(center, radius, color);
+        for (x, y) in
+            [(1.0, 0.0), (-1.0, 0.0), (0.75, -0.75), (-0.75, -0.75), (0.75, 0.75), (-0.75, 0.75)]
+        {
+            pen.line(&[(x * 1.1, y * 1.1), (x * 1.5, y * 1.5)]);
+        }
+    }
+    pen.painter.circle_stroke(center, radius, pen.stroke);
+    pen.line(&[(0.0, -2.0), (0.0, -RADIUS)]);
+    pen.line(&[(0.0, 2.0), (0.0, RADIUS)]);
+    pen.line(&[(-DIAGONAL, -DIAGONAL), (DIAGONAL, DIAGONAL)]);
+    pen.line(&[(-DIAGONAL, DIAGONAL), (DIAGONAL, -DIAGONAL)]);
+}

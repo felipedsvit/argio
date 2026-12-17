@@ -24,6 +24,9 @@ clap = { version = "4", default-features = false, features = [
 ] }
 # ADR-013: trocar para "=0.38.1" em 22/12/2026, a partir das 14:22 UTC.
 eframe = "=0.38.0"
+egui_kittest = "=0.38.0"
+pollster = "0.4"
+rfd = "0.18"
 rmcp = { version = "3", default-features = false, features = ["server", "transport-io"] }
 schemars = "1"
 serde = { version = "1", features = ["derive"] }

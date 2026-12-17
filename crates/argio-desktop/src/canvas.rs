@@ -1,0 +1,902 @@
+//! Área de desenho: mostra o projeto e converte gestos e teclas em ações.
+
+use crate::symbol::{self, Ink, State};
+use crate::text;
+use crate::view::{self, Hit, View, Xy, vec};
+use argio_app::editor::{Anchor, Edit, Selection, suggest_label};
+use argio_app::model::{
+    Change, Component, ComponentId, Document, ElectricalRole, Endpoint, Point, Rotation, TypeKey,
+    find, terminals,
+};
+use argio_app::workspace::ActiveProject;
+use argio_app::{Action, ActionError, Origin, Simulation, Version};
+use eframe::egui::{
+    Align2, Color32, CursorIcon, Event, EventFilter, FontId, Id, Key, Modifiers, MouseWheelSource,
+    Painter, PointerButton, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, Visuals,
+    vec2,
+};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+/// O que o próximo clique faz.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Tool {
+    /// Seleciona e move.
+    #[default]
+    Select,
+    /// Coloca um componente.
+    Insert(TypeKey, Rotation),
+    /// Traça um fio. O início ainda pode não ter sido escolhido.
+    Wire(Option<Draft>),
+    /// Une os fios que passam pelo ponto clicado.
+    Join,
+}
+
+/// Fio em andamento.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Draft {
+    from: Anchor,
+    start: Xy,
+    bends: Vec<Xy>,
+}
+
+impl Draft {
+    /// O fio terminado em `to`. Sem vértices escolhidos, o caminho é automático.
+    fn connect(&self, to: Anchor, place: Xy) -> Edit {
+        let mut points = self.bends.clone();
+        if let Some(last) = points.last().copied() {
+            points.extend(view::bends(last, place));
+        }
+        // O último vértice pode ser o próprio destino, no segundo clique.
+        points.pop_if(|last| *last == place);
+        let points = points.into_iter().map(view::point).collect();
+        Edit::Connect { from: self.from.clone(), to, points }
+    }
+}
+
+/// O caminho do fio novo até a ponta solta em `place`, com ela.
+fn route_to(change: &Change, place: Xy) -> Option<Vec<Xy>> {
+    let added = |at: Point| (at.x(), at.y()) == place;
+    let mut ends = change.junctions.iter().filter(|end| end.after.is_some_and(|end| added(end.at)));
+    let end = Endpoint::Junction(ends.next()?.id.clone());
+    let mut wires = change.wires.iter().filter_map(|wire| wire.after.as_ref());
+    let wire = wires.find(|wire| wire.ends().contains(&&end))?;
+    let mut bends: Vec<_> = wire.points.iter().map(|at| (at.x(), at.y())).collect();
+    if wire.from == end {
+        bends.reverse();
+    }
+    bends.push(place);
+    Some(bends)
+}
+
+/// Gesto em andamento com o botão principal.
+#[derive(Clone, Debug, PartialEq)]
+enum Gesture {
+    Move { start: Vec2, delta: Xy },
+    Frame { start: Vec2 },
+    Wire { start: Pos2 },
+}
+
+/// Maior seleção cujos fios são retraçados durante o arraste. Acima disso, o cálculo não caberia em
+/// um quadro, e só os contornos acompanham o ponteiro.
+const LIVE: usize = 20;
+
+/// Distância, em pontos de tela, a partir da qual um clique vira arraste.
+const DRAG: f32 = 6.0;
+
+/// Estado da área de desenho. Não faz parte do projeto.
+#[derive(Default)]
+pub struct Canvas {
+    pub selection: Selection,
+    pub tool: Tool,
+    /// Componentes destacados por um diagnóstico.
+    pub marked: BTreeSet<ComponentId>,
+    view: View,
+    gesture: Option<Gesture>,
+    fitted: bool,
+    /// Ponto que deve ficar visível no próximo quadro, quando a área já for conhecida.
+    reveal: Option<Xy>,
+    preview: Option<Preview>,
+}
+
+/// O desenho como ficaria depois de uma edição.
+struct Preview {
+    version: Version,
+    edit: Edit,
+    /// `None` se a edição seria recusada.
+    document: Option<Document>,
+}
+
+struct Palette {
+    line: Color32,
+    weak: Color32,
+    grid: Color32,
+    accent: Color32,
+    problem: Color32,
+    active: Color32,
+}
+
+impl Palette {
+    fn new(visuals: &Visuals) -> Self {
+        Self {
+            line: visuals.strong_text_color(),
+            weak: visuals.text_color(),
+            grid: visuals.weak_text_color().gamma_multiply(0.18),
+            accent: visuals.hyperlink_color,
+            problem: visuals.error_fg_color,
+            active: if visuals.dark_mode {
+                Color32::from_rgb(150, 95, 0)
+            } else {
+                Color32::from_rgb(255, 190, 40)
+            },
+        }
+    }
+}
+
+impl Canvas {
+    pub fn id() -> Id {
+        Id::unique("area de desenho")
+    }
+
+    /// Esquece o que se refere ao projeto anterior.
+    pub fn reset(&mut self) {
+        *self = Self { view: self.view, ..Self::default() };
+    }
+
+    /// Mostra o desenho inteiro no próximo quadro.
+    pub fn fit(&mut self) {
+        self.fitted = false;
+    }
+
+    /// Seleciona e destaca componentes, e traz o primeiro para a área visível.
+    pub fn point_out(&mut self, document: &Document, components: BTreeSet<ComponentId>) {
+        let first = components.iter().find_map(|id| document.components().get(id));
+        self.reveal = first.map(|first| (first.at.x(), first.at.y()));
+        self.marked.clone_from(&components);
+        self.selection = Selection { components, ..Selection::default() };
+    }
+
+    /// Desenha e trata a entrada. Devolve a recusa, se uma ação não foi aceita.
+    pub fn show(&mut self, ui: &mut Ui, project: &mut ActiveProject) -> Option<ActionError> {
+        let area = ui.available_rect_before_wrap();
+        let response = ui.interact(area, Self::id(), Sense::click_and_drag());
+        ui.advance_cursor_after_rect(area);
+        self.view.set_area(area);
+        if !self.fitted && area.is_positive() {
+            self.view.fit(project.editor().document().document());
+            self.fitted = true;
+        }
+        if let Some(at) = self.reveal.take() {
+            self.view.reveal(at);
+        }
+        self.forget_missing(project.editor().document().document());
+        self.navigate(ui, &response);
+        let result = if project.simulation().is_some() {
+            (self.gesture, self.tool) = (None, Tool::Select);
+            operate(&self.view, &self.selection, ui, &response, project)
+        } else {
+            let keys = self.keys(ui, &response, project);
+            keys.and(self.pointer(ui, &response, project))
+        };
+        self.paint(ui, &response, project);
+        result.err()
+    }
+
+    /// Outra pessoa, ou desfazer, pode ter removido o que estava selecionado.
+    fn forget_missing(&mut self, document: &Document) {
+        let known = |id: &ComponentId| document.components().contains_key(id);
+        self.selection.components.retain(known);
+        self.marked.retain(known);
+        self.selection.junctions.retain(|id| document.junctions().contains_key(id));
+        self.selection.wires.retain(|id| document.wires().contains_key(id));
+        if let Tool::Wire(Some(Draft { from: Anchor::Existing(end), .. })) = &self.tool
+            && view::position(document, end).is_none()
+        {
+            self.tool = Tool::Select;
+        }
+    }
+
+    /// Roda do mouse amplia. Botão do meio ou direito arrasta o desenho.
+    fn navigate(&mut self, ui: &Ui, response: &Response) {
+        let Some(at) = response.hover_pos() else { return };
+        ui.input(|input| {
+            let scroll = input.smooth_scroll_delta();
+            let trackpad = matches!(
+                input.scroll_source(),
+                Some(MouseWheelSource::Trackpad | MouseWheelSource::Momentum)
+            );
+            if trackpad || input.modifiers.shift {
+                self.view.pan(scroll);
+            } else if scroll.y != 0.0 {
+                self.view.zoom(at, (scroll.y / 250.0).exp());
+            }
+            self.view.zoom(at, input.zoom_delta());
+            if input.pointer.middle_down() || input.pointer.secondary_down() {
+                self.view.pan(input.pointer.delta());
+            }
+        });
+    }
+
+    fn keys(
+        &mut self,
+        ui: &Ui,
+        response: &Response,
+        project: &mut ActiveProject,
+    ) -> Result<(), ActionError> {
+        if !response.has_focus() {
+            return Ok(());
+        }
+        keep_keys(ui, response);
+        let pressed = |modifiers, key| ui.input_mut(|input| input.consume_key(modifiers, key));
+        if pressed(Modifiers::NONE, Key::Escape) {
+            self.gesture = None;
+            if self.tool == Tool::Select {
+                self.selection = Selection::default();
+            }
+            self.tool = Tool::Select;
+            self.marked.clear();
+        }
+        let back = pressed(Modifiers::SHIFT, Key::Tab);
+        if back || pressed(Modifiers::NONE, Key::Tab) {
+            self.select_next(project.editor().document().document(), back);
+        }
+        if pressed(Modifiers::NONE, Key::W) {
+            self.tool = Tool::Wire(None);
+        }
+        if pressed(Modifiers::NONE, Key::J) {
+            self.tool = Tool::Join;
+        }
+        if pressed(Modifiers::NONE, Key::R) {
+            self.rotate(project)?;
+        }
+        if pressed(Modifiers::NONE, Key::Delete) || pressed(Modifiers::NONE, Key::Backspace) {
+            self.remove(project)?;
+        }
+        for (key, (dx, dy)) in [
+            (Key::ArrowLeft, (-1, 0)),
+            (Key::ArrowRight, (1, 0)),
+            (Key::ArrowUp, (0, -1)),
+            (Key::ArrowDown, (0, 1)),
+        ] {
+            if pressed(Modifiers::NONE, key) && !self.selection.components.is_empty() {
+                let selection = self.selection.clone();
+                project.perform(&Action::Edit(Edit::Move { selection, dx, dy }))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Gira o componente que está sendo inserido ou a seleção.
+    pub fn rotate(&mut self, project: &mut ActiveProject) -> Result<(), ActionError> {
+        if let Tool::Insert(_, rotation) = &mut self.tool {
+            *rotation = rotation.clockwise();
+        } else if !self.selection.components.is_empty() {
+            project.perform(&Action::Edit(Edit::Rotate(self.selection.components.clone())))?;
+        }
+        Ok(())
+    }
+
+    /// Remove a seleção.
+    pub fn remove(&mut self, project: &mut ActiveProject) -> Result<(), ActionError> {
+        if self.selection != Selection::default() {
+            let selection = std::mem::take(&mut self.selection);
+            project.perform(&Action::Edit(Edit::Remove(selection)))?;
+        }
+        Ok(())
+    }
+
+    fn select_next(&mut self, document: &Document, back: bool) {
+        let mut order: Vec<_> = document.components().iter().collect();
+        order.sort_by_key(|(id, component)| (component.label.as_str(), id.as_str()));
+        let current = order.iter().position(|(id, _)| self.selection.components.contains(*id));
+        let last = order.len().saturating_sub(1);
+        let next = match (current, back) {
+            (None, false) => 0,
+            (None, true) => last,
+            (Some(current), false) => {
+                if current == last {
+                    0
+                } else {
+                    current + 1
+                }
+            }
+            (Some(current), true) => current.checked_sub(1).unwrap_or(last),
+        };
+        if let Some((id, component)) = order.get(next) {
+            let components = [(*id).clone()].into();
+            self.selection = Selection { components, ..Selection::default() };
+            self.view.reveal((component.at.x(), component.at.y()));
+        }
+    }
+
+    fn pointer(
+        &mut self,
+        ui: &Ui,
+        response: &Response,
+        project: &mut ActiveProject,
+    ) -> Result<(), ActionError> {
+        let (pressed, released, at, lost, modifiers) = ui.input(|input| {
+            (
+                input.pointer.primary_pressed(),
+                input.pointer.primary_released(),
+                input.pointer.latest_pos(),
+                left(&input.events),
+                input.modifiers,
+            )
+        });
+        if lost {
+            self.gesture = None;
+        }
+        let Some(at) = at else { return Ok(()) };
+        if pressed && response.contains_pointer() {
+            response.request_focus();
+            self.press(project, at, modifiers)?;
+        }
+        if let Some(Gesture::Move { start, delta }) = &mut self.gesture {
+            let moved = self.view.to_drawing(at) - *start;
+            *delta = (view::round(moved.x), view::round(moved.y));
+        }
+        if released && let Some(gesture) = self.gesture.take() {
+            self.release(project, gesture, at)?;
+        }
+        Ok(())
+    }
+
+    fn press(
+        &mut self,
+        project: &mut ActiveProject,
+        at: Pos2,
+        modifiers: Modifiers,
+    ) -> Result<(), ActionError> {
+        let document = project.editor().document().document();
+        self.marked.clear();
+        match std::mem::take(&mut self.tool) {
+            Tool::Insert(kind, rotation) => {
+                let Some(label) = suggest_label(document, &kind) else { return Ok(()) };
+                let place = self.view.snap(at);
+                let insert = Edit::Insert { kind: kind.clone(), label, at: place, rotation };
+                self.selection = project.perform(&Action::Edit(insert))?;
+                if modifiers.shift {
+                    self.tool = Tool::Insert(kind, rotation);
+                }
+            }
+            Tool::Wire(None) => {
+                let (from, start) = view::anchor(document, &self.view, at);
+                self.tool = Tool::Wire(Some(Draft { from, start, bends: vec![] }));
+                self.gesture = Some(Gesture::Wire { start: at });
+            }
+            Tool::Wire(Some(draft)) => self.extend_wire(project, draft, at)?,
+            Tool::Join => {
+                let (_, (x, y)) = view::anchor(document, &self.view, at);
+                self.selection = project.perform(&Action::Edit(Edit::Join(view::point((x, y)))))?;
+            }
+            Tool::Select => self.select(document, at, modifiers),
+        }
+        Ok(())
+    }
+
+    fn select(&mut self, document: &Document, at: Pos2, modifiers: Modifiers) {
+        let start = self.view.to_drawing(at);
+        let add = modifiers.shift || modifiers.command;
+        let hit = view::hit(document, &self.view, at);
+        let mut picked = Selection::default();
+        match hit {
+            Some(Hit::Terminal(end, place)) => {
+                let draft = Draft { from: Anchor::Existing(end), start: place, bends: vec![] };
+                self.tool = Tool::Wire(Some(draft));
+                self.gesture = Some(Gesture::Wire { start: at });
+                return;
+            }
+            Some(Hit::Component(id)) => picked.components.insert(id),
+            Some(Hit::Junction(id, _)) => picked.junctions.insert(id),
+            Some(Hit::Wire(id)) => picked.wires.insert(id),
+            None => {
+                if !add {
+                    self.selection = picked;
+                }
+                self.gesture = Some(Gesture::Frame { start });
+                return;
+            }
+        };
+        let Selection { components, junctions, wires } = &self.selection;
+        let already = picked.components.is_subset(components)
+            && picked.junctions.is_subset(junctions)
+            && picked.wires.is_subset(wires);
+        match (add, already) {
+            (true, true) => {
+                self.selection.components.retain(|id| !picked.components.contains(id));
+                self.selection.junctions.retain(|id| !picked.junctions.contains(id));
+                self.selection.wires.retain(|id| !picked.wires.contains(id));
+                return;
+            }
+            (true, false) => extend(&mut self.selection, picked),
+            // Arrastar um elemento já selecionado leva a seleção inteira.
+            (false, true) => {}
+            (false, false) => self.selection = picked,
+        }
+        self.gesture = Some(Gesture::Move { start, delta: (0, 0) });
+    }
+
+    fn release(
+        &mut self,
+        project: &mut ActiveProject,
+        gesture: Gesture,
+        at: Pos2,
+    ) -> Result<(), ActionError> {
+        match gesture {
+            Gesture::Move { delta: (0, 0), .. } => {}
+            Gesture::Move { delta: (dx, dy), .. } => {
+                let selection = self.selection.clone();
+                project.perform(&Action::Edit(Edit::Move { selection, dx, dy }))?;
+            }
+            Gesture::Frame { start } => {
+                let frame = Rect::from_two_pos(start.to_pos2(), self.view.to_drawing(at).to_pos2());
+                let document = project.editor().document().document();
+                extend(&mut self.selection, inside(document, frame));
+            }
+            Gesture::Wire { start } => {
+                // Um clique simples deixa o fio preso ao ponteiro, e o próximo clique continua.
+                if start.distance(at) > DRAG
+                    && let Tool::Wire(Some(draft)) = std::mem::take(&mut self.tool)
+                {
+                    self.extend_wire(project, draft, at)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Termina o fio em um terminal, junção ou outro fio. Em um lugar vazio, acrescenta um vértice.
+    /// Um segundo clique no mesmo lugar termina ali.
+    fn extend_wire(
+        &mut self,
+        project: &mut ActiveProject,
+        draft: Draft,
+        at: Pos2,
+    ) -> Result<(), ActionError> {
+        let document = project.editor().document().document();
+        let (to, place) = view::anchor(document, &self.view, at);
+        let last = draft.bends.last().copied().unwrap_or(draft.start);
+        let empty = matches!(to, Anchor::At(_))
+            && !matches!(view::hit(document, &self.view, at), Some(Hit::Wire(_)));
+        if place == draft.start && draft.bends.is_empty() {
+            self.tool = Tool::Wire(Some(draft));
+            return Ok(());
+        }
+        let connect = draft.connect(to, place);
+        if empty && place != last {
+            // O vértice fica com o caminho que a prévia mostrou.
+            let change = project.preview(&connect);
+            let bends = match &change {
+                Ok(change) => route_to(change, place),
+                Err(_) => None,
+            };
+            let kept = bends.map(|bends| Draft { bends, ..draft.clone() });
+            self.tool = Tool::Wire(Some(kept.unwrap_or(draft)));
+            return change.map(drop);
+        }
+        project.perform(&Action::Edit(connect)).map(drop)
+    }
+
+    /// O desenho depois da edição, ou `None` se ela seria recusada. O cálculo só se repete quando
+    /// algo muda.
+    fn preview(&mut self, project: &mut ActiveProject, edit: Edit) -> Option<&Document> {
+        let version = project.version();
+        let same = |old: &Preview| old.version == version && old.edit == edit;
+        if !self.preview.as_ref().is_some_and(same) {
+            let mut document = project.editor().document().document().clone();
+            let change = project.preview(&edit).ok();
+            let applied = change.and_then(|change| document.apply(&change).ok());
+            self.preview = Some(Preview { version, edit, document: applied.map(|()| document) });
+        }
+        self.preview.as_ref()?.document.as_ref()
+    }
+
+    /// A edição que aconteceria se o botão fosse solto ou clicado agora.
+    fn planned(&self, document: &Document, at: Pos2) -> Option<Edit> {
+        match (&self.gesture, &self.tool) {
+            (Some(Gesture::Move { delta: (0, 0), .. }), _) => None,
+            (Some(Gesture::Move { delta: (dx, dy), .. }), _) => {
+                Some(Edit::Move { selection: self.selection.clone(), dx: *dx, dy: *dy })
+            }
+            (_, Tool::Wire(Some(draft))) => {
+                let (to, place) = view::anchor(document, &self.view, at);
+                (place != draft.start).then(|| draft.connect(to, place))
+            }
+            (_, Tool::Insert(kind, rotation)) => {
+                let label = suggest_label(document, kind)?;
+                let (kind, rotation) = (kind.clone(), *rotation);
+                Some(Edit::Insert { kind, label, at: self.view.snap(at), rotation })
+            }
+            (_, Tool::Wire(None) | Tool::Join | Tool::Select) => None,
+        }
+    }
+
+    fn paint(&mut self, ui: &Ui, response: &Response, project: &mut ActiveProject) {
+        let painter = ui.painter_at(self.view.area());
+        let palette = Palette::new(ui.visuals());
+        painter.rect_filled(self.view.area(), 0, ui.visuals().extreme_bg_color);
+        self.paint_grid(&painter, &palette);
+        if project.simulation().is_some() {
+            let document = project.editor().document().document();
+            self.paint_wires(&painter, &palette, document);
+            self.paint_components(&painter, &palette, document, project.simulation());
+            let over = response.hover_pos().and_then(|at| button_at(document, &self.view, at));
+            if over.is_some() {
+                ui.set_cursor_icon(CursorIcon::PointingHand);
+            }
+        } else {
+            let pointer = ui.input(|input| input.pointer.latest_pos());
+            let pointer = pointer.filter(|at| self.view.area().contains(*at));
+            let base = Arc::clone(project.editor().document());
+            let planned = pointer.and_then(|at| self.planned(base.document(), at));
+            let live = self.selection.components.len() <= LIVE
+                || !matches!(planned, Some(Edit::Move { .. }));
+            let shown = match &planned {
+                Some(edit) if live => self.preview(project, edit.clone()).cloned(),
+                Some(_) | None => None,
+            };
+            let document = shown.as_ref().unwrap_or(base.document());
+            self.paint_wires(&painter, &palette, document);
+            self.paint_components(&painter, &palette, document, None);
+            if let Some(edit) = planned.filter(|_| shown.is_none()) {
+                let color = if live { palette.problem } else { palette.accent };
+                self.paint_outline(&painter, color, base.document(), &edit);
+            }
+            if let Some(at) = pointer {
+                self.paint_tool(ui, response, &painter, &palette, base.document(), at);
+            }
+        }
+        if response.has_focus() {
+            let stroke = Stroke::new(2.0, palette.accent);
+            painter.rect_stroke(self.view.area(), 0, stroke, StrokeKind::Inside);
+        }
+    }
+
+    /// Mostra onde ficaria o que não pode ser mostrado pronto.
+    fn paint_outline(&self, painter: &Painter, color: Color32, document: &Document, edit: &Edit) {
+        let stroke = Stroke::new(2.0, color);
+        let ink = Ink { line: color, active: color };
+        if let Edit::Move { selection, dx, dy } = edit {
+            for component in
+                selection.components.iter().filter_map(|id| document.components().get(id))
+            {
+                let at = view::point((component.at.x() + dx, component.at.y() + dy));
+                let moved = Component { at, ..component.clone() };
+                symbol::draw(painter, &self.view, &moved, State::rest(&moved), ink);
+            }
+        } else if let Edit::Insert { kind, label, at, rotation } = edit {
+            let (kind, label) = (kind.clone(), label.clone());
+            let ghost = Component { kind, label, at: *at, rotation: *rotation, coil: None };
+            symbol::draw(painter, &self.view, &ghost, State::rest(&ghost), ink);
+        } else if let (Edit::Connect { points, .. }, Tool::Wire(Some(draft))) = (edit, &self.tool) {
+            let line = [draft.start].into_iter().chain(points.iter().map(|at| (at.x(), at.y())));
+            let line = line.map(|at| self.view.to_screen(vec(at))).collect();
+            painter.line(line, stroke);
+        }
+    }
+
+    #[expect(clippy::cast_precision_loss, reason = "só as linhas visíveis são desenhadas")]
+    fn paint_grid(&self, painter: &Painter, palette: &Palette) {
+        let step = if self.view.scale() < 9.0 { 5 } else { 1 };
+        let (from, to) = (
+            self.view.to_drawing(self.view.area().min),
+            self.view.to_drawing(self.view.area().max),
+        );
+        let stroke = Stroke::new(1.0, palette.grid);
+        let lines = |from: f32, to: f32| {
+            (view::round(from).div_euclid(step)..=view::round(to).div_euclid(step))
+                .map(move |line| (line * step) as f32)
+        };
+        for x in lines(from.x, to.x) {
+            painter.vline(self.view.to_screen(vec2(x, 0.0)).x, self.view.area().y_range(), stroke);
+        }
+        for y in lines(from.y, to.y) {
+            painter.hline(self.view.area().x_range(), self.view.to_screen(vec2(0.0, y)).y, stroke);
+        }
+    }
+
+    fn paint_wires(&self, painter: &Painter, palette: &Palette, document: &Document) {
+        let width = (self.view.scale() * 0.1).clamp(1.0, 3.0);
+        let mut degree: BTreeMap<&Endpoint, usize> = BTreeMap::new();
+        for (id, wire) in document.wires() {
+            for end in wire.ends() {
+                *degree.entry(end).or_default() += 1;
+            }
+            let selected = self.selection.wires.contains(id);
+            let color = if selected { palette.accent } else { palette.line };
+            let stroke = Stroke::new(if selected { width * 2.0 } else { width }, color);
+            let line =
+                view::line(document, wire).into_iter().map(|at| self.view.to_screen(vec(at)));
+            painter.line(line.collect(), stroke);
+        }
+        for (id, junction) in document.junctions() {
+            let wires = degree.get(&Endpoint::Junction(id.clone())).copied().unwrap_or_default();
+            let at = self.view.to_screen(vec((junction.at.x(), junction.at.y())));
+            let selected = self.selection.junctions.contains(id);
+            let color = if selected { palette.accent } else { palette.line };
+            let radius = (self.view.scale() * 0.22).clamp(2.0, 7.0);
+            match wires {
+                // Ponta solta, que a verificação informa como aviso.
+                0 | 1 => painter.circle_stroke(at, radius, Stroke::new(width, palette.problem)),
+                2 if !selected => painter.circle_filled(at, width, color),
+                _ => painter.circle_filled(at, radius, color),
+            };
+        }
+    }
+
+    fn paint_components(
+        &self,
+        painter: &Painter,
+        palette: &Palette,
+        document: &Document,
+        simulation: Option<&Simulation>,
+    ) {
+        let active: BTreeSet<_> = simulation.iter().flat_map(|found| found.active()).collect();
+        let closed: BTreeSet<_> = simulation.iter().flat_map(|found| found.closed()).collect();
+        let visible = self.view.area().expand(self.view.scale() * 8.0);
+        let wired: BTreeSet<_> = document.wires().values().flat_map(|wire| wire.ends()).collect();
+        for (id, component) in document.components() {
+            let center = self.view.to_screen(vec((component.at.x(), component.at.y())));
+            if !visible.contains(center) {
+                continue;
+            }
+            let state = match simulation {
+                None => State::rest(component),
+                Some(found) => State {
+                    closed: closed.contains(id),
+                    active: active.contains(id),
+                    pressed: found.pressed().contains(id),
+                },
+            };
+            let frame = |color, width| {
+                let body = view::body(component);
+                let [min, max] = [body.min, body.max].map(|at| self.view.to_screen(at.to_vec2()));
+                let stroke = Stroke::new(width, color);
+                painter.rect_stroke(Rect::from_min_max(min, max), 3, stroke, StrokeKind::Outside);
+            };
+            if self.marked.contains(id) {
+                frame(palette.problem, 3.0);
+            } else if self.selection.components.contains(id) {
+                frame(palette.accent, 2.0);
+            }
+            let ink = Ink { line: palette.line, active: palette.active };
+            symbol::draw(painter, &self.view, component, state, ink);
+            let locked = simulation.is_some_and(|found| found.locked().contains(id));
+            let note = note(document, component, state, simulation.is_some(), locked);
+            self.paint_label(painter, palette, component, note);
+            if simulation.is_none() {
+                for (name, at) in terminals(component) {
+                    let end = name.try_into().map(|name| Endpoint::Terminal(id.clone(), name));
+                    if end.is_ok_and(|end| !wired.contains(&end)) {
+                        let radius = (self.view.scale() * 0.2).clamp(2.0, 6.0);
+                        let stroke = Stroke::new(1.5, palette.accent);
+                        painter.circle_stroke(self.view.to_screen(vec(at)), radius, stroke);
+                    }
+                }
+            }
+        }
+    }
+
+    fn paint_label(
+        &self,
+        painter: &Painter,
+        palette: &Palette,
+        component: &Component,
+        note: Option<(String, bool)>,
+    ) {
+        let size = self.view.scale() * 0.8;
+        if size < 6.0 {
+            return;
+        }
+        let center = vec((component.at.x(), component.at.y()));
+        let vertical = component.rotation.degrees().is_multiple_of(180);
+        let (label, below) = if vertical {
+            ((vec2(1.4, -0.1), Align2::LEFT_BOTTOM), (vec2(1.4, 0.0), Align2::LEFT_TOP))
+        } else {
+            ((vec2(0.0, -1.5), Align2::CENTER_BOTTOM), (vec2(0.0, 1.4), Align2::CENTER_TOP))
+        };
+        let write = |(offset, align): (Vec2, Align2), text: &str, size: f32, color| {
+            let font = FontId::proportional(size.clamp(9.0, 22.0));
+            painter.text(self.view.to_screen(center + offset), align, text, font, color);
+        };
+        write(label, component.label.as_str(), size, palette.line);
+        if let Some((note, problem)) = note {
+            let color = if problem { palette.problem } else { palette.weak };
+            write(below, &note, size * 0.8, color);
+        }
+    }
+
+    fn paint_tool(
+        &self,
+        ui: &Ui,
+        response: &Response,
+        painter: &Painter,
+        palette: &Palette,
+        document: &Document,
+        at: Pos2,
+    ) {
+        if let Some(Gesture::Frame { start }) = &self.gesture {
+            let frame = Rect::from_two_pos(self.view.to_screen(*start), at);
+            painter.rect_filled(frame, 0, palette.accent.gamma_multiply(0.1));
+            painter.rect_stroke(frame, 0, Stroke::new(1.0, palette.accent), StrokeKind::Inside);
+        }
+        let ring = |at: Xy| {
+            let radius = (self.view.scale() * 0.4).clamp(5.0, 12.0);
+            let stroke = Stroke::new(2.0, palette.accent);
+            painter.circle_stroke(self.view.to_screen(vec(at)), radius, stroke);
+        };
+        match &self.tool {
+            Tool::Insert(..) => ui.set_cursor_icon(CursorIcon::Crosshair),
+            Tool::Wire(_) | Tool::Join => {
+                ring(view::anchor(document, &self.view, at).1);
+                ui.set_cursor_icon(CursorIcon::Crosshair);
+            }
+            Tool::Select => {
+                if self.gesture.is_none()
+                    && response.hovered()
+                    && let Some(Hit::Terminal(_, place)) = view::hit(document, &self.view, at)
+                {
+                    ring(place);
+                }
+            }
+        }
+    }
+
+    /// Posição na tela, para os testes.
+    #[cfg(test)]
+    pub fn screen(&self, at: Xy) -> Pos2 {
+        self.view.to_screen(vec(at))
+    }
+}
+
+/// Texto abaixo do rótulo, e se ele aponta um problema.
+fn note(
+    document: &Document,
+    component: &Component,
+    state: State,
+    running: bool,
+    locked: bool,
+) -> Option<(String, bool)> {
+    let role = find(&component.kind)?.role;
+    match role {
+        ElectricalRole::Contact { .. } => match &component.coil {
+            None => Some((text::UNLINKED.to_owned(), true)),
+            Some(coil) => {
+                let coil = document.components().get(coil)?.label.as_str();
+                // `K1.1` já diz de quem é.
+                let named = component.label.as_str().strip_prefix(coil);
+                let clear = named.is_some_and(|rest| rest.starts_with('.'));
+                (!clear).then(|| (coil.to_owned(), false))
+            }
+        },
+        ElectricalRole::Coil { .. } if running && state.active => {
+            Some((text::ON.to_owned(), false))
+        }
+        ElectricalRole::Lamp { .. } if running && state.active => {
+            Some((text::LIT.to_owned(), false))
+        }
+        ElectricalRole::Button { .. } if locked => Some((text::LOCKED.to_owned(), false)),
+        ElectricalRole::Button { .. }
+        | ElectricalRole::Coil { .. }
+        | ElectricalRole::Lamp { .. }
+        | ElectricalRole::Source { .. } => None,
+    }
+}
+
+fn extend(selection: &mut Selection, more: Selection) {
+    selection.components.extend(more.components);
+    selection.junctions.extend(more.junctions);
+    selection.wires.extend(more.wires);
+}
+
+/// Componentes, junções e fios inteiramente dentro do retângulo.
+fn inside(document: &Document, frame: Rect) -> Selection {
+    let within = |at: Xy| frame.contains(vec(at).to_pos2());
+    let components = document.components().iter();
+    let junctions = document.junctions().iter();
+    let wires = document.wires().iter();
+    Selection {
+        components: components
+            .filter(|(_, component)| within((component.at.x(), component.at.y())))
+            .map(|(id, _)| id.clone())
+            .collect(),
+        junctions: junctions
+            .filter(|(_, junction)| within((junction.at.x(), junction.at.y())))
+            .map(|(id, _)| id.clone())
+            .collect(),
+        wires: wires
+            .filter(|(_, wire)| view::line(document, wire).into_iter().all(within))
+            .map(|(id, _)| id.clone())
+            .collect(),
+    }
+}
+
+/// Se a janela perdeu o foco ou o ponteiro saiu dela.
+fn left(events: &[Event]) -> bool {
+    events.iter().any(|event| matches!(event, Event::WindowFocused(false) | Event::PointerGone))
+}
+
+/// `Tab`, setas e `Esc` agem no desenho, e não na troca de foco.
+fn keep_keys(ui: &Ui, response: &Response) {
+    let filter =
+        EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true };
+    ui.memory_mut(|memory| memory.set_focus_lock_filter(response.id, filter));
+}
+
+fn button_at(document: &Document, view: &View, at: Pos2) -> Option<ComponentId> {
+    let at = view.to_drawing(at).to_pos2();
+    let mut components = document.components().iter();
+    let found = components.find(|(_, c)| is_button(c) && view::body(c).expand(0.4).contains(at));
+    found.map(|(id, _)| id.clone())
+}
+
+fn is_button(component: &Component) -> bool {
+    let role = find(&component.kind).map(|definition| definition.role);
+    matches!(role, Some(ElectricalRole::Button { .. }))
+}
+
+/// Solta o botão que o dispositivo mantém pressionado.
+fn held(project: &ActiveProject, origin: Origin) -> Option<Action> {
+    let id = project.simulation()?.held_by(origin)?;
+    Some(Action::Release(id.clone(), origin))
+}
+
+/// Aciona os botões do circuito durante a simulação.
+#[expect(clippy::wildcard_enum_match_arm, reason = "os outros eventos do egui não interessam")]
+fn operate(
+    view: &View,
+    selection: &Selection,
+    ui: &Ui,
+    response: &Response,
+    project: &mut ActiveProject,
+) -> Result<(), ActionError> {
+    if response.has_focus() {
+        keep_keys(ui, response);
+    }
+    let focused = response.has_focus();
+    let over = response.contains_pointer();
+    let events = ui.input(|input| input.events.clone());
+    // Cada evento é tratado na ordem em que ocorreu. Um quadro pode trazer vários.
+    for event in events {
+        let document = project.editor().document().document();
+        let action = match event {
+            Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers } => {
+                if pressed && over {
+                    response.request_focus();
+                    button_at(document, view, pos).map(|id| {
+                        if modifiers.shift {
+                            Action::ToggleLock(id)
+                        } else {
+                            Action::Press(id, Origin::Pointer)
+                        }
+                    })
+                } else {
+                    held(project, Origin::Pointer)
+                }
+            }
+            Event::Key { key: Key::Space, pressed: false, .. } => held(project, Origin::Keyboard),
+            Event::Key { key: Key::Space, repeat: false, modifiers, .. } if focused => {
+                let mut chosen = selection.components.iter();
+                let chosen =
+                    chosen.find(|id| document.components().get(*id).is_some_and(is_button));
+                chosen.cloned().map(|id| {
+                    if modifiers.shift {
+                        Action::ToggleLock(id)
+                    } else {
+                        Action::Press(id, Origin::Keyboard)
+                    }
+                })
+            }
+            Event::WindowFocused(false) | Event::PointerGone => Some(Action::ReleaseUnlocked),
+            _ => None,
+        };
+        if let Some(action) = action {
+            project.perform(&action)?;
+        }
+        if project.simulation().is_none() {
+            break;
+        }
+    }
+    Ok(())
+}

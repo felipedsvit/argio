@@ -46,11 +46,12 @@ allow-wildcard-paths = true
 deny = [
     { crate = "eframe", wrappers = ["argio-desktop"], reason = "ADR-010: interface só no desktop" },
     { crate = "egui", wrappers = [
-        "argio-desktop",
         "eframe",
         "egui-wgpu",
         "egui-winit",
+        "egui_kittest",
     ], reason = "ADR-010: interface só no desktop" },
+    { crate = "egui_kittest", wrappers = ["argio-desktop"], reason = "ADR-010: só nos testes da janela" },
     { crate = "rmcp", wrappers = ["argio-cli"], reason = "ADR-014: protocolo só na linha de comando" },
 ]
 

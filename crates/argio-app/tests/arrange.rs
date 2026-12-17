@@ -2,12 +2,13 @@
 
 #![expect(clippy::unwrap_used, reason = "funções auxiliares de teste ficam fora de `#[test]`")]
 
+mod common;
+
 use argio_app::editor::{Anchor, Batch, Edit, EditError, Editor, Selection};
 use argio_catalog::{CheckedDocument, check, terminals};
-use argio_domain::{
-    Component, ComponentId, Document, DomainError, Endpoint, MAX_COORDINATE, Point, Rotation, Wire,
-};
+use argio_domain::{Component, ComponentId, Document, Endpoint, MAX_COORDINATE, Point, Rotation};
 use argio_storage::read;
+use common::{Nets, assert_readable, groups, line, nets};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
@@ -22,10 +23,7 @@ const LAMP: &str = "lamp.pilot";
 const SOURCE: Part<'_> = ("G1", "source.dc2");
 
 type Part<'a> = (&'a str, &'a str);
-type Xy = (i32, i32);
 type Open = Editor<fn() -> Uuid>;
-/// Terminais ligados entre si, cada um como `rótulo.terminal`.
-type Nets = BTreeSet<BTreeSet<String>>;
 
 const REVERSING: ([Part<'_>; 14], [&str; 9]) = (
     [
@@ -104,98 +102,8 @@ fn build(parts: &[Part<'_>], nets: &[impl AsRef<str>]) -> Open {
     editor
 }
 
-fn name(document: &Document, end: &Endpoint) -> Option<String> {
-    match end {
-        Endpoint::Terminal(id, terminal) => {
-            Some(format!("{}.{}", document.components()[id].label.as_str(), terminal.as_str()))
-        }
-        Endpoint::Junction(_) => None,
-    }
-}
-
-/// Grupo elétrico de cada extremidade de fio.
-fn groups(document: &Document) -> BTreeMap<Endpoint, usize> {
-    let mut of: BTreeMap<Endpoint, usize> = BTreeMap::new();
-    for (number, wire) in document.wires().values().enumerate() {
-        let near: Vec<_> = wire.ends().iter().filter_map(|end| of.get(*end).copied()).collect();
-        of.values_mut().filter(|group| near.contains(group)).for_each(|group| *group = number);
-        of.extend(wire.ends().into_iter().map(|end| (end.clone(), number)));
-    }
-    of
-}
-
-/// Redes com dois terminais ou mais.
-fn nets(document: &Document) -> Nets {
-    let mut nets: BTreeMap<usize, BTreeSet<String>> = BTreeMap::new();
-    for (end, group) in groups(document) {
-        nets.entry(group).or_default().extend(name(document, &end));
-    }
-    nets.into_values().filter(|net| net.len() > 1).collect()
-}
-
 fn expected(nets: &[impl AsRef<str>]) -> Nets {
     nets.iter().map(|net| net.as_ref().split(' ').map(str::to_owned).collect()).collect()
-}
-
-fn position(document: &Document, end: &Endpoint) -> Xy {
-    match end {
-        Endpoint::Junction(id) => {
-            let at = document.junctions()[id].at;
-            (at.x(), at.y())
-        }
-        Endpoint::Terminal(id, terminal) => {
-            let mut all = terminals(&document.components()[id]);
-            all.find(|(name, _)| *name == terminal.as_str()).unwrap().1
-        }
-    }
-}
-
-fn line(document: &Document, wire: &Wire) -> Vec<Xy> {
-    let points = wire.points.iter().map(|point| (point.x(), point.y()));
-    let (from, to) = (position(document, &wire.from), position(document, &wire.to));
-    [from].into_iter().chain(points).chain([to]).collect()
-}
-
-/// Confere que o desenho mostra as mesmas ligações do documento: nada se sobrepõe, nenhum fio de
-/// uma rede toca outra rede, e nenhum passa por cima de um símbolo.
-fn assert_readable(document: &Document) {
-    let groups = groups(document);
-    let (mut straight, mut nodes) = (BTreeMap::new(), BTreeMap::new());
-    let own = |component: &ComponentId, name: &str| {
-        groups.get(&Endpoint::Terminal(component.clone(), name.try_into().unwrap())).copied()
-    };
-    let mut bodies = BTreeMap::new();
-    for (id, component) in document.components() {
-        for (x, y) in (-1..=1).flat_map(|x| (-1..=1).map(move |y| (x, y))) {
-            let at = (component.at.x() + x, component.at.y() + y);
-            assert_eq!(bodies.insert(at, id), None, "símbolos sobrepostos em {at:?}");
-        }
-        for (name, at) in terminals(component) {
-            nodes.insert(at, own(id, name));
-        }
-    }
-    for wire in document.wires().values() {
-        let group = groups.get(&wire.from).copied();
-        let line = line(document, wire);
-        for at in &line {
-            assert_eq!(*nodes.entry(*at).or_insert(group), group, "redes unidas em {at:?}");
-        }
-        for pair in line.windows(2) {
-            let (a, b) = (pair[0], pair[1]);
-            assert!(a.0 == b.0 || a.1 == b.1, "trecho inclinado: {line:?}");
-            for x in a.0.min(b.0)..=a.0.max(b.0) {
-                for y in a.1.min(b.1)..=a.1.max(b.1) {
-                    assert!(!bodies.contains_key(&(x, y)), "fio sobre um símbolo: {line:?}");
-                    let other = *straight.entry((x, y, a.0 == b.0)).or_insert(group);
-                    assert_eq!(other, group, "fios sobrepostos em {:?}", (x, y));
-                }
-            }
-        }
-    }
-    for ((x, y, _), group) in &straight {
-        let node = nodes.get(&(*x, *y)).unwrap_or(group);
-        assert_eq!(node, group, "fio sobre a ligação de outra rede em {:?}", (x, y));
-    }
 }
 
 /// Posição de cada componente, por rótulo.
@@ -332,12 +240,25 @@ fn drawing_at_the_edge_should_still_connect() {
         at: Point::new(x, y).unwrap(),
         rotation: Rotation::R0,
     };
-    editor.edit(&insert("S1", MAX_COORDINATE, MAX_COORDINATE)).unwrap();
-    editor.edit(&insert("S2", -MAX_COORDINATE, -MAX_COORDINATE)).unwrap();
+    editor.edit(&insert("S1", MAX_COORDINATE - 3, MAX_COORDINATE - 3)).unwrap();
+    editor.edit(&insert("S2", 3 - MAX_COORDINATE, 3 - MAX_COORDINATE)).unwrap();
     let connections = ["S1.2 S2.1", "S1.1 S3.1"];
     let result = editor.batch(|batch| add(batch, &[("S3", PUSH)], &connections));
     assert_eq!(result, Ok(()));
     assert_eq!(nets(editor.document().document()), expected(&connections));
+    for wire in editor.document().document().wires().values() {
+        let line = line(editor.document().document(), wire);
+        assert!(line.windows(2).all(|pair| pair[0].0 == pair[1].0 || pair[0].1 == pair[1].1));
+    }
+    // Um terminal fora da área não tem por onde ser ligado.
+    let before = editor.document().clone();
+    editor.edit(&insert("S4", 0, MAX_COORDINATE)).unwrap();
+    let from = Anchor::Existing(end(editor.document().document(), "S4.2"));
+    let to = Anchor::Existing(end(&before.document().clone(), "S1.1"));
+    let refused = editor.edit(&Edit::Connect { from, to, points: vec![] });
+    assert!(matches!(refused, Err(EditError::NoRoute(..))), "{refused:?}");
+    editor.undo().unwrap();
+    assert_eq!(editor.document(), &before);
 }
 
 #[test]
@@ -353,7 +274,7 @@ fn failed_batch_should_change_nothing() {
     assert!(matches!(result, Err(EditError::LabelInUse(_))));
     assert_eq!(editor.document(), &before);
     assert_eq!((editor.revision(), editor.can_undo()), (revision, false));
-    let nothing = editor.batch(|_| Ok::<_, DomainError>(()));
+    let nothing = editor.batch(|_| Ok::<_, EditError>(()));
     assert_eq!((nothing, editor.can_undo()), (Ok(()), false));
 }
 

@@ -100,7 +100,12 @@
       "to": {
         "junction": "j-pos"
       },
-      "points": []
+      "points": [
+        {
+          "x": 10,
+          "y": -2
+        }
+      ]
     },
     {
       "id": "w02",
@@ -122,7 +127,12 @@
         "component": "k1-lamp",
         "terminal": "1"
       },
-      "points": []
+      "points": [
+        {
+          "x": 26,
+          "y": 0
+        }
+      ]
     },
     {
       "id": "w04",
@@ -155,7 +165,12 @@
         "component": "k1-selo",
         "terminal": "1"
       },
-      "points": []
+      "points": [
+        {
+          "x": 18,
+          "y": 7
+        }
+      ]
     },
     {
       "id": "w07",
@@ -177,7 +192,12 @@
       "to": {
         "junction": "j-b"
       },
-      "points": []
+      "points": [
+        {
+          "x": 18,
+          "y": 15
+        }
+      ]
     },
     {
       "id": "w09",
@@ -222,7 +242,12 @@
       "to": {
         "junction": "j-neg"
       },
-      "points": []
+      "points": [
+        {
+          "x": 26,
+          "y": 24
+        }
+      ]
     },
     {
       "id": "w13",
@@ -233,7 +258,12 @@
         "component": "g1",
         "terminal": "-"
       },
-      "points": []
+      "points": [
+        {
+          "x": 0,
+          "y": 24
+        }
+      ]
     }
   ]
 }

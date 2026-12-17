@@ -77,9 +77,28 @@ pub(super) fn simplify(line: &[Xy]) -> Vec<Xy> {
     kept
 }
 
-fn on_segment(a: Xy, b: Xy, at: Xy) -> bool {
+pub(super) fn on_segment(a: Xy, b: Xy, at: Xy) -> bool {
     let within = |a: i32, b: i32, at: i32| (a.min(b)..=a.max(b)).contains(&at);
     cross(a, b, at) == 0 && within(a.0, b.0, at.0) && within(a.1, b.1, at.1)
+}
+
+/// Se duas linhas de redes diferentes parecem ligadas: correm juntas, ou uma dobra ou termina sobre
+/// a outra. Cruzar em ângulo reto é permitido. Um trecho inclinado é ignorado.
+pub(super) fn conflict(line: &[Xy], other: &[Xy]) -> bool {
+    let range = |a: i32, b: i32, c: i32, d: i32| (a.min(b).max(c.min(d)), a.max(b).min(c.max(d)));
+    let straight = |pair: &&[Xy]| pair[0].0 == pair[1].0 || pair[0].1 == pair[1].1;
+    line.windows(2).filter(straight).any(|pair| {
+        let (a, b) = (pair[0], pair[1]);
+        other.windows(2).filter(straight).any(|pair| {
+            let (c, d) = (pair[0], pair[1]);
+            let (x, y) = (range(a.0, b.0, c.0, d.0), range(a.1, b.1, c.1, d.1));
+            if x.0 > x.1 || y.0 > y.1 {
+                return false;
+            }
+            let crossing = (x.0, y.0);
+            (x.1, y.1) != crossing || [a, b, c, d].contains(&crossing)
+        })
+    })
 }
 
 /// Zero quando os três pontos estão na mesma reta. Os produtos não cabem em `i32` (ADR-002).

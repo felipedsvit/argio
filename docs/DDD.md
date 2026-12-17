@@ -98,6 +98,8 @@ O modelo dispensa repositórios, eventos de domínio e event sourcing. Há um ú
 
 O editor planeja a mudança, `CheckedDocument::apply` verifica o resultado com o domínio e o catálogo e só então o editor a registra no histórico. Erros recuperáveis retornam `Result` com uma causa tipada. Uma falha preserva o conteúdo, a seleção e o histórico anterior.
 
+Antes de aplicar, o editor acerta o desenho: fios só com trechos horizontais e verticais, fora dos componentes e sem parecer ligados a outra rede (RF-15). É regra do editor, e não invariante de `Document`, porque a geometria não muda o circuito e um arquivo antigo fora da regra precisa continuar abrindo. Ver [ADR-003](ADR.md#adr-003--edição-por-comandos-e-sessão-de-simulação-isolada).
+
 - **Remover K1** — Remover a bobina, os fios incidentes e as junções que ficaram sem fios. Limpar os vínculos de K1.1 e K1.2. A operação inversa restaura as entidades com os mesmos IDs, trajetos e associações.
 - **Inserir uma junção** — Substituir dois fios por quatro em um único comando. Se já houver 19.999 fios, o resultado teria 20.001 e a operação inteira deve falhar.
 - **Renomear** — Recusar um novo rótulo já usado por outro componente. Um arquivo recebido com rótulos repetidos continua editável para que a pessoa possa corrigi-los. Alterar um rótulo preserva os IDs.

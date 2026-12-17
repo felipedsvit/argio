@@ -228,8 +228,9 @@ fn run(document: &CheckedDocument, events: &[BTreeSet<ComponentId>]) -> Simulate
     result
 }
 
-/// Um impedimento por item, ou o próprio erro.
-pub(crate) fn problems(document: &CheckedDocument, error: &ActionError) -> Vec<Problem> {
+/// Explica uma ação recusada: um problema por impedimento, ou o próprio erro.
+#[must_use]
+pub fn problems(document: &CheckedDocument, error: &ActionError) -> Vec<Problem> {
     let document = document.document();
     if let ActionError::Blocked(blockers) = error {
         blockers.iter().map(|blocker| Problem::blocker(document, blocker)).collect()

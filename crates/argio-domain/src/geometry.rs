@@ -4,7 +4,7 @@ use crate::DomainError;
 pub const MAX_COORDINATE: i32 = 100_000;
 
 /// Posição em unidades de grade, com `y` crescendo para baixo.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Point {
     x: i32,
     y: i32,

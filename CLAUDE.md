@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-ArgIO é um editor e simulador desktop de esquemas elétricos de comando, em Rust. Ser operável por IA (servidor MCP próprio) e por linha de comando são características principais do produto (ADR-014). O núcleo sem interface, a linha de comando e o servidor MCP sobre arquivos existem e estão testados. `argio-desktop` ainda é só uma janela vazia.
+ArgIO é um editor e simulador desktop de esquemas elétricos de comando, em Rust. Ser operável por IA (servidor MCP próprio) e por linha de comando são características principais do produto (ADR-014). O núcleo sem interface, a linha de comando e o servidor MCP sobre arquivos existem e estão testados. A janela (`argio-desktop`) edita, simula, abre e salva, em português e só conferida em Linux. Faltam os três idiomas, o uso completo pelo teclado e o leitor de tela.
 
 ## Comandos
 
@@ -45,7 +45,7 @@ argio-domain  <-  argio-catalog  <-  argio-simulation
       ^---------  argio-storage
 argio-app: casos de uso; coordena os quatro
 argio-tools: ferramentas em JSON para assistentes e linha de comando; só por argio-app
-argio-desktop: egui; vai usar o núcleo somente por argio-app (hoje só depende de eframe)
+argio-desktop: egui; usa o núcleo por argio-app, e os códigos de problema por argio-tools
 argio-cli: executável `argio`, com o servidor MCP; usa argio-tools e argio-app
 ```
 
@@ -61,6 +61,7 @@ Pontos que não se percebem lendo um arquivo só:
 - **O domínio trata tipo de componente e terminal como texto opaco.** O significado elétrico está em `ElectricalRole`, no catálogo.
 - **Um esquema incompleto é válido.** Contato sem bobina ou terminal solto abre, edita e salva. Só `compile` o recusa.
 - **Toda edição é um `Change`**, com valor anterior e posterior de cada entidade. `apply` é tudo ou nada, e `inverse()` desfaz. Uma operação nova é uma variante de `argio_app::editor::Edit`, planejada em `editor/draft.rs`. O `Draft` junta várias alterações da mesma entidade, que `apply` recusaria repetidas.
+- **Fio só tem trechos horizontais e verticais, e nunca passa sobre componente** (RF-15). `editor/settle.rs` garante isso no fim de cada edição ou lote: retraça ou recusa. Dentro de um lote, o estado intermediário pode violar a regra. `assert_readable`, em `argio-app/tests/common`, confere o resultado.
 - **Uma interface só altera o projeto por `Project::perform(&Action)` ou `Project::batch`**, que bloqueiam a edição durante a simulação. Um `Halt` nessa chamada já deixa o projeto parado e editável.
 - **`Session::press` recebe o conjunto completo de botões pressionados, em um único evento.** Soltar dois botões juntos ou em sequência dá resultados diferentes (CA-17).
 - **`Session::press` consome a sessão.** Um `Halt` (curto, série, oscilação) não deixa estado parcial para consultar.
@@ -76,6 +77,13 @@ Pontos que não se percebem lendo um arquivo só:
 - `Saved::unconfirmed` preenchido significa que o conteúdo novo já está no destino, mas o projeto continua pendente.
 - A trava de recuperação é solta com `unlock()` explícito. Só fechar o arquivo falha de forma intermitente em Unix, porque um processo filho em criação herda a trava.
 - As funções bloqueiam por até segundos. A janela só as alcança por `argio_app::workspace::Workspace`, que usa uma thread de E/S e entrega os resultados em `poll`. `argio_app::files` bloqueia, e é para a linha de comando.
+
+### Janela (`argio-desktop`)
+
+- `window.rs` tem menus, painéis, diálogos e o andamento dos pedidos. `canvas.rs` tem gestos e desenho. `view.rs` converte tela e desenho. `main.rs` só liga isso ao sistema, e é a única parte sem teste.
+- Os testes (`src/tests.rs`) usam a janela inteira sem tela, com cliques e teclas. Esperar a thread de E/S com `settle`.
+- Um quadro não pode pedir outro sem motivo: `send_viewport_cmd` sempre pede, então título e fechamento só são enviados quando mudam.
+- As fontes do `egui` não têm vários símbolos gráficos. Usar palavras.
 
 ## Branches
 

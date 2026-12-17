@@ -87,6 +87,11 @@ impl Simulation {
         &self.pressed
     }
 
+    /// Um botão que este dispositivo mantém pressionado, se houver.
+    pub fn held_by(&self, origin: Origin) -> Option<&ComponentId> {
+        self.held.origins.iter().find(|(_, by)| *by == origin).map(|(id, _)| id)
+    }
+
     /// Botões travados.
     pub fn locked(&self) -> &BTreeSet<ComponentId> {
         &self.held.locked

@@ -158,9 +158,13 @@ fn ca_03_crossing_wires_join_only_with_a_junction() {
         &["v.+ s1.1", "s2.2 h1.X1", "h1.X2 v.-", "s1.2 s2.1"],
     );
     let mut editor = editor(crossing);
-    for (id, dx, dy) in [("v", -10, 0), ("s2", 0, -20), ("s1", 10, 0), ("h1", 0, 20)] {
-        editor.edit(&Edit::Move { selection: only(id), dx, dy }).unwrap();
-    }
+    let moved = editor.batch(|batch| {
+        let places = [("v", -10, 0), ("s2", 0, -20), ("s1", 10, 0), ("h1", 0, 20)];
+        places.into_iter().try_for_each(|(id, dx, dy)| {
+            batch.edit(&Edit::Move { selection: only(id), dx, dy }).map(drop)
+        })
+    });
+    assert_eq!(moved, Ok(()));
     let separate = editor.document().clone();
     assert_eq!(run(&separate, &[]), active(""));
     let junction = editor.edit(&Edit::Join(Point::new(0, -2).unwrap())).unwrap();

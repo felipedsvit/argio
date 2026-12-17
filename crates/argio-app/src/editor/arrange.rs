@@ -14,10 +14,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 /// Margens tentadas em volta da rede. Se nenhuma servir, o fio sai sem desvio.
-const MARGINS: [i32; 2] = [12, 48];
+pub(super) const MARGINS: [i32; 2] = [12, 48];
 
 /// A rede de cada terminal e de cada junção. Um terminal sem fios tem uma rede só dele.
-type Nets = BTreeMap<Endpoint, usize>;
+pub(super) type Nets = BTreeMap<Endpoint, usize>;
 
 impl<F: FnMut() -> Uuid> Draft<'_, F> {
     /// Posiciona os componentes selecionados e refaz os fios deles e os fios selecionados.
@@ -51,7 +51,11 @@ impl<F: FnMut() -> Uuid> Draft<'_, F> {
     }
 
     /// Retira os fios indicados e os trechos que ficarem sem saída. Devolve as redes afetadas.
-    fn take_out(&mut self, nets: &Nets, taken: impl Fn(&WireId, &Wire) -> bool) -> BTreeSet<usize> {
+    pub(super) fn take_out(
+        &mut self,
+        nets: &Nets,
+        taken: impl Fn(&WireId, &Wire) -> bool,
+    ) -> BTreeSet<usize> {
         let mut at: BTreeMap<&JunctionId, Vec<(&WireId, &Wire)>> = BTreeMap::new();
         let mut pending = Vec::new();
         for (id, wire) in self.wires.iter() {
@@ -129,7 +133,11 @@ impl<F: FnMut() -> Uuid> Draft<'_, F> {
     }
 
     /// Volta a unir cada rede aberta, das menores para as maiores.
-    fn join_nets(&mut self, nets: &Nets, opened: &BTreeSet<usize>) -> Result<(), EditError> {
+    pub(super) fn join_nets(
+        &mut self,
+        nets: &Nets,
+        opened: &BTreeSet<usize>,
+    ) -> Result<(), EditError> {
         let mut members: BTreeMap<usize, Vec<Endpoint>> = BTreeMap::new();
         for (end, net) in nets.iter().filter(|(_, net)| opened.contains(net)) {
             let exists = match end {
@@ -157,7 +165,7 @@ impl<F: FnMut() -> Uuid> Draft<'_, F> {
     }
 
     /// Ordem estável entre as pontas de uma rede: por rótulo e terminal, e por fim as junções.
-    fn rank(&self, end: &Endpoint) -> (bool, Vec<(usize, String)>, Xy, Endpoint) {
+    pub(super) fn rank(&self, end: &Endpoint) -> (bool, Vec<(usize, String)>, Xy, Endpoint) {
         let at = self.position(end).unwrap_or_default();
         let label = match end {
             Endpoint::Terminal(id, _) => self.components.get(id).map(|c| c.label.as_str()),
@@ -181,7 +189,7 @@ impl<F: FnMut() -> Uuid> Draft<'_, F> {
             for (slot, margin) in canvases.iter_mut().zip(MARGINS) {
                 let canvas = match slot {
                     Some(canvas) => canvas,
-                    None => slot.insert(self.canvas(nets, net, ends, &reached, margin)?),
+                    None => slot.insert(self.canvas_of(nets, net, ends, &reached, margin)?),
                 };
                 let Some(canvas) = canvas else { continue };
                 let mut canvas = canvas.clone();
@@ -253,8 +261,8 @@ impl<F: FnMut() -> Uuid> Draft<'_, F> {
         (first, groups.collect())
     }
 
-    /// Área em volta da rede, com tudo o que pertence às outras.
-    fn canvas(
+    /// Área em volta de uma rede, com tudo o que pertence às outras.
+    fn canvas_of(
         &self,
         nets: &Nets,
         net: usize,
@@ -264,29 +272,45 @@ impl<F: FnMut() -> Uuid> Draft<'_, F> {
     ) -> Result<Option<Canvas>, EditError> {
         let own: BTreeSet<&Endpoint> = ends.iter().chain(&reached.ends).collect();
         let around = ends.iter().map(|end| self.position(end)).collect::<Result<Vec<_>, _>>()?;
+        let others = self.wires.iter().map(|(_, wire)| wire);
+        let others =
+            others.filter(|wire| !own.contains(&wire.from) && nets.get(&wire.from) != Some(&net));
+        let others: Vec<_> = others.map(|wire| self.line(wire)).collect::<Result<_, _>>()?;
+        self.canvas(around, margin, |end| own.contains(end), &others)
+    }
+
+    /// Área em volta dos pontos, com tudo o que não é da rede: componentes, terminais e junções
+    /// alheios, e os fios das outras redes.
+    pub(super) fn canvas<'l>(
+        &self,
+        around: impl IntoIterator<Item = Xy>,
+        margin: i32,
+        own: impl Fn(&Endpoint) -> bool,
+        others: impl IntoIterator<Item = &'l Vec<Xy>>,
+    ) -> Result<Option<Canvas>, EditError> {
         let Some(mut canvas) = Canvas::around(around, margin) else { return Ok(None) };
         for (id, component) in self.components.iter() {
             let (x, y) = (component.at.x(), component.at.y());
+            // A maior parte do desenho costuma estar fora da área.
+            if !canvas.reaches((x - 2, y - 2), (x + 4, y + 2)) {
+                continue;
+            }
             for (dx, dy) in (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| (dx, dy))) {
                 canvas.mark((x + dx, y + dy), Mark::Blocked);
                 canvas.mark((x + dx + 3, y + dy), Mark::Label);
             }
             for (name, at) in terminals(component) {
-                if !own.contains(&Endpoint::Terminal(id.clone(), name.try_into()?)) {
+                if !own(&Endpoint::Terminal(id.clone(), name.try_into()?)) {
                     canvas.mark(at, Mark::Blocked);
                 }
             }
         }
         for (id, junction) in self.junctions.iter() {
-            if !own.contains(&Endpoint::Junction(id.clone())) {
+            if !own(&Endpoint::Junction(id.clone())) {
                 canvas.mark((junction.at.x(), junction.at.y()), Mark::Blocked);
             }
         }
-        for (_, wire) in self.wires.iter() {
-            if own.contains(&wire.from) || nets.get(&wire.from) == Some(&net) {
-                continue;
-            }
-            let line = self.line(wire)?;
+        for line in others {
             for pair in line.windows(2) {
                 let mark = match (pair[0].0 == pair[1].0, pair[0].1 == pair[1].1) {
                     (_, true) => Mark::Horizontal,
@@ -331,7 +355,7 @@ impl<F: FnMut() -> Uuid> Draft<'_, F> {
         groups.into_values().collect()
     }
 
-    fn nets(&self) -> Nets {
+    pub(super) fn nets(&self) -> Nets {
         let mut nets = Nets::new();
         for (id, component) in self.components.iter() {
             for (name, _) in terminals(component) {

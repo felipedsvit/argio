@@ -10,4 +10,12 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+argio-app.workspace = true
+argio-tools.workspace = true
 eframe.workspace = true
+pollster.workspace = true
+rfd.workspace = true
+
+[dev-dependencies]
+egui_kittest.workspace = true
+uuid.workspace = true

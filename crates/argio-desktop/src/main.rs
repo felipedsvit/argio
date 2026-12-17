@@ -1,22 +1,103 @@
-//! Janela do ArgIO. Por enquanto, apenas confirma que a versão fixada do `eframe` funciona.
+//! Janela do ArgIO.
 
 // Sem console extra em Windows na versão de entrega.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use eframe::egui;
+mod canvas;
+mod symbol;
+#[cfg(test)]
+mod tests;
+mod text;
+mod view;
+mod window;
 
-struct Window;
+use argio_app::files::{self, EXTENSION, RealDisk};
+use argio_app::workspace::Workspace;
+use eframe::egui::{Context, Ui, ViewportBuilder};
+use rfd::AsyncFileDialog;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::thread;
+use std::time::Instant;
+use window::{Ask, Next, Window};
 
-impl eframe::App for Window {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        egui::CentralPanel::default().show(ui, |ui| ui.heading("ArgIO"));
+type Picked = (Ask, Option<PathBuf>);
+
+struct App {
+    window: Window,
+    choosing: bool,
+    picked: Receiver<Picked>,
+    sender: Sender<Picked>,
+}
+
+impl App {
+    fn new(context: &Context, file: Option<PathBuf>) -> Self {
+        let notify = {
+            let context = context.clone();
+            Arc::new(move || context.request_repaint())
+        };
+        let folder = files::data_folder().map(|folder| folder.join("recuperacao"));
+        let (workspace, failure) =
+            Workspace::new(RealDisk, folder.as_deref(), Instant::now(), notify);
+        let mut window = Window::new(workspace, failure);
+        if let Some(file) = file {
+            window.request(Next::OpenFile(file));
+        }
+        let (sender, picked) = channel();
+        Self { window, choosing: false, picked, sender }
+    }
+
+    /// Abre o diálogo do sistema. Ele é criado nesta thread, como o macOS exige, e esperado em
+    /// outra, para que a janela continue respondendo.
+    fn choose(&mut self, ask: Ask, context: &Context, frame: &eframe::Frame) {
+        let dialog =
+            AsyncFileDialog::new().set_parent(frame).add_filter("Projeto do ArgIO", &[EXTENSION]);
+        let (sender, context) = (self.sender.clone(), context.clone());
+        let answer = move |ask, file: Option<rfd::FileHandle>| {
+            // Sem destinatário, a janela já fechou.
+            drop(sender.send((ask, file.map(|file| file.path().to_owned()))));
+            context.request_repaint();
+        };
+        let spawned = match ask {
+            Ask::Open => {
+                let chosen = dialog.pick_file();
+                thread::Builder::new().spawn(move || answer(Ask::Open, pollster::block_on(chosen)))
+            }
+            Ask::Save(name) => {
+                let chosen = dialog.set_file_name(&name).save_file();
+                thread::Builder::new()
+                    .spawn(move || answer(Ask::Save(name), pollster::block_on(chosen)))
+            }
+        };
+        self.choosing = spawned.is_ok();
+    }
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        while let Ok((ask, path)) = self.picked.try_recv() {
+            self.choosing = false;
+            self.window.picked(&ask, path);
+        }
+        self.window.show(ui);
+        if let Some(ask) = self.window.ask.take()
+            && !self.choosing
+        {
+            self.choose(ask, ui.ctx(), frame);
+        }
     }
 }
 
 fn main() -> eframe::Result {
+    let file = std::env::args_os().nth(1).map(PathBuf::from);
+    let viewport = ViewportBuilder::default()
+        .with_app_id("argio")
+        .with_inner_size([1100.0, 720.0])
+        .with_min_inner_size([720.0, 480.0]);
     eframe::run_native(
         "ArgIO",
-        eframe::NativeOptions::default(),
-        Box::new(|_context| Ok(Box::new(Window))),
+        eframe::NativeOptions { viewport, ..Default::default() },
+        Box::new(|creation| Ok(Box::new(App::new(&creation.egui_ctx, file)))),
     )
 }
