@@ -8,11 +8,11 @@
 
 O ArgIO deve editar e simular esquemas de comando em Windows, Linux e macOS. O catálogo prevê 19 categorias com necessidades distintas de desenho e simulação. A primeira versão precisa executar circuitos com relés, inclusive um circuito de selo, e preservar o esquema ao trocar de plataforma.
 
-Os registros abaixo propõem uma arquitetura para essa primeira versão. O repositório já contém o núcleo sem interface (domínio, catálogo, motor, formato, gravação atômica, cópias de recuperação e edição com histórico) e uma janela mínima. Salvamento automático, interface e empacotamento ainda não foram implementados.
+Os registros abaixo propõem uma arquitetura para essa primeira versão. O repositório já contém o núcleo sem interface (domínio, catálogo, motor, formato, gravação atômica, cópias de recuperação, edição com histórico e controle da simulação) e uma janela mínima. Salvamento automático, interface, linha de comando, servidor MCP e empacotamento ainda não foram implementados.
 
 | ADR | Decisão | Estado |
 | --- | --- | --- |
-| [001](#adr-001--aplicativo-desktop-modular-em-rust) | Seis crates | Proposta |
+| [001](#adr-001--aplicativo-desktop-modular-em-rust) | Sete crates | Proposta |
 | [002](#adr-002--identidade-e-conectividade-independentes-do-desenho) | Identidade e conectividade | Proposta |
 | [003](#adr-003--edição-por-comandos-e-sessão-de-simulação-isolada) | Edição reversível e sessão isolada | Proposta |
 | [004](#adr-004--simulação-determinística-por-eventos-discretos) | Motor de eventos discretos | Proposta |
@@ -25,6 +25,7 @@ Os registros abaixo propõem uma arquitetura para essa primeira versão. O repos
 | [011](#adr-011--auditoria-e-cadeia-de-suprimentos) | Auditoria | Proposta |
 | [012](#adr-012--assinatura-e-publicação-dos-pacotes) | Assinatura dos pacotes | Proposta, com pendências |
 | [013](#adr-013--egui-0380-até-22122026) | `egui` 0.38.0 até 22/12/2026 | Aceita em 16/12/2026 |
+| [014](#adr-014--linha-de-comando-e-servidor-mcp) | Linha de comando e servidor MCP | Proposta, com pendências |
 
 Uma ADR aceita não muda de conteúdo: uma nova a substitui e as duas passam a se referenciar. Correções de texto são permitidas.
 
@@ -32,13 +33,14 @@ Uma ADR aceita não muda de conteúdo: uma nova a substitui e as duas passam a s
 
 ## ADR-001 — Aplicativo desktop modular em Rust
 
-**Decisão proposta** — Organizar o ArgIO em seis crates de um workspace Cargo, com cinco bibliotecas e um binário desktop. A biblioteca `argio-app` coordena o ciclo de vida do projeto. O editor é um módulo dessa biblioteca, junto com o histórico, a simulação e o salvamento automático. Essa divisão permite testar o ciclo completo sem abrir uma janela.
+**Decisão proposta** — Organizar o ArgIO em sete crates de um workspace Cargo, com cinco bibliotecas e dois binários: a janela e a linha de comando, que inclui o servidor MCP ([ADR-014](#adr-014--linha-de-comando-e-servidor-mcp)). A biblioteca `argio-app` coordena o ciclo de vida do projeto. O editor é um módulo dessa biblioteca, junto com o histórico, a simulação e o salvamento automático. Essa divisão permite testar o ciclo completo sem abrir uma janela.
 
 O diagrama mostra as dependências entre crates. Cada seta aponta para a dependência usada.
 
 ```mermaid
 flowchart TD
     Desktop["argio-desktop"] --> App["argio-app"]
+    Cli["argio-cli"] --> App
     App --> Storage["argio-storage"]
     App --> Sim["argio-simulation"]
     App --> Catalog["argio-catalog"]
@@ -61,10 +63,11 @@ Cada crate fica em `crates/<nome>`. A tabela indica como agrupar o código confo
 | `argio-storage` | Converte arquivos versionados, mede a saída, protege a gravação e gerencia arquivos de recuperação e preferências locais. | `format`, `project`, `recovery`, `atomic_write`, `disk`, `fingerprint`, `migration`, `preferences` |
 | `argio-app` | Controla o documento ativo, recebe ações e coordena edições, histórico, sessão de simulação e pedidos de gravação. | `editor`, `actions`, `history`, `project`, `simulation`, `autosave` |
 | `argio-desktop` | Interpreta gestos e atalhos, desenha o esquema, integra janelas e diálogos, fornece acessibilidade e traduz os textos. | `canvas`, `panels`, `dialogs`, `accessibility`, `i18n` |
+| `argio-cli` | Converte argumentos e pedidos MCP em ações, e apresenta resultados em texto ou JSON. Gera o executável `argio`. | `commands`, `json`, `mcp` |
 
 ### Contratos entre os crates
 
-- **Interface** — O desktop envia ações e consulta o estado por meio de `argio-app`. A aplicação expõe consultas por empréstimo e reexporta apenas os tipos necessários à interface. Ela mantém o acesso mutável ao documento, ao histórico e à sessão sob seu controle.
+- **Interface** — O desktop, a linha de comando e o servidor MCP enviam ações e consultam o estado por meio de `argio-app`. A aplicação expõe consultas por empréstimo e reexporta apenas os tipos necessários à interface. Ela mantém o acesso mutável ao documento, ao histórico e à sessão sob seu controle.
 - **Abertura e recuperação** — `argio-storage` lê o formato e constrói o documento usando as regras estruturais de `argio-domain`. Antes de substituir o projeto ativo, `argio-app` passa o `Document` a `argio-catalog`, que devolve um `CheckedDocument`. Só esse tipo pode ser o projeto ativo ou chegar ao motor, de modo que esquecer a validação não compila ([DDD](DDD.md#validação-como-tipo)). Assim, o leitor pode resolver o ID `h1` e o catálogo ainda pode recusar seu uso como bobina no [CA-18](PRD.md#cenários-de-aceite).
 - **Simulação** — `argio-app` fornece `&CheckedDocument` durante a preparação. A sessão possui o circuito compilado. O módulo `simulation` da aplicação inicia, alimenta e encerra essa sessão. O cálculo elétrico pertence a `argio-simulation`.
 - **Gravação** — `argio-app` decide quando salvar e qual revisão enviar. `argio-storage` executa a gravação. O aviso para redesenhar a janela segue a [ADR-008](#adr-008--concorrência-e-estado-salvo).
@@ -77,7 +80,7 @@ Manter campos e módulos privados por padrão. Usar `pub(crate)` quando outros m
 | --- | --- | --- |
 | Quatro crates | Agrupar domínio e catálogo, além de aplicação e persistência, reduz as interfaces iniciais. | O código de edição passa a compartilhar o crate com migrações, recuperação e operações específicas do sistema de arquivos. |
 | Cinco crates | Incorporar o catálogo ao domínio simplifica o uso das definições pelos demais crates. | A separação entre integridade estrutural e regras dos tipos elétricos passa a depender da organização interna do módulo. |
-| Seis crates | O editor e o motor compartilham um catálogo tipado. O domínio permanece independente dele e a persistência pode ser testada sem a interface. | É preciso manter explícitos os contratos de leitura, validação, execução e gravação. |
+| Seis crates, mais a linha de comando (escolhida) | O editor e o motor compartilham um catálogo tipado. O domínio permanece independente dele e a persistência pode ser testada sem a interface. | É preciso manter explícitos os contratos de leitura, validação, execução e gravação. |
 | Oito ou mais crates | Separar tradução e renderização permitiria reutilizá-las em outros aplicativos. | Na primeira versão, apenas o desktop consome essas funcionalidades. A separação exigiria interfaces adicionais para um único consumidor. |
 
 Um processo separado para simulação exigiria protocolo e sincronização entre processos. A primeira versão mantém um único processo por instância.
@@ -278,7 +281,7 @@ O [formato `.aio` v1](formato/aio-v1.schema.json) e as cópias de recuperação 
 
 - `argio-app` altera o documento ativo apenas na thread da interface.
 - O projeto ativo é um `Arc<CheckedDocument>`. Enviar uma cópia à gravação é um `Arc::clone`. A edição usa `Arc::make_mut`, que só copia o documento se uma gravação ainda o estiver usando. Essa cópia levou 0,2 ms no projeto de referência e 8 ms no grande.
-- `argio-app` coordena uma thread de E/S que recebe pedidos por canal, em fila, com esse `Arc` e sua revisão. Abertura, recuperação e cálculo de hash também ocorrem nela, para que um disco lento não congele a janela. A thread chama `argio-storage` e devolve o resultado por outro canal. Não usar runtime assíncrono.
+- `argio-app` coordena uma thread de E/S que recebe pedidos por canal, em fila, com esse `Arc` e sua revisão. Abertura, recuperação e cálculo de hash também ocorrem nela, para que um disco lento não congele a janela. A thread chama `argio-storage` e devolve o resultado por outro canal. Não usar runtime assíncrono, exceto em `argio-cli` para o servidor MCP ([ADR-014](#adr-014--linha-de-comando-e-servidor-mcp)).
 - Ao iniciar a aplicação, `argio-desktop` fornece uma função de notificação que a thread de E/S pode chamar. Primeiro a thread enfileira o resultado, inclusive em caso de erro. Depois chama a função para acordar a interface. O aviso não contém dados do projeto. No próximo quadro, a aplicação processa os resultados disponíveis na thread da interface.
 - Cada estado do histórico tem um número de revisão. Desfazer e refazer restauram o número correspondente, e uma edição nova cria um número nunca usado. Há alterações pendentes quando a revisão atual difere da última revisão gravada.
 - Ao terminar um salvamento, registrar como gravada a revisão da cópia, não a atual.
@@ -400,7 +403,7 @@ Situação em 16/12/2026, com o `Cargo.lock` de um aplicativo mínimo com `efram
 
 **Adiados** — `cargo-vet` exige que uma pessoa revise ou isente cada versão. As auditorias públicas cobrem por volta de 39 dos 422 pacotes na versão exata, e isentar o restante não traria garantia. Reavaliar quando houver um segundo revisor. `cargo-geiger` conta usos de `unsafe` nas dependências, mas não diz se são incorretos: serve para comparar candidatas, não para reprovar uma entrega.
 
-**Fronteiras de confiança** — São entradas não confiáveis: arquivos `.aio`, `.bak` e de recuperação, preferências, caminhos recebidos pelo sistema e texto colado. Todas têm limite de tamanho, leitura estrita e erro tipado. O aplicativo não abre conexões de rede nem executa conteúdo de projetos.
+**Fronteiras de confiança** — São entradas não confiáveis: arquivos `.aio`, `.bak` e de recuperação, preferências, caminhos recebidos pelo sistema, texto colado, argumentos da linha de comando e pedidos MCP. Todas têm limite de tamanho, leitura estrita e erro tipado. O aplicativo não abre conexões de rede nem executa conteúdo de projetos.
 
 **Registro local** — Usar `tracing` com arquivo rotativo de até 5 MiB no diretório de dados do aplicativo. Registrar versão, códigos de diagnóstico, duração de operações e pânicos. Não registrar rótulos, conteúdo de projetos nem caminhos completos. O arquivo só sai do computador se o usuário o enviar, como afirma o [aviso](../LICENSES/AVISOS.md).
 
@@ -486,3 +489,44 @@ Se aparecer um aviso de segurança ou a versão for retirada antes da data, perm
 **Alternativas e consequências** — Usar a exceção permitiria a 0.38.1 hoje, mas abriria mão da espera no primeiro uso. Deixar a versão livre (`0.38`) também funcionaria, porém a troca ocorreria em qualquer `cargo update`, sem conferência. O código-fonte das duas versões difere pouco: documentação, captura de tela mais rápida e uma opção exclusiva de Windows, desligada por padrão.
 
 **Verificação** — Com o Cargo 1.100.1 em Linux, a 0.38.0 foi resolvida sob a regra e passou em `cargo check`. A troca foi recusada com a espera de 7 dias. Com a espera reduzida a 1 dia para simular o prazo vencido, só os dez pacotes mudaram e a 0.38.1 passou em `cargo check`. A 0.38.0 também abriu uma janela em Linux. Windows e macOS não foram testados.
+
+## ADR-014 — Linha de comando e servidor MCP
+
+**Contexto** — O [PRD](PRD.md#linha-de-comando-e-assistentes-de-ia) define como características principais o uso por assistentes de IA e pela linha de comando. O MCP (Model Context Protocol) é o protocolo com que um assistente descobre e chama ferramentas de um programa. O núcleo favorece as duas: não depende da janela, devolve sempre o mesmo resultado e trata problemas do circuito como dados com identificadores.
+
+**Decisão proposta** — Criar `argio-cli`, com um único executável de console chamado `argio`. O servidor MCP é um dos comandos. O executável da janela continua separado, porque um programa gráfico em Windows não tem saída de console. Os dois acompanham todos os pacotes.
+
+| Comando | O que faz |
+| --- | --- |
+| `argio catalog` | Lista tipos, terminais e papéis. |
+| `argio describe <arquivo>` | Descreve componentes, vínculos e o que está ligado a quê, sem coordenadas. |
+| `argio check <arquivo>` | Informa os impedimentos e os avisos. |
+| `argio simulate <arquivo> <evento>...` | Aplica os eventos e mostra o estado estável após cada um. Um evento lista os botões pressionados: `S1`, `S0,S1` ou `-` para nenhum. |
+| `argio edit <arquivo> --ops <json>` | Aplica um lote de operações e salva. |
+| `argio mcp --folder <pasta> [--write]` | Inicia o servidor MCP. |
+
+- **Saída** — Texto por padrão e JSON com `--json`. Códigos de saída: 0 para sucesso, 1 para problema no circuito e 2 para falha de uso, leitura ou gravação. O JSON usa tipos próprios de `argio-cli`, para que uma mudança interna não altere o contrato.
+- **Diagnósticos** — Cada variante de `Blocker`, `Warning`, `Halt` e dos erros de edição tem um código fixo em texto, como `unlinked_contact`, acompanhado dos identificadores e rótulos. O código não é traduzido.
+- **Ferramentas MCP** — `catalog`, `new`, `open`, `describe`, `edit`, `undo`, `redo`, `check`, `simulate` e `save`. São as mesmas funções dos comandos, sobre um projeto ativo mantido em memória. O esquema de cada ferramenta é gerado a partir dos tipos.
+- **Transporte** — Somente entrada e saída padrão. O programa do assistente inicia o processo, e nenhuma porta é aberta.
+- **SDK** — `rmcp`, o SDK oficial em Rust, só em `argio-cli` e com `tokio` em uma única thread. `deny.toml` deve impedir o `rmcp` nos demais crates.
+
+**Limites de acesso**
+
+- O servidor só abre e grava arquivos `.aio` dentro da pasta de `--folder`. O caminho é conferido depois de resolver `..` e links simbólicos.
+- Sem `--write`, a ferramenta `save` não é oferecida. Com ela, valem a gravação atômica, o `.bak` e a conferência de alteração externa da [ADR-005](#adr-005--projetos-locais-com-formato-versionado).
+- Não há ferramenta que execute comandos, acesse a rede ou liste arquivos de outro tipo.
+- Rótulos e demais textos do projeto podem conter instruções escritas por terceiros para enganar o assistente. Eles saem somente em campos de dados, nunca nas descrições das ferramentas nem misturados às mensagens. Isso reduz o risco, mas não o elimina: a permissão de gravação é a proteção do usuário.
+- O assistente pode enviar o conteúdo do projeto ao provedor dele. O [aviso](../LICENSES/AVISOS.md) trata hoje apenas do que o ArgIO envia ao licenciante e precisa de uma cláusula sobre isso antes da primeira entrega.
+
+**Alternativas e consequências** — Implementar o protocolo à mão evitaria dependências, mas exigiria acompanhar cada revisão dele. O `rmcp` 3.13.0 traz 70 pacotes em Linux, dos quais 26 ainda não estavam no projeto, e ganha versões quase toda semana. A espera de 7 dias da [ADR-011](#adr-011--auditoria-e-cadeia-de-suprimentos) vale para elas. Servir por HTTP permitiria acesso remoto, mas abriria uma porta e exigiria autenticação. Um servidor em outra linguagem duplicaria as regras do núcleo.
+
+**Pendências**
+
+- **Projeto aberto na janela** — Nesta proposta, o assistente trabalha no arquivo, em processo próprio. Se o projeto também estiver aberto na janela, a conferência de alteração externa evita a perda, mas o desenho não se atualiza sozinho. Operar a janela ao vivo exige comunicação entre processos, com autorização própria, e outra ADR.
+- **Desenho automático** — Um assistente sabe o que ligar, mas posiciona mal. Falta ao `argio-app` sugerir posição livre e traçar fios ortogonais. Sem isso, o circuito funciona, mas o desenho fica ruim.
+- **Lote de edições** — Falta uma operação que aplique várias edições em uma única etapa do histórico.
+- **Idioma do texto** — O texto da linha de comando deve usar as traduções da [ADR-007](#adr-007--internacionalização-da-interface-i18n), previstas hoje dentro do desktop. Enquanto não forem extraídas, sai em inglês.
+- **Leitor de argumentos** — `clap` traz 10 pacotes e gera a ajuda. `lexopt` traz 1 e exige escrevê-la. Escolher na implementação.
+
+**Verificação** — Executar [CA-30 a CA-33](PRD.md#cenários-de-aceite) com o executável real, inclusive o servidor, por entrada e saída padrão. Nada desta ADR foi implementado, exceto `Action::Hold`. A contagem de pacotes vem de `cargo tree` em um projeto descartável, com a espera de 7 dias ativa.

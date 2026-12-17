@@ -8,6 +8,8 @@
 
 O ArgIO deve permitir que uma pessoa desenhe um esquema de comando elétrico, acione seus botões e observe a resposta de relés e lâmpadas. Ela deve conseguir salvar o esquema, abri-lo em outro sistema operacional e repetir o mesmo experimento.
 
+Duas características orientam o produto desde a primeira versão: ele é operável por assistentes de IA, por um servidor MCP próprio, e pela linha de comando. As duas usam o mesmo núcleo da janela e produzem os mesmos resultados.
+
 O público inicial proposto inclui estudantes, instrutores e técnicos de automação. Ao acionar um botão, essas pessoas precisam identificar quais dispositivos mudaram de estado. Se o circuito não puder ser simulado, precisam localizar a causa no desenho e saber como corrigi-la.
 
 ## Experiência de referência
@@ -63,6 +65,19 @@ Temporizadores, motores, proteções, eletrônica de potência, lógica program�
 | RF-09 | Usar o editor somente com o teclado | Todas as operações de RF-01 a RF-08 têm caminho por teclado, com foco sempre visível. |
 | RF-10 | Recuperar trabalho após encerramento inesperado | Ao reiniciar, o aplicativo oferece a cópia de recuperação, inclusive de um projeto nunca salvo. |
 | RF-11 | Escolher o idioma da interface pelo teclado ou pelo mouse | A troca é imediata, funciona sem internet e vale nas próximas sessões. O usuário pode voltar a seguir o idioma do sistema. |
+| RF-12 | Consultar, verificar, simular e editar projetos pela linha de comando, sem abrir a janela | A saída existe em texto e em JSON. O código de saída distingue sucesso, problema no circuito e falha de uso ou de arquivo. |
+| RF-13 | Autorizar um assistente de IA a montar, verificar, simular e salvar esquemas por MCP | O assistente parte de um projeto vazio e chega a um circuito que funciona, corrigindo-o pelos diagnósticos. Só alcança a pasta autorizada, e só grava com permissão. |
+
+## Linha de comando e assistentes de IA
+
+A [ADR-014](ADR.md#adr-014--linha-de-comando-e-servidor-mcp) define os comandos, as ferramentas e os limites de acesso. As regras abaixo valem para as duas formas de uso.
+
+- **Mesmas regras** — Uma edição recusada na janela também é recusada aqui, pelo mesmo motivo. Um arquivo alterado por outro programa não é sobrescrito sem confirmação.
+- **Referência por rótulo** — Componentes podem ser indicados pelo rótulo, como `K1`, ou pelo identificador. Um rótulo repetido é recusado com a lista de candidatos.
+- **Diagnóstico que permite corrigir** — Cada problema traz um código estável, os elementos envolvidos e seus rótulos. O código não muda com o idioma.
+- **Evento completo** — Um acionamento informa todos os botões pressionados naquele momento. Soltar dois botões juntos é diferente de soltá-los em sequência, como mostra o CA-17.
+- **Edição em lote** — Um conjunto de operações é aplicado por inteiro ou não muda nada.
+- **Sem internet** — O ArgIO não abre conexão nem porta de rede. O conteúdo do projeto é entregue ao assistente que o usuário configurou, que pode enviá-lo ao próprio provedor.
 
 ## Internacionalização (i18n)
 
@@ -165,6 +180,10 @@ Medir em um computador com 4 núcleos, 8 GB de RAM e vídeo integrado, com um pr
 | CA-27 | Em teste, encerrar a thread de gravação durante um salvamento e salvar de novo. | O aplicativo informa a falha, mantém as alterações pendentes e conclui o segundo salvamento. |
 | CA-28 | Gravar e reabrir um projeto no limite de todas as contagens. Tentar excedê-las. Tentar salvar sobre um arquivo somente leitura. | O projeto reabre igual. A edição excedente e a gravação são recusadas sem alterar o documento nem o arquivo. |
 | CA-29 | Verificar os pacotes de uma entrega com a chave pública do projeto. Repetir com um pacote alterado, uma lista de hashes alterada, um pacote antigo renomeado para a versão nova e sem a assinatura. | A entrega íntegra é aceita. Os outros quatro casos são recusados. |
+| CA-30 | Pela linha de comando, simular o circuito de selo com os eventos S1, nenhum botão e S0, em JSON. Repetir. | Os estados são os do CA-02, o código de saída indica sucesso e as duas saídas são idênticas. |
+| CA-31 | Pela linha de comando, verificar o circuito de selo sem K1, simular o curto do CA-08 e abrir um arquivo corrompido. | Os dois primeiros têm o código de saída de problema no circuito, e o terceiro, o de falha. O JSON traz o código do problema e os elementos. Nenhum arquivo muda. |
+| CA-32 | Por MCP, partir de um projeto vazio, montar o exercício de referência com um contato sem bobina, simular, corrigir pelo diagnóstico, simular de novo e salvar. Abrir o arquivo na janela. | A primeira simulação é recusada e aponta o contato. A segunda responde como no CA-01, e o arquivo aberto na janela também. |
+| CA-33 | Por MCP, abrir um arquivo fora da pasta autorizada, diretamente, com `..` e por link simbólico. Salvar sem permissão de gravação. Enviar um lote de edições com uma operação inválida. | Todos os pedidos são recusados com o motivo. O projeto ativo e os arquivos permanecem iguais. |
 
 ### Rastreabilidade
 
@@ -181,12 +200,14 @@ Medir em um computador com 4 núcleos, 8 GB de RAM e vídeo integrado, com um pr
 | RF-09 | CA-11, CA-19 |
 | RF-10 | CA-12, CA-21 |
 | RF-11 | CA-14, CA-15, CA-16 |
+| RF-12 | CA-30, CA-31 |
+| RF-13 | CA-32, CA-33 |
 | Desempenho | CA-13, CA-20 |
 | Distribuição | CA-29 |
 
 Todo requisito novo entra nesta tabela com ao menos um cenário, conforme a [ADR-011](ADR.md#adr-011--auditoria-e-cadeia-de-suprimentos).
 
-O aceite da primeira versão exige que os cenários CA-01 a CA-29 passem e que cada entrega tenha um registro do sistema, arquitetura, versão testada, idiomas verificados e resultado do exercício de referência.
+O aceite da primeira versão exige que os cenários CA-01 a CA-33 passem e que cada entrega tenha um registro do sistema, arquitetura, versão testada, idiomas verificados e resultado do exercício de referência.
 
 ## Pontos a confirmar
 

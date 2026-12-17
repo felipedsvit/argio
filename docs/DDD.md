@@ -14,7 +14,7 @@ O ArgIO permite editar um esquema incompleto e executar um circuito quando suas 
 | Catálogo | Uma definição de componente especifica terminais, parâmetros, papel elétrico (`ElectricalRole`, [ADR-001](ADR.md#adr-001--aplicativo-desktop-modular-em-rust)) e suporte à simulação. | `argio-catalog` interpreta as chaves do documento e fornece as mesmas definições ao editor e ao motor. |
 | Simulação | O circuito compilado descreve redes e modelos. Uma sessão guarda as entradas e o último estado estável. | `argio-simulation` recebe o documento e o catálogo por referência durante a preparação. Devolve resultados associados aos IDs originais. |
 
-Os três contextos compartilham uma camada de aplicação. A [ADR-001](ADR.md#adr-001--aplicativo-desktop-modular-em-rust) distribui as responsabilidades em seis crates. O arquivo `.aio` é a representação externa do projeto. `argio-storage` converte essa representação para o modelo interno. A apresentação em `argio-desktop` traduz mensagens e gestos. A troca entre português, espanhol e inglês preserva o significado do circuito, inclusive quando a sigla visível de um contato muda de NF para NC.
+Os três contextos compartilham uma camada de aplicação. A [ADR-001](ADR.md#adr-001--aplicativo-desktop-modular-em-rust) distribui as responsabilidades em sete crates. O arquivo `.aio` é a representação externa do projeto. `argio-storage` converte essa representação para o modelo interno. A apresentação em `argio-desktop` traduz mensagens e gestos. A troca entre português, espanhol e inglês preserva o significado do circuito, inclusive quando a sigla visível de um contato muda de NF para NC.
 
 ### Fluxo de uma ação
 
