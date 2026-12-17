@@ -454,7 +454,7 @@ impl Random {
 
     fn edit(&mut self, document: &Document) -> Edit {
         let selection = self.selection(document);
-        match self.below(10) {
+        match self.below(12) {
             0 => {
                 let kinds = argio_catalog::definitions();
                 let kind = kinds[self.below(kinds.len())].key.into();
@@ -464,6 +464,11 @@ impl Random {
             }
             1 => Edit::Remove(selection),
             2 => Edit::Rotate(selection.components),
+            10 => Edit::Arrange(selection),
+            11 => Edit::Disconnect(
+                self.pick(document.components().keys().cloned()).unwrap_or(cid("k1")),
+                ["1", "2", "A1"][self.below(3)].try_into().unwrap(),
+            ),
             3 => Edit::Join(self.point(document)),
             4 | 5 => Edit::Connect {
                 from: Anchor::At(self.point(document)),

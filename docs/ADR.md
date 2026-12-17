@@ -129,7 +129,7 @@ Shift+clique trava um botão. Quando a janela perde o foco ou o ponteiro é solt
 
 A aplicação mantém, para cada botão, o conjunto de origens ativas (ponteiro, teclado e trava). O botão está pressionado enquanto o conjunto não for vazio, e o motor só recebe evento quando esse resultado muda. As ações de simulação e de preferência de idioma ficam fora do histórico de edição.
 
-`Project` reúne o editor e a simulação. `Project::perform` recebe uma `Action` e é o único caminho para alterar o projeto aberto, de modo que o bloqueio da edição durante a simulação fica em um só lugar.
+`Project` reúne o editor e a simulação. `Project::perform`, que recebe uma `Action`, e `Project::batch`, para edições em lote, são os únicos caminhos para alterar o projeto aberto, de modo que o bloqueio da edição durante a simulação fica em um só lugar.
 
 - **Trava** — Um clique ou tecla comum em um botão travado desfaz a trava. Ele continua pressionado enquanto alguma origem o mantiver.
 - **Fim por diagnóstico** — Um curto, uma série ou uma oscilação encerra a simulação e libera a edição na própria ação. Soltar um botão depois disso não tem efeito nem gera erro. Pressioná-lo sem simulação é recusado.
@@ -140,6 +140,9 @@ A aplicação mantém, para cada botão, o conjunto de origens ativas (ponteiro,
 - **Junção em um ponto** — Une todos os fios que passam pelo ponto e as junções que já estejam nele. Com um único fio, cria uma derivação. Sem fio, é recusada. Sobre um terminal, também: o fio deve ser ligado ao próprio terminal, para que o desenho não pareça unir o que está separado.
 - **Fio novo** — As pontas podem ser um terminal, uma junção ou um ponto. Em um ponto, vale a regra acima, e um lugar vazio recebe uma junção. Fios apenas cruzados no caminho continuam separados. Tudo ocupa uma etapa do histórico.
 - **Mover e girar** — O fio com as duas pontas deslocadas por igual mantém a forma. Nos demais, segmentos horizontais e verticais continuam assim, e um fio reto ganha vértices no meio. Trechos que já eram inclinados podem mudar de inclinação. Cada componente gira em torno da própria origem, inclusive em uma seleção múltipla.
+- **Desenho automático** — `Edit::Arrange` posiciona os componentes escolhidos e refaz os fios deles. Um circuito novo sai na forma usual de comando: positivo em cima, negativo embaixo, um ramo por coluna, paralelos lado a lado e cargas na última linha. Um componente acrescentado vai para o lugar livre mais próximo dos terminais a que se liga. Cada rede é religada como uma árvore, pelo caminho mais curto com poucas dobras e cruzamentos, com junções nas derivações. O fio cruza outra rede apenas em ângulo reto. Empates são resolvidos pelo rótulo, e não pelo identificador, que é aleatório: o mesmo pedido gera o mesmo desenho. Se não houver caminho livre, o fio é traçado mesmo assim, pois a ligação vale mais que o desenho.
+- **Desligar um terminal** — `Edit::Disconnect` solta um terminal e religa os demais entre si. Remover um componente, por outro lado, leva os fios ligados a ele.
+- **Lote** — `Editor::batch` aplica várias edições em uma única etapa. Cada uma enxerga o resultado das anteriores. Se uma falhar, nenhuma vale.
 - **Rótulos sugeridos** — `G`, `S`, `K` e `H`, seguidos do primeiro número livre. Um contato inserido recebe `C`, pois ainda não tem bobina.
 
 **Histórico** — Guarda até 200 operações. Toda edição é representada por um único tipo, `Change`, com o valor anterior e o posterior de cada entidade afetada ([DDD](DDD.md#uma-única-forma-de-mudança)). O inverso é a troca dos dois. Uma nova operação do editor só precisa planejar seu `Change`, sem escrever código próprio para desfazer.
@@ -524,8 +527,6 @@ Se aparecer um aviso de segurança ou a versão for retirada antes da data, perm
 **Pendências**
 
 - **Projeto aberto na janela** — Nesta proposta, o assistente trabalha no arquivo, em processo próprio. Se o projeto também estiver aberto na janela, a conferência de alteração externa evita a perda, mas o desenho não se atualiza sozinho. Operar a janela ao vivo exige comunicação entre processos, com autorização própria, e outra ADR.
-- **Desenho automático** — Um assistente sabe o que ligar, mas posiciona mal. Falta ao `argio-app` sugerir posição livre e traçar fios ortogonais. Sem isso, o circuito funciona, mas o desenho fica ruim.
-- **Lote de edições** — Falta uma operação que aplique várias edições em uma única etapa do histórico.
 - **Idioma do texto** — O texto da linha de comando deve usar as traduções da [ADR-007](#adr-007--internacionalização-da-interface-i18n), previstas hoje dentro do desktop. Enquanto não forem extraídas, sai em inglês.
 - **Leitor de argumentos** — `clap` traz 10 pacotes e gera a ajuda. `lexopt` traz 1 e exige escrevê-la. Escolher na implementação.
 

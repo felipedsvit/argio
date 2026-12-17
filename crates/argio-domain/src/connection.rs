@@ -8,7 +8,7 @@ pub struct Junction {
 }
 
 /// Onde um fio termina.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Endpoint {
     /// Um terminal de um componente.
     Terminal(ComponentId, TerminalKey),

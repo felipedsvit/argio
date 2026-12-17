@@ -67,6 +67,7 @@ Temporizadores, motores, proteções, eletrônica de potência, lógica program�
 | RF-11 | Escolher o idioma da interface pelo teclado ou pelo mouse | A troca é imediata, funciona sem internet e vale nas próximas sessões. O usuário pode voltar a seguir o idioma do sistema. |
 | RF-12 | Consultar, verificar, simular e editar projetos pela linha de comando, sem abrir a janela | A saída existe em texto e em JSON. O código de saída distingue sucesso, problema no circuito e falha de uso ou de arquivo. |
 | RF-13 | Autorizar um assistente de IA a montar, verificar, simular e salvar esquemas por MCP | O assistente parte de um projeto vazio e chega a um circuito que funciona, corrigindo-o pelos diagnósticos. Só alcança a pasta autorizada, e só grava com permissão. |
+| RF-14 | Organizar o desenho automaticamente | Os componentes escolhidos vão para lugares livres, e os fios são retraçados com trechos retos, sem passar sobre símbolos nem sobre fios de outra rede. As ligações não mudam, e o que não foi escolhido fica no lugar. |
 
 ## Linha de comando e assistentes de IA
 
@@ -184,6 +185,7 @@ Medir em um computador com 4 núcleos, 8 GB de RAM e vídeo integrado, com um pr
 | CA-31 | Pela linha de comando, verificar o circuito de selo sem K1, simular o curto do CA-08 e abrir um arquivo corrompido. | Os dois primeiros têm o código de saída de problema no circuito, e o terceiro, o de falha. O JSON traz o código do problema e os elementos. Nenhum arquivo muda. |
 | CA-32 | Por MCP, partir de um projeto vazio, montar o exercício de referência com um contato sem bobina, simular, corrigir pelo diagnóstico, simular de novo e salvar. Abrir o arquivo na janela. | A primeira simulação é recusada e aponta o contato. A segunda responde como no CA-01, e o arquivo aberto na janela também. |
 | CA-33 | Por MCP, abrir um arquivo fora da pasta autorizada, diretamente, com `..` e por link simbólico. Salvar sem permissão de gravação. Enviar um lote de edições com uma operação inválida. | Todos os pedidos são recusados com o motivo. O projeto ativo e os arquivos permanecem iguais. |
+| CA-34 | Inserir, sem informar posições, os componentes e as ligações de um circuito com dois relés intertravados. Acrescentar depois um botão ligado a terminais existentes. Desfazer. | O desenho mostra exatamente as ligações pedidas, sem sobreposição. O botão fica perto dos terminais, e nada mais sai do lugar. Cada pedido ocupa uma etapa do histórico. |
 
 ### Rastreabilidade
 
@@ -202,12 +204,13 @@ Medir em um computador com 4 núcleos, 8 GB de RAM e vídeo integrado, com um pr
 | RF-11 | CA-14, CA-15, CA-16 |
 | RF-12 | CA-30, CA-31 |
 | RF-13 | CA-32, CA-33 |
+| RF-14 | CA-34 |
 | Desempenho | CA-13, CA-20 |
 | Distribuição | CA-29 |
 
 Todo requisito novo entra nesta tabela com ao menos um cenário, conforme a [ADR-011](ADR.md#adr-011--auditoria-e-cadeia-de-suprimentos).
 
-O aceite da primeira versão exige que os cenários CA-01 a CA-33 passem e que cada entrega tenha um registro do sistema, arquitetura, versão testada, idiomas verificados e resultado do exercício de referência.
+O aceite da primeira versão exige que os cenários CA-01 a CA-34 passem e que cada entrega tenha um registro do sistema, arquitetura, versão testada, idiomas verificados e resultado do exercício de referência.
 
 ## Pontos a confirmar
 

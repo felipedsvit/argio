@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 /// Uma coleção do documento com as alterações do rascunho por cima.
-struct Layer<'a, K, V> {
+pub(super) struct Layer<'a, K, V> {
     base: &'a BTreeMap<K, V>,
     changed: BTreeMap<K, Option<V>>,
 }
@@ -23,22 +23,22 @@ impl<'a, K: Ord + Clone, V: Clone + PartialEq> Layer<'a, K, V> {
         Self { base, changed: BTreeMap::new() }
     }
 
-    fn get(&self, id: &K) -> Option<&V> {
+    pub(super) fn get(&self, id: &K) -> Option<&V> {
         match self.changed.get(id) {
             Some(changed) => changed.as_ref(),
             None => self.base.get(id),
         }
     }
 
-    fn set(&mut self, id: K, value: V) {
+    pub(super) fn set(&mut self, id: K, value: V) {
         self.changed.insert(id, Some(value));
     }
 
-    fn remove(&mut self, id: &K) {
+    pub(super) fn remove(&mut self, id: &K) {
         self.changed.insert(id.clone(), None);
     }
 
-    fn iter(&self) -> impl Iterator<Item = (&K, &V)> {
+    pub(super) fn iter(&self) -> impl Iterator<Item = (&K, &V)> {
         let kept = self.base.iter().filter(|(id, _)| !self.changed.contains_key(id));
         kept.chain(self.changed.iter().filter_map(|(id, value)| Some((id, value.as_ref()?))))
     }
@@ -54,9 +54,9 @@ impl<'a, K: Ord + Clone, V: Clone + PartialEq> Layer<'a, K, V> {
 }
 
 pub(super) struct Draft<'a, F> {
-    components: Layer<'a, ComponentId, Component>,
-    junctions: Layer<'a, JunctionId, Junction>,
-    wires: Layer<'a, WireId, Wire>,
+    pub(super) components: Layer<'a, ComponentId, Component>,
+    pub(super) junctions: Layer<'a, JunctionId, Junction>,
+    pub(super) wires: Layer<'a, WireId, Wire>,
     new_id: &'a mut F,
 }
 
@@ -281,7 +281,7 @@ impl<'a, F: FnMut() -> Uuid> Draft<'a, F> {
         others.iter().for_each(|id| self.junctions.remove(id));
     }
 
-    fn add_wire(&mut self, wire: Wire) -> Result<(), EditError> {
+    pub(super) fn add_wire(&mut self, wire: Wire) -> Result<(), EditError> {
         let wire = self.tidy(wire)?;
         let id = self.id().as_str().try_into()?;
         self.wires.set(id, wire);
@@ -293,7 +293,7 @@ impl<'a, F: FnMut() -> Uuid> Draft<'a, F> {
         Ok(Wire { points, ..wire })
     }
 
-    fn line(&self, wire: &Wire) -> Result<Vec<Xy>, EditError> {
+    pub(super) fn line(&self, wire: &Wire) -> Result<Vec<Xy>, EditError> {
         let mut line = Vec::with_capacity(wire.points.len() + 2);
         line.push(self.position(&wire.from)?);
         line.extend(wire.points.iter().map(|point| (point.x(), point.y())));
@@ -301,7 +301,7 @@ impl<'a, F: FnMut() -> Uuid> Draft<'a, F> {
         Ok(line)
     }
 
-    fn position(&self, end: &Endpoint) -> Result<Xy, EditError> {
+    pub(super) fn position(&self, end: &Endpoint) -> Result<Xy, EditError> {
         match end {
             Endpoint::Junction(id) => self.junction(id).map(|j| (j.at.x(), j.at.y())),
             Endpoint::Terminal(id, terminal) => {
@@ -328,7 +328,7 @@ impl<'a, F: FnMut() -> Uuid> Draft<'a, F> {
         Ok(self.junctions.get(id).ok_or_else(|| DomainError::UnknownJunction(id.clone()))?)
     }
 
-    fn require(&self, selection: &Selection) -> Result<(), EditError> {
+    pub(super) fn require(&self, selection: &Selection) -> Result<(), EditError> {
         selection.components.iter().try_for_each(|id| self.component(id).map(drop))?;
         selection.junctions.iter().try_for_each(|id| self.junction(id).map(drop))?;
         match selection.wires.iter().find(|id| self.wires.get(id).is_none()) {
@@ -353,7 +353,7 @@ fn junctions(wire: &Wire) -> impl Iterator<Item = &JunctionId> {
 }
 
 /// Os vértices que o documento guarda: a linha sem as extremidades.
-fn inner(line: &[Xy]) -> Result<Vec<Point>, DomainError> {
+pub(super) fn inner(line: &[Xy]) -> Result<Vec<Point>, DomainError> {
     let last = line.len().saturating_sub(1).max(1);
     line[1..last].iter().map(|&(x, y)| Point::new(x, y)).collect()
 }

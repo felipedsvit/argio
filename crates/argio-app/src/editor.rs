@@ -1,13 +1,16 @@
 //! Edição do documento: cada operação é aplicada por inteiro e ocupa uma etapa do histórico.
 
+mod arrange;
 mod draft;
+mod layout;
 mod route;
+mod router;
 
 use crate::history::{History, Revision};
 use argio_catalog::{CatalogError, ChangeError, CheckedDocument, find};
 use argio_domain::{
     Change, Component, ComponentId, Document, DomainError, Endpoint, JunctionId, Label, Point,
-    Replace, Rotation, TypeKey, WireId,
+    Replace, Rotation, TerminalKey, TypeKey, WireId,
 };
 use draft::Draft;
 use std::collections::{BTreeSet, HashSet};
@@ -95,6 +98,11 @@ pub enum Edit {
     /// Une em uma junção todos os fios que passam por um ponto. Com um único fio, cria uma
     /// derivação.
     Join(Point),
+    /// Solta um terminal. Os demais terminais da rede continuam ligados entre si.
+    Disconnect(ComponentId, TerminalKey),
+    /// Escolhe lugares livres para os componentes e refaz, com trechos retos, os fios deles e os
+    /// fios selecionados. As ligações e o restante do desenho não mudam. Junções são ignoradas.
+    Arrange(Selection),
 }
 
 /// Motivo pelo qual uma edição foi recusada. O documento e o histórico continuam como estavam.
@@ -189,6 +197,31 @@ impl<F: FnMut() -> Uuid> Editor<F> {
         Ok(created)
     }
 
+    /// Aplica várias edições em uma única etapa do histórico, ou nenhuma.
+    ///
+    /// # Errors
+    ///
+    /// O erro da função. O documento volta a ser o de antes da chamada.
+    pub fn batch<T, E>(
+        &mut self,
+        edits: impl FnOnce(&mut Batch<'_, F>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let before = Arc::clone(&self.document);
+        let mut batch = Batch {
+            document: &mut self.document,
+            new_id: &mut self.new_id,
+            change: Change::default(),
+        };
+        let result = edits(&mut batch);
+        let change = batch.change;
+        if result.is_err() {
+            self.document = before;
+        } else if !change.is_empty() {
+            self.history.record(change);
+        }
+        result
+    }
+
     /// Se há uma edição para desfazer.
     pub fn can_undo(&self) -> bool {
         self.history.undo().is_some()
@@ -221,6 +254,36 @@ impl<F: FnMut() -> Uuid> Editor<F> {
         Arc::make_mut(&mut self.document).apply(change)?;
         self.history.redone();
         Ok(true)
+    }
+}
+
+/// Edições em andamento de [`Editor::batch`].
+pub struct Batch<'a, F> {
+    document: &'a mut Arc<CheckedDocument>,
+    new_id: &'a mut F,
+    change: Change,
+}
+
+impl<F: FnMut() -> Uuid> Batch<'_, F> {
+    /// O documento com as edições já aplicadas.
+    pub fn document(&self) -> &CheckedDocument {
+        self.document
+    }
+
+    /// Aplica uma edição e devolve as entidades que ela criou.
+    ///
+    /// # Errors
+    ///
+    /// [`EditError`], como em [`Editor::edit`]. Esta edição não muda nada, e as anteriores valem.
+    pub fn edit(&mut self, edit: &Edit) -> Result<Selection, EditError> {
+        let change = plan(self.document, edit, self.new_id)?;
+        if change.is_empty() {
+            return Ok(Selection::default());
+        }
+        Arc::make_mut(self.document).apply(&change)?;
+        let created = created(&change);
+        self.change = std::mem::take(&mut self.change).then(change);
+        Ok(created)
     }
 }
 
@@ -257,6 +320,8 @@ fn plan(
         }
         Edit::Connect { from, to, points } => draft.connect(from, to, points)?,
         Edit::Reshape { wire, points } => draft.reshape(wire, points)?,
+        Edit::Disconnect(id, terminal) => draft.disconnect(id, terminal)?,
+        Edit::Arrange(selection) => draft.arrange(selection)?,
         Edit::Join(at) => {
             draft.junction_at(*at)?;
             if !draft.joins_wires() {

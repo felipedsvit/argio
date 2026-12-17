@@ -76,6 +76,7 @@ fn editing_should_be_refused_until_the_simulation_stops() {
         assert_eq!(project.perform(action), Err(ActionError::Running), "{action:?}");
     }
     assert_eq!(project.preview(&remove("k1")), Err(ActionError::Running));
+    assert_eq!(project.batch(|_| Ok(())), Err(ActionError::Running));
     assert_eq!(**project.editor().document(), seal());
     project.perform(&Action::Stop).unwrap();
     project.perform(&Action::Redo).unwrap();

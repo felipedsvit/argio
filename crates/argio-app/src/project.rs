@@ -1,5 +1,5 @@
 use crate::actions::{Action, ActionError};
-use crate::editor::{Edit, EditError, Editor, Selection};
+use crate::editor::{Batch, Edit, EditError, Editor, Selection};
 use crate::simulation::{Held, Simulation};
 use argio_catalog::{CheckedDocument, ElectricalRole, find};
 use argio_domain::{Change, ComponentId};
@@ -38,6 +38,19 @@ impl<F: FnMut() -> Uuid> Project<F> {
     pub fn preview(&mut self, edit: &Edit) -> Result<Change, ActionError> {
         self.require_stopped()?;
         Ok(self.editor.preview(edit)?)
+    }
+
+    /// Aplica várias edições em uma única etapa do histórico, ou nenhuma, como [`Editor::batch`].
+    ///
+    /// # Errors
+    ///
+    /// O erro da função, ou [`ActionError::Running`] durante a simulação.
+    pub fn batch<T, E: From<ActionError>>(
+        &mut self,
+        edits: impl FnOnce(&mut Batch<'_, F>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        self.require_stopped()?;
+        self.editor.batch(edits)
     }
 
     /// Executa uma ação e devolve as entidades que ela criou. Só uma edição cria entidades.

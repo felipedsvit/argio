@@ -59,10 +59,10 @@ Pontos que não se percebem lendo um arquivo só:
 - **O domínio trata tipo de componente e terminal como texto opaco.** O significado elétrico está em `ElectricalRole`, no catálogo.
 - **Um esquema incompleto é válido.** Contato sem bobina ou terminal solto abre, edita e salva. Só `compile` o recusa.
 - **Toda edição é um `Change`**, com valor anterior e posterior de cada entidade. `apply` é tudo ou nada, e `inverse()` desfaz. Uma operação nova é uma variante de `argio_app::editor::Edit`, planejada em `editor/draft.rs`. O `Draft` junta várias alterações da mesma entidade, que `apply` recusaria repetidas.
-- **Uma interface só altera o projeto por `Project::perform(&Action)`**, que bloqueia a edição durante a simulação. Um `Halt` nessa chamada já deixa o projeto parado e editável.
+- **Uma interface só altera o projeto por `Project::perform(&Action)` ou `Project::batch`**, que bloqueiam a edição durante a simulação. Um `Halt` nessa chamada já deixa o projeto parado e editável.
 - **`Session::press` recebe o conjunto completo de botões pressionados, em um único evento.** Soltar dois botões juntos ou em sequência dá resultados diferentes (CA-17).
 - **`Session::press` consome a sessão.** Um `Halt` (curto, série, oscilação) não deixa estado parcial para consultar.
-- **Resultados não dependem da ordem de inserção.** Coleções são `BTreeMap` por ID, e diagnósticos saem sempre na mesma ordem (ADR-004).
+- **Resultados não dependem da ordem de inserção.** Coleções são `BTreeMap` por ID, e diagnósticos saem sempre na mesma ordem (ADR-004). No desenho automático (`editor/layout.rs`, `router.rs` e `arrange.rs`), o desempate é por rótulo, porque IDs novos são aleatórios.
 - **Domínio, catálogo e simulação não acessam relógio, disco nem gerador de IDs.** Esses valores entram como argumento.
 
 ### Gravação (`argio-storage`)
