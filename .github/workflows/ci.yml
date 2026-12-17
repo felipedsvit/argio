@@ -1,15 +1,17 @@
-# Verificações de toda mudança (ADR-009 e ADR-011).
+# Verificações de uma entrega em Windows, Linux e macOS (ADR-009 e ADR-011).
 #
-# O repositório é privado e os minutos são cobrados: mudanças só em textos não executam nada, e um
-# envio novo cancela a execução anterior da mesma branch. Se o repositório passar a receber
-# contribuições de fora, acrescentar `pull_request`.
+# Executa somente ao enviar uma tag de versão, porque os minutos de um repositório privado são
+# cobrados. Nas outras mudanças, executar os mesmos comandos no próprio computador.
 name: CI
 
 on:
   push:
-    branches: ["**"]
-    paths-ignore: ["**.md", ".claude/**", "LICENSES/**"]
-  workflow_dispatch:
+    tags: ["v*"]
+    # Desativado pelo custo. Retirar os comentários para executar a cada envio de código.
+    # branches: ["**"]
+    # paths-ignore: ["**.md", ".claude/**", "LICENSES/**"]
+  # Desativado pelo custo. Retirar o comentário para poder executar pelo site do GitHub.
+  # workflow_dispatch:
 
 permissions:
   contents: read
@@ -40,9 +42,6 @@ jobs:
       # Instala a versão e os componentes de rust-toolchain.toml.
       - name: Instalar Rust
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Formatação
         if: matrix.system == 'Linux'
         run: cargo fmt --check

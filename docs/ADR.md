@@ -314,7 +314,7 @@ debug = "line-tables-only"
 - Relógio, gerador de IDs e disco são recebidos como dependência. `argio-domain`, `argio-catalog` e `argio-simulation` não acessam nenhum deles.
 - Preferir generics a `Box<dyn Trait>` quando o tipo for conhecido na compilação. Otimizações que dificultem a leitura exigem medição antes e depois.
 - `argio-storage` acessa o disco por uma trait, com implementação real e outra de testes que falha em cada etapa da gravação.
-- Integração contínua: `cargo fmt --check`, `cargo clippy --all-targets --all-features --locked -- -D warnings`, `cargo test --locked` e `cargo deny check`, configurado conforme a [ADR-011](#adr-011--auditoria-e-cadeia-de-suprimentos).
+- Integração contínua, somente em tags de versão por causa do custo, e no computador de quem desenvolve a cada mudança: `cargo fmt --check`, `cargo clippy --all-targets --all-features --locked -- -D warnings`, `cargo test --locked` e `cargo deny check`, configurado conforme a [ADR-011](#adr-011--auditoria-e-cadeia-de-suprimentos).
 
 **Testes**
 
