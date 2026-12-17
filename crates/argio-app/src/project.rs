@@ -1,13 +1,13 @@
 use crate::actions::{Action, ActionError};
 use crate::editor::{Batch, Edit, EditError, Editor, Selection};
-use crate::files::{ProjectFile, Saved};
+use crate::files::{Expected, ProjectFile, Saved};
 use crate::history::Revision;
 use crate::simulation::{Held, Simulation};
 use argio_catalog::{CheckedDocument, ElectricalRole, find};
 use argio_domain::{Change, ComponentId};
 use argio_simulation::{Halt, compile};
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 /// Identifica um estado de um projeto, inclusive entre projetos abertos um após o outro.
@@ -69,6 +69,15 @@ impl<F: FnMut() -> Uuid> Project<F> {
     /// Se o estado atual ainda não está no arquivo.
     pub fn has_unsaved_changes(&self) -> bool {
         self.saved != Some(self.editor.revision())
+    }
+
+    /// O que o destino deve conter para ser substituído. `replace` é a confirmação do usuário.
+    pub fn expected(&self, path: &Path, replace: bool) -> Expected {
+        match &self.file {
+            _ if replace => Expected::Anything,
+            Some(file) if file.path == path => Expected::Content(file.fingerprint),
+            Some(_) | None => Expected::Absent,
+        }
     }
 
     /// Registra que um estado foi gravado em um arquivo, mesmo que já não seja o atual.

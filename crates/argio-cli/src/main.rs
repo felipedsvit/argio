@@ -8,7 +8,7 @@ mod mcp;
 mod text;
 
 use argio_app::Project;
-use argio_app::files::{self, Expected};
+use argio_app::files;
 use argio_app::model::CheckedDocument;
 use argio_tools::{Operation, Problem, catalog, check, describe, edit, simulate};
 use clap::{Parser, Subcommand};
@@ -160,15 +160,15 @@ fn buttons(event: &str) -> Vec<String> {
 fn change(path: &Path, operations: &Path, create: bool) -> Result<argio_tools::Changed, Problem> {
     let operations = read_operations(operations)?;
     let new_id: fn() -> Uuid = Uuid::new_v4;
-    let (mut project, expected) = if create {
-        (Project::new(CheckedDocument::default(), new_id), Expected::Absent)
+    let mut project = if create {
+        Project::new(CheckedDocument::default(), new_id)
     } else {
         let (document, file) = open(path)?;
-        let expected = Expected::Content(file.fingerprint);
-        (Project::from_file(document, file, new_id), expected)
+        Project::from_file(document, file, new_id)
     };
     let changed = edit(&mut project, &operations)?;
     if create || project.has_unsaved_changes() {
+        let expected = project.expected(path, false);
         let saved = files::save(path, project.editor().document(), expected)
             .map_err(|error| Problem::save(&error))?;
         if saved.unconfirmed.is_some() {

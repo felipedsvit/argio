@@ -75,7 +75,7 @@ Pontos que não se percebem lendo um arquivo só:
 - Acesso ao disco para abrir e gravar passa pela trait `Disk`. Os testes usam `FaultyDisk` (`tests/common/mod.rs`) para fazer falhar cada operação, uma a uma. Uma etapa nova na gravação precisa entrar na trait e na lista esperada de `failure_at_any_step_should_keep_a_complete_file`.
 - `Saved::unconfirmed` preenchido significa que o conteúdo novo já está no destino, mas o projeto continua pendente.
 - A trava de recuperação é solta com `unlock()` explícito. Só fechar o arquivo falha de forma intermitente em Unix, porque um processo filho em criação herda a trava.
-- As funções bloqueiam por até segundos. A aplicação deve chamá-las na thread de E/S descrita na ADR-008, ainda não implementada.
+- As funções bloqueiam por até segundos. A janela só as alcança por `argio_app::workspace::Workspace`, que usa uma thread de E/S e entrega os resultados em `poll`. `argio_app::files` bloqueia, e é para a linha de comando.
 
 ## Branches
 

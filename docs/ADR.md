@@ -8,7 +8,7 @@
 
 O ArgIO deve editar e simular esquemas de comando em Windows, Linux e macOS. O catálogo prevê 19 categorias com necessidades distintas de desenho e simulação. A primeira versão precisa executar circuitos com relés, inclusive um circuito de selo, e preservar o esquema ao trocar de plataforma.
 
-Os registros abaixo propõem uma arquitetura para essa primeira versão. O repositório já contém o núcleo sem interface (domínio, catálogo, motor, formato, gravação atômica, cópias de recuperação, edição com histórico e controle da simulação), a linha de comando com o servidor MCP e uma janela mínima. Salvamento automático, interface e empacotamento ainda não foram implementados.
+Os registros abaixo propõem uma arquitetura para essa primeira versão. O repositório já contém o núcleo sem interface (domínio, catálogo, motor, formato, gravação atômica, cópias de recuperação, edição com histórico, controle da simulação e salvamento em outra thread), a linha de comando com o servidor MCP e uma janela mínima. Interface e empacotamento ainda não foram implementados.
 
 | ADR | Decisão | Estado |
 | --- | --- | --- |
@@ -63,7 +63,7 @@ Cada crate fica em `crates/<nome>`. A tabela indica como agrupar o código confo
 | `argio-catalog` | Descreve tipos, terminais, parâmetros, símbolos e papéis elétricos em dados independentes da interface. Valida referências de acordo com essas definições. | `definitions`, `electrical_role`, `symbols`, `validation` |
 | `argio-simulation` | Valida a execução, compila as redes, calcula estados e produz diagnósticos vinculados aos IDs do documento. | `compiler`, `network`, `engine`, `session`, `diagnostics` |
 | `argio-storage` | Converte arquivos versionados, mede a saída, protege a gravação e gerencia arquivos de recuperação e preferências locais. | `format`, `project`, `recovery`, `atomic_write`, `disk`, `fingerprint`, `migration`, `preferences` |
-| `argio-app` | Controla o documento ativo, recebe ações e coordena edições, histórico, sessão de simulação e pedidos de gravação. | `editor`, `actions`, `history`, `project`, `simulation`, `autosave` |
+| `argio-app` | Controla o documento ativo, recebe ações e coordena edições, histórico, sessão de simulação e pedidos de gravação. | `editor`, `actions`, `history`, `project`, `simulation`, `files`, `workspace`, `worker` |
 | `argio-desktop` | Interpreta gestos e atalhos, desenha o esquema, integra janelas e diálogos, fornece acessibilidade e traduz os textos. | `canvas`, `panels`, `dialogs`, `accessibility`, `i18n` |
 | `argio-tools` | Define as ferramentas para quem opera sem ponteiro: pedidos e resultados em JSON, referência por rótulo, códigos de problema e limite à pasta autorizada. | `assistant`, `edit`, `query`, `problem`, `reference`, `folder` |
 | `argio-cli` | Interpreta argumentos, atende o protocolo MCP e apresenta resultados em texto ou JSON. Gera o executável `argio`. | `main`, `text`, `mcp` |
@@ -292,13 +292,16 @@ O [formato `.aio` v1](formato/aio-v1.schema.json) e as cópias de recuperação 
 - Cada estado do histórico tem um número de revisão. Desfazer e refazer restauram o número correspondente, e uma edição nova cria um número nunca usado. Há alterações pendentes quando a revisão atual difere da última revisão gravada.
 - Ao terminar um salvamento, registrar como gravada a revisão da cópia, não a atual.
 - Havendo gravação em andamento, ou se a revisão atual já estiver na recuperação, pular o ciclo do salvamento automático.
+- Um salvamento pedido durante outro espera o primeiro terminar, pois o conteúdo esperado no arquivo depende dele. Só o último pedido em espera é mantido.
+- Se o projeto mudar enquanto outro arquivo é aberto, cancelar a abertura, para não descartar a mudança.
+- Se desfazer levar o projeto de volta ao que está no arquivo, apagar a cópia de recuperação.
 - Ao fechar, a janela continua respondendo enquanto a fila termina e oferece fechar sem esperar. Uma pasta de rede indisponível não pode prender o aplicativo.
 - Se a thread de E/S entrar em pânico, o canal se desconecta. A aplicação trata isso como falha de gravação, mantém as alterações pendentes e inicia outra thread. Manter `panic = "unwind"`.
 - A simulação roda na thread da interface. No protótipo, uma cadeia de 250 relés estabilizou em 3 ms, e uma de 2.499, em 228 ms. O primeiro valor atende com folga à meta de 100 ms. Se o [CA-13](PRD.md#cenários-de-aceite) não for atendido, movê-la para outra thread em nova ADR.
 
 **Alternativas e consequências** — Um `Mutex` em torno do documento faria a gravação disputar acesso com a edição. Copiar o documento a cada salvamento seria mais simples, mas faria a thread da interface pagar a cópia mesmo sem edição simultânea. Uma cópia custa memória, limitada pelo tamanho máximo do projeto. A meta de resposta vale para o projeto de referência, não para o tamanho máximo aceito.
 
-**Verificação** — Executar [CA-20 a CA-22 e CA-27](PRD.md#cenários-de-aceite). Em teste sem janela, substituir a função de notificação por um sinal de teste e conferir que o resultado já está disponível ao receber o aviso, tanto no sucesso quanto na falha.
+**Verificação** — Executar [CA-20 a CA-22 e CA-27](PRD.md#cenários-de-aceite). Os testes de `crates/argio-app/tests/workspace.rs` substituem a função de notificação por um sinal e só consultam o resultado depois do aviso, no sucesso e na falha. Falta conferir a resposta da janela.
 
 ## ADR-009 — Padrões de código e testes
 

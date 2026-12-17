@@ -9,6 +9,8 @@ pub mod files;
 mod history;
 mod project;
 mod simulation;
+mod worker;
+pub mod workspace;
 
 /// Tipos do documento e do catálogo usados pelas interfaces.
 pub mod model {
@@ -27,3 +29,4 @@ pub use argio_simulation::{Blocker, Halt, Warning};
 pub use history::Revision;
 pub use project::{Project, Version};
 pub use simulation::Simulation;
+pub use worker::Notify;

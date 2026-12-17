@@ -3,7 +3,7 @@
 //! As funções bloqueiam a thread que as chama e podem levar segundos (ADR-008).
 
 use argio_catalog::{CatalogError, CheckedDocument, check};
-use argio_storage::RealDisk;
+pub use argio_storage::{Disk, RealDisk};
 pub use argio_storage::{
     Expected, Fingerprint, OpenError as FileError, ReadError, SaveError, Saved,
 };
@@ -39,7 +39,14 @@ pub struct ProjectFile {
 ///
 /// [`OpenError`] se o arquivo não puder ser lido ou se o conteúdo for recusado.
 pub fn open(path: &Path) -> Result<(CheckedDocument, ProjectFile), OpenError> {
-    let (document, fingerprint) = argio_storage::open(&RealDisk, path)?;
+    open_on(&RealDisk, path)
+}
+
+pub(crate) fn open_on<D: Disk>(
+    disk: &D,
+    path: &Path,
+) -> Result<(CheckedDocument, ProjectFile), OpenError> {
+    let (document, fingerprint) = argio_storage::open(disk, path)?;
     Ok((check(document)?, ProjectFile { path: path.to_owned(), fingerprint }))
 }
 
@@ -53,5 +60,14 @@ pub fn save(
     document: &CheckedDocument,
     expected: Expected,
 ) -> Result<Saved, SaveError> {
-    argio_storage::save(&RealDisk, path, document.document(), expected)
+    save_on(&RealDisk, path, document, expected)
+}
+
+pub(crate) fn save_on<D: Disk>(
+    disk: &D,
+    path: &Path,
+    document: &CheckedDocument,
+    expected: Expected,
+) -> Result<Saved, SaveError> {
+    argio_storage::save(disk, path, document.document(), expected)
 }

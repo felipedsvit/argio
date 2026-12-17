@@ -1,7 +1,7 @@
 use crate::assistant::{New, Open, Save};
 use crate::{Assistant, Problem, Request, Scope, Tool, tools};
 use argio_app::Project;
-use argio_app::files::{self, EXTENSION, Expected};
+use argio_app::files::{self, EXTENSION};
 use argio_app::model::CheckedDocument;
 use serde_json::{Value, json};
 use std::ffi::OsStr;
@@ -123,11 +123,7 @@ impl Desk {
                 return Err(Problem::new("no_path", "this project was never saved; give a path"));
             }
         };
-        let expected = match file {
-            _ if *replace => Expected::Anything,
-            Some(file) if file.path == path => Expected::Content(file.fingerprint),
-            Some(_) | None => Expected::Absent,
-        };
+        let expected = self.project.expected(&path, *replace);
         let (document, version) =
             (self.project.editor().document().clone(), self.project.version());
         let saved =
