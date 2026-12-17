@@ -1,8 +1,10 @@
 //! Área de desenho: mostra o projeto e converte gestos e teclas em ações.
 
+mod keys;
+
 use crate::i18n::Texts;
 use crate::symbol::{self, Ink, State};
-use crate::view::{self, Hit, View, Xy, vec};
+use crate::view::{self, Hit, Spot, View, Xy, vec};
 use argio_app::editor::{Anchor, Edit, Selection, suggest_label};
 use argio_app::model::{
     Change, Component, ComponentId, Document, ElectricalRole, Endpoint, Point, Rotation, TypeKey,
@@ -97,6 +99,12 @@ pub struct Canvas {
     /// Ponto que deve ficar visível no próximo quadro, quando a área já for conhecida.
     reveal: Option<Xy>,
     preview: Option<Preview>,
+    /// O cursor de grade, quando está ligado.
+    cursor: Option<Xy>,
+    /// O terminal em foco pelo teclado.
+    terminal: Option<Endpoint>,
+    /// Se a última ação veio do teclado. A prévia e as dicas seguem o dispositivo em uso.
+    keyed: bool,
 }
 
 /// O desenho como ficaria depois de uma edição.
@@ -116,13 +124,18 @@ struct Palette {
     active: Color32,
 }
 
+/// A cor do que está em foco ou selecionado.
+pub fn accent(visuals: &Visuals) -> Color32 {
+    visuals.hyperlink_color
+}
+
 impl Palette {
     fn new(visuals: &Visuals) -> Self {
         Self {
             line: visuals.strong_text_color(),
             weak: visuals.text_color(),
             grid: visuals.weak_text_color().gamma_multiply(0.18),
-            accent: visuals.hyperlink_color,
+            accent: accent(visuals),
             problem: visuals.error_fg_color,
             active: if visuals.dark_mode {
                 Color32::from_rgb(150, 95, 0)
@@ -188,6 +201,8 @@ impl Canvas {
         self.navigate(ui, &response);
         let result = if project.simulation().is_some() {
             (self.gesture, self.tool) = (None, Tool::Select);
+            (self.cursor, self.terminal) = (None, None);
+            self.look_around(ui, &response, project.editor().document().document(), false);
             operate(&self.view, &self.selection, ui, &response, project)
         } else {
             let keys = self.keys(ui, &response, project);
@@ -204,6 +219,11 @@ impl Canvas {
         self.marked.retain(known);
         self.selection.junctions.retain(|id| document.junctions().contains_key(id));
         self.selection.wires.retain(|id| document.wires().contains_key(id));
+        // O terminal em foco é sempre do componente selecionado.
+        self.terminal.take_if(|end| match end {
+            Endpoint::Terminal(id, _) => !self.selection.components.contains(id),
+            Endpoint::Junction(_) => true,
+        });
         if let Tool::Wire(Some(Draft { from: Anchor::Existing(end), .. })) = &self.tool
             && view::position(document, end).is_none()
         {
@@ -232,55 +252,6 @@ impl Canvas {
         });
     }
 
-    fn keys(
-        &mut self,
-        ui: &Ui,
-        response: &Response,
-        project: &mut ActiveProject,
-    ) -> Result<(), ActionError> {
-        if !response.has_focus() {
-            return Ok(());
-        }
-        keep_keys(ui, response);
-        let pressed = |modifiers, key| ui.input_mut(|input| input.consume_key(modifiers, key));
-        if pressed(Modifiers::NONE, Key::Escape) {
-            self.gesture = None;
-            if self.tool == Tool::Select {
-                self.selection = Selection::default();
-            }
-            self.tool = Tool::Select;
-            self.marked.clear();
-        }
-        let back = pressed(Modifiers::SHIFT, Key::Tab);
-        if back || pressed(Modifiers::NONE, Key::Tab) {
-            self.select_next(project.editor().document().document(), back);
-        }
-        if pressed(Modifiers::NONE, Key::W) {
-            self.tool = Tool::Wire(None);
-        }
-        if pressed(Modifiers::NONE, Key::J) {
-            self.tool = Tool::Join;
-        }
-        if pressed(Modifiers::NONE, Key::R) {
-            self.rotate(project)?;
-        }
-        if pressed(Modifiers::NONE, Key::Delete) || pressed(Modifiers::NONE, Key::Backspace) {
-            self.remove(project)?;
-        }
-        for (key, (dx, dy)) in [
-            (Key::ArrowLeft, (-1, 0)),
-            (Key::ArrowRight, (1, 0)),
-            (Key::ArrowUp, (0, -1)),
-            (Key::ArrowDown, (0, 1)),
-        ] {
-            if pressed(Modifiers::NONE, key) && !self.selection.components.is_empty() {
-                let selection = self.selection.clone();
-                project.perform(&Action::Edit(Edit::Move { selection, dx, dy }))?;
-            }
-        }
-        Ok(())
-    }
-
     /// Gira o componente que está sendo inserido ou a seleção.
     pub fn rotate(&mut self, project: &mut ActiveProject) -> Result<(), ActionError> {
         if let Tool::Insert(_, rotation) = &mut self.tool {
@@ -300,30 +271,6 @@ impl Canvas {
         Ok(())
     }
 
-    fn select_next(&mut self, document: &Document, back: bool) {
-        let mut order: Vec<_> = document.components().iter().collect();
-        order.sort_by_key(|(id, component)| (component.label.as_str(), id.as_str()));
-        let current = order.iter().position(|(id, _)| self.selection.components.contains(*id));
-        let last = order.len().saturating_sub(1);
-        let next = match (current, back) {
-            (None, false) => 0,
-            (None, true) => last,
-            (Some(current), false) => {
-                if current == last {
-                    0
-                } else {
-                    current + 1
-                }
-            }
-            (Some(current), true) => current.checked_sub(1).unwrap_or(last),
-        };
-        if let Some((id, component)) = order.get(next) {
-            let components = [(*id).clone()].into();
-            self.selection = Selection { components, ..Selection::default() };
-            self.view.reveal((component.at.x(), component.at.y()));
-        }
-    }
-
     fn pointer(
         &mut self,
         ui: &Ui,
@@ -341,6 +288,9 @@ impl Canvas {
         });
         if lost {
             self.gesture = None;
+        }
+        if ui.input(|input| input.pointer.delta() != Vec2::ZERO) {
+            self.keyed = false;
         }
         let Some(at) = at else { return Ok(()) };
         if pressed && response.contains_pointer() {
@@ -363,29 +313,47 @@ impl Canvas {
         at: Pos2,
         modifiers: Modifiers,
     ) -> Result<(), ActionError> {
-        let document = project.editor().document().document();
         self.marked.clear();
+        (self.keyed, self.terminal) = (false, None);
+        if self.tool == Tool::Select {
+            self.select(project.editor().document().document(), at, modifiers);
+            return Ok(());
+        }
+        if self.tool == Tool::Wire(None) {
+            self.gesture = Some(Gesture::Wire { start: at });
+        }
+        self.act(project, self.view.spot(at), modifiers.shift)
+    }
+
+    /// Usa a ferramenta atual em um lugar. Com `again`, a de inserir continua na mão.
+    fn act(
+        &mut self,
+        project: &mut ActiveProject,
+        spot: Spot,
+        again: bool,
+    ) -> Result<(), ActionError> {
+        let document = project.editor().document().document();
         match std::mem::take(&mut self.tool) {
             Tool::Insert(kind, rotation) => {
                 let Some(label) = suggest_label(document, &kind) else { return Ok(()) };
-                let place = self.view.snap(at);
-                let insert = Edit::Insert { kind: kind.clone(), label, at: place, rotation };
-                self.selection = project.perform(&Action::Edit(insert))?;
-                if modifiers.shift {
+                let insert = Edit::Insert { kind: kind.clone(), label, at: spot.snap(), rotation };
+                let inserted = project.perform(&Action::Edit(insert));
+                // Depois de uma recusa, dá para tentar em outro lugar.
+                if again || inserted.is_err() {
                     self.tool = Tool::Insert(kind, rotation);
                 }
+                self.selection = inserted?;
             }
             Tool::Wire(None) => {
-                let (from, start) = view::anchor(document, &self.view, at);
+                let (from, start) = view::anchor(document, spot);
                 self.tool = Tool::Wire(Some(Draft { from, start, bends: vec![] }));
-                self.gesture = Some(Gesture::Wire { start: at });
             }
-            Tool::Wire(Some(draft)) => self.extend_wire(project, draft, at)?,
+            Tool::Wire(Some(draft)) => self.extend_wire(project, draft, spot)?,
             Tool::Join => {
-                let (_, (x, y)) = view::anchor(document, &self.view, at);
+                let (_, (x, y)) = view::anchor(document, spot);
                 self.selection = project.perform(&Action::Edit(Edit::Join(view::point((x, y)))))?;
             }
-            Tool::Select => self.select(document, at, modifiers),
+            Tool::Select => {}
         }
         Ok(())
     }
@@ -393,7 +361,7 @@ impl Canvas {
     fn select(&mut self, document: &Document, at: Pos2, modifiers: Modifiers) {
         let start = self.view.to_drawing(at);
         let add = modifiers.shift || modifiers.command;
-        let hit = view::hit(document, &self.view, at);
+        let hit = view::hit(document, self.view.spot(at));
         let mut picked = Selection::default();
         match hit {
             Some(Hit::Terminal(end, place)) => {
@@ -413,6 +381,13 @@ impl Canvas {
                 return;
             }
         };
+        if self.choose(picked, add) {
+            self.gesture = Some(Gesture::Move { start, delta: (0, 0) });
+        }
+    }
+
+    /// Muda a seleção. Devolve se o que foi escolhido ficou nela.
+    fn choose(&mut self, picked: Selection, add: bool) -> bool {
         let Selection { components, junctions, wires } = &self.selection;
         let already = picked.components.is_subset(components)
             && picked.junctions.is_subset(junctions)
@@ -422,14 +397,14 @@ impl Canvas {
                 self.selection.components.retain(|id| !picked.components.contains(id));
                 self.selection.junctions.retain(|id| !picked.junctions.contains(id));
                 self.selection.wires.retain(|id| !picked.wires.contains(id));
-                return;
+                return false;
             }
             (true, false) => extend(&mut self.selection, picked),
             // Arrastar um elemento já selecionado leva a seleção inteira.
             (false, true) => {}
             (false, false) => self.selection = picked,
         }
-        self.gesture = Some(Gesture::Move { start, delta: (0, 0) });
+        true
     }
 
     fn release(
@@ -454,7 +429,7 @@ impl Canvas {
                 if start.distance(at) > DRAG
                     && let Tool::Wire(Some(draft)) = std::mem::take(&mut self.tool)
                 {
-                    self.extend_wire(project, draft, at)?;
+                    self.extend_wire(project, draft, self.view.spot(at))?;
                 }
             }
         }
@@ -467,13 +442,13 @@ impl Canvas {
         &mut self,
         project: &mut ActiveProject,
         draft: Draft,
-        at: Pos2,
+        spot: Spot,
     ) -> Result<(), ActionError> {
         let document = project.editor().document().document();
-        let (to, place) = view::anchor(document, &self.view, at);
+        let (to, place) = view::anchor(document, spot);
         let last = draft.bends.last().copied().unwrap_or(draft.start);
-        let empty = matches!(to, Anchor::At(_))
-            && !matches!(view::hit(document, &self.view, at), Some(Hit::Wire(_)));
+        let empty =
+            matches!(to, Anchor::At(_)) && !matches!(view::hit(document, spot), Some(Hit::Wire(_)));
         if place == draft.start && draft.bends.is_empty() {
             self.tool = Tool::Wire(Some(draft));
             return Ok(());
@@ -507,21 +482,21 @@ impl Canvas {
         self.preview.as_ref()?.document.as_ref()
     }
 
-    /// A edição que aconteceria se o botão fosse solto ou clicado agora.
-    fn planned(&self, document: &Document, at: Pos2) -> Option<Edit> {
+    /// A edição que aconteceria se o botão fosse solto ou clicado agora, ou com `Enter`.
+    fn planned(&self, document: &Document, spot: Spot) -> Option<Edit> {
         match (&self.gesture, &self.tool) {
             (Some(Gesture::Move { delta: (0, 0), .. }), _) => None,
             (Some(Gesture::Move { delta: (dx, dy), .. }), _) => {
                 Some(Edit::Move { selection: self.selection.clone(), dx: *dx, dy: *dy })
             }
             (_, Tool::Wire(Some(draft))) => {
-                let (to, place) = view::anchor(document, &self.view, at);
+                let (to, place) = view::anchor(document, spot);
                 (place != draft.start).then(|| draft.connect(to, place))
             }
             (_, Tool::Insert(kind, rotation)) => {
                 let label = suggest_label(document, kind)?;
                 let (kind, rotation) = (kind.clone(), *rotation);
-                Some(Edit::Insert { kind, label, at: self.view.snap(at), rotation })
+                Some(Edit::Insert { kind, label, at: spot.snap(), rotation })
             }
             (_, Tool::Wire(None) | Tool::Join | Tool::Select) => None,
         }
@@ -544,9 +519,14 @@ impl Canvas {
             let pointer = ui.input(|input| input.pointer.latest_pos());
             // Um gesto que sai da área continua valendo ao soltar, então a prévia também.
             let follows = |at: &Pos2| self.gesture.is_some() || self.view.area().contains(*at);
-            let pointer = pointer.filter(follows);
+            let pointer = pointer.filter(|at| !self.keyed && follows(at));
             let base = Arc::clone(project.editor().document());
-            let planned = pointer.and_then(|at| self.planned(base.document(), at));
+            let spot = if self.keyed {
+                self.place(base.document()).map(Spot::exact)
+            } else {
+                pointer.map(|at| self.view.spot(at))
+            };
+            let planned = spot.and_then(|spot| self.planned(base.document(), spot));
             let live = self.selection.components.len() <= LIVE
                 || !matches!(planned, Some(Edit::Move { .. }));
             let shown = match &planned {
@@ -563,6 +543,7 @@ impl Canvas {
             if let Some(at) = pointer {
                 self.paint_tool(ui, response, &painter, &palette, base.document(), at);
             }
+            self.paint_focus(&painter, &palette, base.document());
         }
         if response.has_focus() {
             let stroke = Stroke::new(2.0, palette.accent);
@@ -753,13 +734,13 @@ impl Canvas {
         match &self.tool {
             Tool::Insert(..) => ui.set_cursor_icon(CursorIcon::Crosshair),
             Tool::Wire(_) | Tool::Join => {
-                ring(view::anchor(document, &self.view, at).1);
+                ring(view::anchor(document, self.view.spot(at)).1);
                 ui.set_cursor_icon(CursorIcon::Crosshair);
             }
             Tool::Select => {
                 if self.gesture.is_none()
                     && response.hovered()
-                    && let Some(Hit::Terminal(_, place)) = view::hit(document, &self.view, at)
+                    && let Some(Hit::Terminal(_, place)) = view::hit(document, self.view.spot(at))
                 {
                     ring(place);
                 }

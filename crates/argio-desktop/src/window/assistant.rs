@@ -1,6 +1,7 @@
 //! O assistente de IA conectado à janela (ADR-015).
 
 use super::Window;
+use super::focus::{Region, picked};
 use crate::i18n::Texts;
 use argio_app::files::{Disk, SaveError};
 use argio_tools::live::{Host, Visitor};
@@ -153,7 +154,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 return;
             };
             let mut accepting = live.host.is_accepting();
-            if ui.checkbox(&mut accepting, texts.accept_assistants()).changed() {
+            if picked(&ui.checkbox(&mut accepting, texts.accept_assistants())) {
                 live.host.set_accepting(accepting);
             }
             ui.label(texts.assistants_need_permission());
@@ -194,7 +195,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         }
         let host = &live.host;
         let frame = Frame::new().fill(ui.visuals().faint_bg_color).inner_margin(8);
-        Panel::top("permissao").frame(frame).show(ui, |ui| {
+        let banner = Panel::top("permissao").frame(frame).show(ui, |ui| {
             ui.strong(if write {
                 texts.permission_to_save(&name)
             } else {
@@ -211,6 +212,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 }
             });
         });
+        self.region(Region::Permission, &banner.response);
     }
 }
 

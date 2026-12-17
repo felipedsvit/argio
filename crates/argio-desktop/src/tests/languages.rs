@@ -130,9 +130,15 @@ fn choice_that_could_not_be_saved_should_still_apply_and_be_reported() {
     assert!(screen.shows("The choice was not saved and only applies to this session."));
 }
 
-/// Troca o idioma sem o mouse: `Tab` até o menu, `Enter` para abrir, `Tab` até a opção.
+/// Troca o idioma sem o mouse: `F6` até os menus, `Tab` até o menu, `Enter` para abrir, `Tab` até a opção.
 fn choose_with_keys(screen: &mut Screen, option: &str) {
     let texts = screen.harness.state().texts();
+    for _ in 0..8 {
+        if screen.harness.get_by_label(texts.menu_file()).is_focused() {
+            break;
+        }
+        screen.key(Modifiers::NONE, Key::F6);
+    }
     for step in [texts.menu_preferences(), texts.menu_language(), option] {
         let focused =
             |screen: &Screen| screen.harness.get_all_by_label(step).any(|node| node.is_focused());
@@ -224,7 +230,12 @@ fn ca_16_visible_diagnosis_should_change_language_at_200_percent() {
 const MINIMUM: Vec2 = vec2(720.0, 480.0);
 
 /// Mostra as telas principais e chama `look` em cada uma.
-fn tour(language: Language, size: Vec2, scale: f32, mut look: impl FnMut(&mut Screen, &str)) {
+pub(super) fn tour(
+    language: Language,
+    size: Vec2,
+    scale: f32,
+    mut look: impl FnMut(&mut Screen, &str),
+) {
     let mut screen = Screen::empty();
     choose(&mut screen, language.name());
     screen.harness.set_pixels_per_point(scale).set_size(size);

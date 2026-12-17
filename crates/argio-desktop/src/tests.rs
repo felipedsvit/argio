@@ -1,7 +1,9 @@
 //! Cenários de aceite e uso da janela, sem tela.
 
 mod assistant;
+mod contrast;
 mod disk;
+mod keyboard;
 mod languages;
 
 use crate::canvas::{Canvas, Tool};
@@ -65,6 +67,7 @@ fn window_in(
     let mut harness = Harness::builder()
         .with_size(Vec2::new(1100.0, 720.0))
         .build_ui_state(show, Window::new(workspace, None, None, language, Some(preferences)));
+    crate::theme::apply(&harness.ctx);
     harness.run();
     harness
 }

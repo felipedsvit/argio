@@ -187,6 +187,8 @@ messages! {
         unlinked energized lit locked
         ready no_problems
         hint_insert hint_wire_start hint_wire_end hint_join hint_press hint_select
+        hint_insert_keys hint_wire_start_keys hint_wire_end_keys hint_join_keys hint_press_keys
+        hint_select_keys
         saving opening saved saved_unconfirmed open_cancelled no_recovery preferences_not_saved
         untitled project_file cancel close
         unsaved_title dont_save replace_title replace

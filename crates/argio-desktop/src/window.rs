@@ -1,6 +1,7 @@
 //! A janela: menus, painéis, diálogos e o andamento dos pedidos.
 
 mod assistant;
+mod focus;
 
 use crate::canvas::{Canvas, Tool};
 use crate::i18n::{Choice, Language, Texts};
@@ -19,8 +20,11 @@ use argio_tools::{Code, Element, Problem, Report, check, problems};
 use assistant::Live;
 use eframe::egui::{
     Button, CentralPanel, ComboBox, Context, Frame, Id, Key, KeyboardShortcut, MenuBar, Modal,
-    Modifiers, Panel, RichText, ScrollArea, Sense, TextEdit, Ui, ViewportCommand, vec2,
+    Modifiers, Panel, PointerButton, Rect, Response, RichText, ScrollArea, Sense, TextEdit, Ui,
+    ViewportCommand, vec2,
 };
+use focus::{Held, Region, picked};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -93,6 +97,11 @@ pub struct Window<D = RealDisk> {
     closed: bool,
     /// O título já enviado. Cada envio pede um quadro novo, e repeti-lo não deixaria parar.
     shown_title: String,
+    /// Onde cada painel está, para o `F6`.
+    regions: BTreeMap<Region, Rect>,
+    held: Held,
+    /// Se o catálogo deve receber o foco quando for desenhado.
+    enter_catalog: bool,
 }
 
 const fn shortcut(modifiers: Modifiers, key: Key) -> KeyboardShortcut {
@@ -107,6 +116,8 @@ const UNDO: KeyboardShortcut = shortcut(Modifiers::COMMAND, Key::Z);
 const REDO: KeyboardShortcut = shortcut(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
 const START: KeyboardShortcut = shortcut(Modifiers::NONE, Key::F5);
 const STOP: KeyboardShortcut = shortcut(Modifiers::SHIFT, Key::F5);
+const INSERT: KeyboardShortcut = shortcut(Modifiers::NONE, Key::Insert);
+const INSERT_LETTER: KeyboardShortcut = shortcut(Modifiers::NONE, Key::A);
 
 impl<D: Disk + Send + Sync + 'static> Window<D> {
     /// `failure` é o motivo de não haver cópias de recuperação, se for o caso.
@@ -136,6 +147,9 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             closing: false,
             closed: false,
             shown_title: String::new(),
+            regions: BTreeMap::new(),
+            held: Held::default(),
+            enter_catalog: false,
         }
     }
 
@@ -341,26 +355,29 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         self.close_if_asked(ui);
         if self.dialog.is_none() && self.workspace.recoverable().is_empty() && !self.closing {
             self.shortcuts(ui);
+            self.switch_panels(ui);
         }
         self.update_report();
-        Panel::top("menus").show(ui, |ui| self.menus(ui));
+        self.regions.clear();
+        let menus = Panel::top("menus").show(ui, |ui| self.menus(ui)).response;
+        self.region(Region::Menus, &menus);
         self.permission(ui);
-        Panel::bottom("estado").show(ui, |ui| self.status_bar(ui));
+        let status = Panel::bottom("estado").show(ui, |ui| self.status_bar(ui)).response;
+        self.region(Region::Status, &status);
         if self.show_problems {
-            Panel::bottom("problemas")
-                .resizable(true)
-                .default_size(110.0)
-                .show(ui, |ui| self.problem_list(ui));
+            // Uma altura que a pessoa mudasse só com o mouse ficaria fora do alcance do teclado.
+            let height = (ui.available_height() / 6.0).max(110.0);
+            let problems = Panel::bottom("problemas").resizable(false).exact_size(height);
+            let problems = problems.show(ui, |ui| self.problem_list(ui)).response;
+            self.region(Region::Problems, &problems);
         }
-        Panel::left("componentes")
-            .resizable(false)
-            .exact_size(150.0)
-            .show(ui, |ui| ScrollArea::vertical().show(ui, |ui| self.catalog(ui)));
-        Panel::right("propriedades")
-            .resizable(false)
-            .exact_size(210.0)
-            .show(ui, |ui| self.properties(ui));
-        CentralPanel::no_frame().show(ui, |ui| {
+        let catalog = Panel::left("componentes").resizable(false).exact_size(150.0);
+        let catalog = catalog.show(ui, |ui| ScrollArea::vertical().show(ui, |ui| self.catalog(ui)));
+        self.region(Region::Catalog, &catalog.response);
+        let properties = Panel::right("propriedades").resizable(false).exact_size(210.0);
+        let properties = properties.show(ui, |ui| self.properties(ui)).response;
+        self.region(Region::Properties, &properties);
+        let canvas = CentralPanel::no_frame().show(ui, |ui| {
             let simulating = self.project().simulation().map(|found| found.number());
             let result = self.canvas.show(ui, self.workspace.project_mut(), self.texts);
             if let Some(error) = result {
@@ -369,7 +386,9 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 self.refused.clear();
             }
         });
+        self.region(Region::Canvas, &canvas.response);
         self.dialogs(ui);
+        self.show_focus(ui);
         let title = self.title();
         if title != self.shown_title {
             self.shown_title.clone_from(&title);
@@ -406,10 +425,15 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         } else if pressed(STOP) {
             self.perform(&Action::Stop);
         } else if pressed(START) {
+            self.canvas.use_keys();
             self.start();
         }
         // Em um campo de texto, desfazer vale para o texto.
         if !ui.ctx().text_edit_focused() {
+            let drawing = ui.memory(|memory| memory.has_focus(Canvas::id()));
+            if pressed(INSERT) || (drawing && pressed(INSERT_LETTER)) {
+                self.enter_catalog = true;
+            }
             if pressed(REDO) {
                 self.perform(&Action::Redo);
             } else if pressed(UNDO) {
@@ -426,6 +450,8 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         if self.report_is_old() {
             let report = check(self.project().editor().document());
             self.report = Some((self.project().version(), report));
+            // O que estava apontado pode já estar resolvido.
+            self.canvas.marked.clear();
         }
     }
 
@@ -439,7 +465,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             let item = |ui: &mut Ui, enabled, text: &str, shortcut: Option<KeyboardShortcut>| {
                 let hint = shortcut.map(|shortcut| keys(ui, shortcut));
                 let button = Button::new(text).shortcut_text(hint.unwrap_or_default());
-                ui.add_enabled(enabled, button).clicked()
+                picked(&ui.add_enabled(enabled, button))
             };
             ui.menu_button(texts.menu_file(), |ui| {
                 if item(ui, true, texts.new_project(), Some(NEW)) {
@@ -510,7 +536,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 for (manual, name) in
                     [(None, self.texts.follow_system())].into_iter().chain(languages)
                 {
-                    if ui.radio(self.language.manual == manual, name).clicked() {
+                    if picked(&ui.radio(self.language.manual == manual, name)) {
                         self.choose_language(manual);
                     }
                 }
@@ -546,15 +572,15 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 self.show_problems = !self.show_problems;
             }
             ui.separator();
-            let hint = match &self.canvas.tool {
-                Tool::Insert(..) => texts.hint_insert(),
-                Tool::Wire(None) => texts.hint_wire_start(),
-                Tool::Wire(Some(_)) => texts.hint_wire_end(),
-                Tool::Join => texts.hint_join(),
-                Tool::Select if running => texts.hint_press(),
-                Tool::Select => texts.hint_select(),
+            let (pointer, keys) = match &self.canvas.tool {
+                Tool::Insert(..) => (texts.hint_insert(), texts.hint_insert_keys()),
+                Tool::Wire(None) => (texts.hint_wire_start(), texts.hint_wire_start_keys()),
+                Tool::Wire(Some(_)) => (texts.hint_wire_end(), texts.hint_wire_end_keys()),
+                Tool::Join => (texts.hint_join(), texts.hint_join_keys()),
+                Tool::Select if running => (texts.hint_press(), texts.hint_press_keys()),
+                Tool::Select => (texts.hint_select(), texts.hint_select_keys()),
             };
-            ui.label(hint);
+            ui.label(if self.canvas.is_keyed() { keys } else { pointer });
             let status = if self.workspace.is_saving() {
                 Some(texts.saving())
             } else if self.workspace.is_opening() {
@@ -590,7 +616,9 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 } else {
                     format!("{elements}: {explained}")
                 };
-                if ui.selectable_label(false, line).clicked() {
+                let response = ui.selectable_label(false, line);
+                follow_focus(&response);
+                if response.clicked() {
                     let document = self.project().editor().document().clone();
                     self.canvas.point_out(document.document(), components(&problem.elements));
                 }
@@ -631,11 +659,10 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                     ui.selectable_label(chosen, name)
                 })
                 .inner;
-            if response.clicked() {
-                self.canvas.tool =
-                    if chosen { Tool::Select } else { Tool::Insert(kind, Rotation::R0) };
-                ui.memory_mut(|memory| memory.request_focus(Canvas::id()));
+            if std::mem::take(&mut self.enter_catalog) {
+                response.request_focus();
             }
+            self.take_up(ui, &response, chosen, Tool::Insert(kind, Rotation::R0));
         }
         ui.separator();
         let wiring = matches!(self.canvas.tool, Tool::Wire(_));
@@ -645,10 +672,20 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             (joining, self.texts.junction(), Tool::Join),
         ];
         for (chosen, name, tool) in tools {
-            if ui.selectable_label(chosen, name).clicked() {
-                self.canvas.tool = if chosen { Tool::Select } else { tool };
-                ui.memory_mut(|memory| memory.request_focus(Canvas::id()));
-            }
+            let response = ui.selectable_label(chosen, name);
+            self.take_up(ui, &response, chosen, tool);
+        }
+    }
+
+    /// Pega a ferramenta clicada, ou larga a que já estava na mão, e volta ao desenho.
+    fn take_up(&mut self, ui: &Ui, response: &Response, chosen: bool, tool: Tool) {
+        follow_focus(response);
+        if response.clicked() {
+            let keyed = !response.clicked_by(PointerButton::Primary);
+            self.canvas.take_up(if chosen { Tool::Select } else { tool }, keyed);
+            // O desenho vem depois neste quadro, e o mesmo `Enter` já usaria a ferramenta.
+            ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
+            ui.memory_mut(|memory| memory.request_focus(Canvas::id()));
         }
     }
 
@@ -741,26 +778,38 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         coils.sort();
         let label = |id: &ComponentId| coils.iter().find(|(_, coil)| coil == id);
         let shown = current.and_then(label).map_or(self.texts.no_coil(), |(label, _)| label);
-        let mut picked = None;
-        ComboBox::from_label(self.texts.coil()).selected_text(shown).width(100.0).show_ui(
-            ui,
-            |ui| {
-                if ui.selectable_label(current.is_none(), self.texts.no_coil()).clicked() {
-                    picked = Some(None);
+        let mut chosen = None;
+        let mut focused = false;
+        let list = ComboBox::from_label(self.texts.coil()).selected_text(shown).width(100.0);
+        let list = list.show_ui(ui, |ui| {
+            let mut offer = |id: Option<&ComponentId>, label: &str| {
+                let item = ui.selectable_label(current == id, label);
+                if picked(&item) {
+                    focused = item.has_focus();
+                    chosen = Some(id.cloned());
                 }
-                for (label, id) in &coils {
-                    if ui.selectable_label(current == Some(id), label).clicked() {
-                        picked = Some(Some(id.clone()));
-                    }
-                }
-            },
-        );
-        if let Some(coil) = picked {
+            };
+            offer(None, self.texts.no_coil());
+            for (label, id) in &coils {
+                offer(Some(id), label);
+            }
+        });
+        // O item em foco some junto com a lista.
+        if focused {
+            list.response.request_focus();
+        }
+        if let Some(coil) = chosen {
             self.perform(&Action::Edit(Edit::Link { contact: contact.clone(), coil }));
         }
     }
 
     fn dialogs(&mut self, ui: &Ui) {
+        let open = if self.closing {
+            !self.workspace.is_idle()
+        } else {
+            self.dialog.is_some() || !self.workspace.recoverable().is_empty()
+        };
+        self.hold_focus(ui, open);
         if self.closing {
             if !self.workspace.is_idle() {
                 self.finishing(ui);
@@ -783,22 +832,22 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 Dialog::Unsaved(next) => {
                     ui.heading(texts.unsaved_title());
                     ui.label(texts.unsaved_body(&self.name()));
-                    buttons(ui, &[texts.save(), texts.dont_save(), texts.cancel()]).map(|choice| {
-                        match choice {
+                    buttons(ui, &[texts.save(), texts.dont_save(), texts.cancel()], 0).map(
+                        |choice| match choice {
                             0 => {
                                 self.after_save = Some(next.clone());
                                 self.save();
                             }
                             1 => self.proceed(next.clone()),
                             _ => {}
-                        }
-                    })
+                        },
+                    )
                 }
                 Dialog::Replace(path, reason) => {
                     ui.heading(texts.replace_title());
                     ui.label(texts.problem(*reason));
                     ui.label(RichText::new(path.display().to_string()).weak());
-                    buttons(ui, &[texts.replace(), texts.cancel()]).map(|choice| {
+                    buttons(ui, &[texts.replace(), texts.cancel()], 1).map(|choice| {
                         if choice == 0 {
                             self.workspace.save(path.clone(), true);
                         }
@@ -809,11 +858,11 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                     if let Some(path) = path {
                         ui.label(RichText::new(path.display().to_string()).weak());
                     }
-                    buttons(ui, &[texts.close()]).map(|_| ())
+                    buttons(ui, &[texts.close()], 0).map(|_| ())
                 }
                 Dialog::DamagedCopy => {
                     ui.label(texts.copy_not_recovered());
-                    buttons(ui, &[texts.close()]).map(|_| ())
+                    buttons(ui, &[texts.close()], 0).map(|_| ())
                 }
             }
         });
@@ -832,20 +881,33 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             ui.set_max_width(440.0);
             ui.heading(texts.recovery_title());
             ui.label(texts.recovery_body());
-            for (index, (name, usable)) in copies.iter().enumerate() {
-                Frame::group(ui.style()).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(name);
-                        if ui.add_enabled(*usable, Button::new(texts.recover())).clicked() {
-                            self.proceed(Next::Recover(index));
-                        }
-                        if ui.button(texts.discard()).clicked() {
-                            self.workspace.discard(index);
-                        }
+            // Muitas cópias rolam, para que os botões continuem na tela.
+            let height = (ui.ctx().content_rect().height() - 160.0).max(80.0);
+            ScrollArea::vertical().max_height(height).show(ui, |ui| {
+                for (index, (name, usable)) in copies.iter().enumerate() {
+                    Frame::group(ui.style()).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(name);
+                            let recover = ui.add_enabled(*usable, Button::new(texts.recover()));
+                            if *usable {
+                                start_at(&recover);
+                            }
+                            follow_focus(&recover);
+                            if recover.clicked() {
+                                self.proceed(Next::Recover(index));
+                            }
+                            let discard = ui.button(texts.discard());
+                            follow_focus(&discard);
+                            if discard.clicked() {
+                                self.workspace.discard(index);
+                            }
+                        });
                     });
-                });
-            }
-            if ui.button(texts.decide_later()).clicked() {
+                }
+            });
+            let later = ui.button(texts.decide_later());
+            start_at(&later);
+            if later.clicked() {
                 self.workspace.postpone();
             }
         });
@@ -870,6 +932,14 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
     /// Mostra um aviso na barra de estado.
     pub fn notify(&mut self, notice: fn(Texts) -> &'static str) {
         self.status = Some(notice);
+    }
+
+    /// O terminal em foco pelo teclado, como `K1.A1`.
+    pub fn focused_terminal(&self) -> Option<String> {
+        let argio_app::model::Endpoint::Terminal(id, name) = self.canvas.terminal()? else {
+            return None;
+        };
+        Some(format!("{}.{}", self.document().components()[id].label, name.as_str()))
     }
 
     pub fn welcome(&mut self, host: Host) {
@@ -911,6 +981,20 @@ fn describe_copy(copy: &Abandoned, texts: Texts) -> (String, bool) {
     }
 }
 
+/// Rola a lista até o que acabou de receber o foco.
+fn follow_focus(response: &Response) {
+    if response.gained_focus() {
+        response.scroll_to_me(None);
+    }
+}
+
+/// Dá o foco a um botão se nada no diálogo o tiver.
+fn start_at(button: &Response) {
+    if button.ctx.memory(|memory| memory.focused()).is_none() {
+        button.request_focus();
+    }
+}
+
 fn age(elapsed: Duration, texts: Texts) -> String {
     let minutes = usize::try_from(elapsed.as_secs() / 60).unwrap_or(usize::MAX);
     match minutes {
@@ -948,13 +1032,18 @@ fn components<'a>(
     elements.filter_map(|element| element.id.as_str().try_into().ok()).collect()
 }
 
-/// Botões de um diálogo, com a ação principal primeiro. Devolve o escolhido.
-fn buttons(ui: &mut Ui, names: &[&str]) -> Option<usize> {
+/// Botões de um diálogo, com a ação principal primeiro. O foco começa no de número `first`. Devolve
+/// o escolhido.
+fn buttons(ui: &mut Ui, names: &[&str], first: usize) -> Option<usize> {
     ui.add_space(8.0);
     ui.horizontal(|ui| {
         let mut chosen = None;
         for (index, name) in names.iter().enumerate() {
-            if ui.button(*name).clicked() {
+            let button = ui.button(*name);
+            if index == first {
+                start_at(&button);
+            }
+            if button.clicked() {
                 chosen = Some(index);
             }
         }

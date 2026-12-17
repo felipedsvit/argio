@@ -8,7 +8,7 @@
 
 O ArgIO deve editar e simular esquemas de comando em Windows, Linux e macOS. O catálogo prevê 19 categorias com necessidades distintas de desenho e simulação. A primeira versão precisa executar circuitos com relés, inclusive um circuito de selo, e preservar o esquema ao trocar de plataforma.
 
-Os registros abaixo propõem uma arquitetura para essa primeira versão. O repositório já contém o núcleo sem interface (domínio, catálogo, motor, formato, gravação atômica, cópias de recuperação, edição com histórico, controle da simulação e salvamento em outra thread), a linha de comando com o servidor MCP e uma janela que edita, simula, abre, salva e atende um assistente de IA. A janela está em português do Brasil, espanhol e inglês. O uso completo pelo teclado, o leitor de tela e o empacotamento ainda não foram implementados.
+Os registros abaixo propõem uma arquitetura para essa primeira versão. O repositório já contém o núcleo sem interface (domínio, catálogo, motor, formato, gravação atômica, cópias de recuperação, edição com histórico, controle da simulação e salvamento em outra thread), a linha de comando com o servidor MCP e uma janela que edita, simula, abre, salva e atende um assistente de IA. A janela está em português do Brasil, espanhol e inglês. Ela pode ser usada só com o teclado. O leitor de tela e o empacotamento ainda não foram implementados.
 
 | ADR | Decisão | Estado |
 | --- | --- | --- |
@@ -131,6 +131,14 @@ Shift+clique trava um botão. Quando a janela perde o foco ou o ponteiro é solt
 
 **Entradas** — `argio-app` define o `enum Action` em termos de operações como inserir uma junção, desfazer e acionar um botão. `argio-desktop` converte gestos e teclas nessas ações conforme o foco no desenho, campo de texto, simulação ou diálogo. Atalhos de um único caractere só valem com o foco na área de desenho. O desktop ignora a repetição automática de tecla nos acionamentos.
 
+**Teclado** — O teclado escolhe um lugar do desenho e usa nele as mesmas ferramentas do ponteiro, com as mesmas regras e recusas. O lugar é o terminal em foco ou o cursor de grade.
+
+- `Tab` segue a ordem dos rótulos, e não a posição. Depois de cada componente vêm os terminais dele. O cursor, se estiver ligado, acompanha. Na simulação, só os componentes contam.
+- O teclado só alcança o que está exatamente no ponto escolhido. A tolerância do ponteiro faria o cursor pegar o vizinho.
+- O foco sempre está em algum lugar. Sem outro dono, é da área de desenho. Um diálogo o recebe na resposta que não perde trabalho e o devolve ao fechar. O pedido de um assistente aparece sem tirar o foco de onde a pessoa está.
+- Uma altura de painel que só o mouse ajusta não teria caminho pelo teclado. O painel de pendências tem altura fixa, proporcional à janela, e rola.
+- As cores padrão do `egui` não alcançam o contraste do [PRD](PRD.md#teclado-e-acessibilidade) no texto secundário nem, no tema claro, no foco e nos avisos. `argio-desktop/src/theme.rs` corrige essas, e um teste mede o que foi pintado nas telas principais, nos dois temas.
+
 A aplicação mantém, para cada botão, o conjunto de origens ativas (ponteiro, teclado e trava). O botão está pressionado enquanto o conjunto não for vazio, e o motor só recebe evento quando esse resultado muda. As ações de simulação e de preferência de idioma ficam fora do histórico de edição.
 
 `Project` reúne o editor e a simulação. `Project::perform`, que recebe uma `Action`, e `Project::batch`, para edições em lote, são os únicos caminhos para alterar o projeto aberto, de modo que o bloqueio da edição durante a simulação fica em um só lugar.
@@ -247,7 +255,7 @@ Todos os pacotes incluem as mesmas traduções. O protótipo com `egui` (ADR-010
 
 **Primeiro marco: protótipo gráfico** — Antes de implementar `argio-desktop`, validar a biblioteca escolhida na [ADR-010](#adr-010--interface-com-egui-0381) em um protótipo descartável. O núcleo sem interface pode ser desenvolvido em paralelo.
 
-A janela foi escrita direto em `argio-desktop`, sem o protótipo separado, e só foi executada em Linux. Os itens da verificação da ADR-010 continuam pendentes em Windows e macOS. Também faltam os três idiomas, o uso completo pelo teclado e o leitor de tela. Os diálogos de abrir e salvar usam `rfd`, criado na thread da janela, como o macOS exige, e esperado em outra com `pollster`. Os testes da janela usam `egui_kittest`, na mesma versão do `egui`, e rodam sem tela.
+A janela foi escrita direto em `argio-desktop`, sem o protótipo separado, e só foi executada em Linux. Os itens da verificação da ADR-010 continuam pendentes em Windows e macOS. Também falta o leitor de tela. Os diálogos de abrir e salvar usam `rfd`, criado na thread da janela, como o macOS exige, e esperado em outra com `pollster`. Os testes da janela usam `egui_kittest`, na mesma versão do `egui`, e rodam sem tela.
 
 **Distribuição proposta**
 

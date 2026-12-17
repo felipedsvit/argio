@@ -8,6 +8,7 @@ mod i18n;
 mod symbol;
 #[cfg(test)]
 mod tests;
+mod theme;
 mod view;
 mod window;
 
@@ -36,6 +37,7 @@ struct App {
 
 impl App {
     fn new(context: &Context, file: Option<PathBuf>) -> Self {
+        theme::apply(context);
         let notify: Notify = {
             let context = context.clone();
             Arc::new(move || context.request_repaint())

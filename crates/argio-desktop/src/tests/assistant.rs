@@ -2,11 +2,13 @@
 
 use super::disk::TestDisk;
 use super::{COMMAND, Screen, labels, window};
+use crate::canvas::Canvas;
 use crate::window::{Ask, Next};
 use argio_app::workspace::COPY_INTERVAL;
 use argio_tools::Desk;
 use argio_tools::live::{Guest, Host};
 use eframe::egui::{Event, Key, Modifiers, pos2};
+use egui_kittest::kittest::Queryable;
 use serde_json::{Value, json};
 use std::fs;
 use std::sync::Arc;
@@ -199,6 +201,51 @@ fn ca_37_nothing_should_happen_without_permission() {
     screen.key(Modifiers::NONE, Key::Escape);
     let answer = outside.call_while(&mut screen, "describe", json!({}), choose("Permitir"));
     assert!(answer.is_ok(), "{answer:?}");
+}
+
+/// O pedido não tira o foco de onde a pessoa está, e `F6` chega a ele.
+#[test]
+fn ca_37_permission_should_be_given_with_the_keyboard() {
+    let mut screen = Screen::seal();
+    screen.welcome_assistants();
+    let focused = |screen: &Screen, name: &str| {
+        screen.harness.query_all_by_label(name).any(|node| node.is_focused())
+    };
+    let mut outside = Outside::new(&screen, false);
+    let mut answered = false;
+    let answer = outside.call_while(&mut screen, "check", json!({}), |screen| {
+        if answered || !screen.shows("claude-code") {
+            return;
+        }
+        let canvas = Canvas::id();
+        assert!(screen.harness.ctx.memory(|memory| memory.has_focus(canvas)));
+        screen.harness.run_steps(8);
+        for _ in 0..6 {
+            if focused(screen, "Permitir") || focused(screen, "Recusar") {
+                break;
+            }
+            screen.key(Modifiers::NONE, Key::F6);
+        }
+        while !focused(screen, "Permitir") {
+            assert!(focused(screen, "Recusar"));
+            screen.key(Modifiers::NONE, Key::Tab);
+        }
+        screen.key(Modifiers::NONE, Key::Enter);
+        answered = true;
+    });
+    assert!(answered && answer.is_ok(), "{answer:?}");
+    assert!(screen.shows("Assistente conectado: claude-code"));
+
+    // Um fio começado pelo teclado é algo pela metade, como o começado pelo mouse.
+    screen.key(Modifiers::NONE, Key::Tab);
+    screen.key(Modifiers::NONE, Key::Tab);
+    screen.key(Modifiers::NONE, Key::W);
+    assert_busy(&mut screen, &mut outside);
+    screen.key(Modifiers::NONE, Key::Escape);
+    let version = outside.version(&mut screen);
+    let remove =
+        json!({ "version": version, "operations": [{ "op": "remove", "component": "H1" }] });
+    assert!(outside.call(&mut screen, "edit", remove).is_ok());
 }
 
 /// Um clique que já estava a caminho quando o pedido apareceu não autoriza ninguém.

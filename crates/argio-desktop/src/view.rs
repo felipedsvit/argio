@@ -1,4 +1,4 @@
-//! Enquadramento do desenho e o que está sob o ponteiro.
+//! Enquadramento do desenho e o que está em cada lugar dele.
 
 use argio_app::editor::Anchor;
 use argio_app::model::{
@@ -55,10 +55,10 @@ impl View {
         self.center + (at - self.area.center()) / self.scale
     }
 
-    /// O ponto da grade mais próximo, dentro dos limites do formato.
-    pub fn snap(&self, at: Pos2) -> Point {
-        let at = self.to_drawing(at);
-        point((round(at.x), round(at.y)))
+    /// O lugar do desenho sob o ponteiro. Com pouco zoom, o alcance cresce no desenho para continuar
+    /// fácil de acertar na tela.
+    pub fn spot(self, at: Pos2) -> Spot {
+        Spot { at: self.to_drawing(at), reach: (7.0 / self.scale).clamp(0.35, 1.2) }
     }
 
     pub fn pan(&mut self, delta: Vec2) {
@@ -105,6 +105,25 @@ impl View {
         if !self.area.shrink(margin).contains(self.to_screen(vec(at))) {
             self.center = vec(at);
         }
+    }
+}
+
+/// Onde uma ferramenta age no desenho, e a que distância ela alcança terminais, junções e fios.
+#[derive(Clone, Copy, Debug)]
+pub struct Spot {
+    at: Vec2,
+    reach: f32,
+}
+
+impl Spot {
+    /// Um ponto da grade escolhido pelo teclado. Só alcança o que está exatamente nele.
+    pub fn exact(at: Xy) -> Self {
+        Self { at: vec(at), reach: 0.1 }
+    }
+
+    /// O ponto da grade mais próximo, dentro dos limites do formato.
+    pub fn snap(self) -> Point {
+        point((round(self.at.x), round(self.at.y)))
     }
 }
 
@@ -164,7 +183,7 @@ pub fn body(component: &Component) -> Rect {
     Rect::from_center_size(vec((component.at.x(), component.at.y())).to_pos2(), half * 2.0)
 }
 
-/// O que está sob o ponteiro.
+/// O que está em um lugar do desenho.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Hit {
     Terminal(Endpoint, Xy),
@@ -174,10 +193,7 @@ pub enum Hit {
 }
 
 /// Procura o elemento mais próximo. Terminais e junções têm prioridade, por serem menores.
-pub fn hit(document: &Document, view: &View, at: Pos2) -> Option<Hit> {
-    // Com pouco zoom, a tolerância cresce no desenho para continuar fácil de acertar na tela.
-    let reach = (7.0 / view.scale()).clamp(0.35, 1.2);
-    let at = view.to_drawing(at);
+pub fn hit(document: &Document, Spot { at, reach }: Spot) -> Option<Hit> {
     let distance = |to: Xy| (vec(to) - at).length();
     let ends = document.components().iter().flat_map(|(id, component)| {
         terminals(component).filter_map(move |(name, place)| {
@@ -210,18 +226,18 @@ pub fn hit(document: &Document, view: &View, at: Pos2) -> Option<Hit> {
 }
 
 /// Onde um fio termina se for solto nesta posição, e o ponto correspondente.
-pub fn anchor(document: &Document, view: &View, at: Pos2) -> (Anchor, Xy) {
+pub fn anchor(document: &Document, spot: Spot) -> (Anchor, Xy) {
     let free = || {
-        let at = view.snap(at);
+        let at = spot.snap();
         (Anchor::At(at), (at.x(), at.y()))
     };
-    match hit(document, view, at) {
+    match hit(document, spot) {
         Some(Hit::Terminal(end, place)) => (Anchor::Existing(end), place),
         Some(Hit::Junction(id, place)) => (Anchor::Existing(Endpoint::Junction(id)), place),
         Some(Hit::Wire(id)) => {
             let Some(wire) = document.wires().get(&id) else { return free() };
             let line = line(document, wire);
-            let place = nearest_on(&line, view.to_drawing(at)).0;
+            let place = nearest_on(&line, spot.at).0;
             let place = (round(place.x), round(place.y));
             if passes(&line, place) {
                 return (Anchor::At(point(place)), place);
@@ -229,7 +245,7 @@ pub fn anchor(document: &Document, view: &View, at: Pos2) -> (Anchor, Xy) {
             // Um trecho inclinado pode não passar pela grade. As pontas do fio são a mesma rede.
             let ends = wire.ends().into_iter();
             let ends = ends.filter_map(|end| Some((end.clone(), position(document, end)?)));
-            let far = |to: Xy| (vec(to) - view.to_drawing(at)).length();
+            let far = |to: Xy| (vec(to) - spot.at).length();
             let nearest = ends.min_by(|a, b| far(a.1).total_cmp(&far(b.1)));
             nearest.map_or_else(free, |(end, place)| (Anchor::Existing(end), place))
         }

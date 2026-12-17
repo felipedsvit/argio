@@ -104,7 +104,7 @@ Os valores abaixo são propostas para a primeira versão.
 | --- | --- |
 | Novo, abrir, salvar, salvar como | `Ctrl+N`, `Ctrl+O`, `Ctrl+S`, `Ctrl+Shift+S` |
 | Desfazer, refazer | `Ctrl+Z`, `Ctrl+Shift+Z` |
-| Alternar entre painéis e área de desenho | `F6` |
+| Alternar entre painéis e área de desenho | `F6`, `Shift+F6` |
 | Percorrer componentes e terminais | `Tab`, `Shift+Tab` |
 | Mover a seleção; girar; remover | Setas; `R`; `Delete` |
 | Abrir o catálogo para inserir | `Insert` ou `A` |
@@ -112,7 +112,9 @@ Os valores abaixo são propostas para a primeira versão.
 | Iniciar e parar a simulação | `F5`, `Shift+F5` |
 | Pressionar botão em foco; travar ou destravar | Segurar `Espaço`; `Shift+Espaço` |
 | Ligar ou desligar o cursor de grade; movê-lo | `C`; setas |
+| Selecionar o que está sob o cursor; somar à seleção | `Enter`; `Shift+Enter` |
 | Inserir junção no cursor | `J` |
+| Ampliar e reduzir o desenho | `+`, `-` |
 
 Atalhos de um único caractere só funcionam com o foco na área de desenho.
 
