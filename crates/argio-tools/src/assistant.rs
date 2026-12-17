@@ -1,6 +1,6 @@
-use crate::Problem;
 use crate::edit::{Changed, Operation, edit};
 use crate::query::{Description, State, buttons, catalog, check, describe, problems, simulate};
+use crate::{Code, Problem};
 use argio_app::{Action, Project, Simulation, Version};
 use schemars::{JsonSchema, schema_for};
 use serde::de::DeserializeOwned;
@@ -146,11 +146,11 @@ impl Request {
         fn read<T: DeserializeOwned>(arguments: Value) -> Result<T, Problem> {
             let arguments = if arguments.is_null() { json!({}) } else { arguments };
             serde_json::from_value(arguments).map_err(|error| {
-                Problem::new("invalid_arguments", "the arguments do not follow the schema")
+                Problem::new(Code::InvalidArguments, "the arguments do not follow the schema")
                     .detail(error.to_string())
             })
         }
-        let unknown = Problem::new("unknown_tool", "this tool is not available");
+        let unknown = Problem::new(Code::UnknownTool, "this tool is not available");
         if !tools(scope).iter().any(|tool| tool.name == name) {
             return Err(unknown.detail(name));
         }
@@ -330,7 +330,7 @@ impl Assistant {
                 require(project, version)?;
                 if !self.made.contains(&project.version()) {
                     return Err(Problem::new(
-                        "not_yours",
+                        Code::NotYours,
                         "the last change was not made by you, so it is up to the person to undo it",
                     ));
                 }
@@ -341,7 +341,10 @@ impl Assistant {
             Request::Redo(AtVersion { version }) => {
                 require(project, version)?;
                 if !self.undone.contains(&project.version()) || !project.editor().can_redo() {
-                    return Err(Problem::new("nothing_to_redo", "you have not undone any change"));
+                    return Err(Problem::new(
+                        Code::NothingToRedo,
+                        "you have not undone any change",
+                    ));
                 }
                 perform(project, &Action::Redo)?;
                 value(&Changed::of(project, vec![]))
@@ -353,7 +356,7 @@ impl Assistant {
                 Ok(json!({ "running": false }))
             }
             Request::List | Request::New(_) | Request::Open(_) | Request::Save(_) => {
-                Err(Problem::new("unknown_tool", "this tool is not available"))
+                Err(Problem::new(Code::UnknownTool, "this tool is not available"))
             }
         }
     }
@@ -385,11 +388,11 @@ impl Assistant {
         project: &Project<F>,
     ) -> Result<(), Problem> {
         let Some(simulation) = project.simulation() else {
-            return Err(Problem::new("simulation_not_running", "the simulation is not running"));
+            return Err(Problem::new(Code::SimulationNotRunning, "the simulation is not running"));
         };
         if self.simulating != Some(simulation.number()) {
             return Err(Problem::new(
-                "simulation_in_use",
+                Code::SimulationInUse,
                 "the person is running the simulation; wait until it ends",
             ));
         }
@@ -409,7 +412,7 @@ fn require<F: FnMut() -> Uuid>(project: &Project<F>, version: &str) -> Result<()
         return Ok(());
     }
     let message = "the drawing changed since this version; describe it again before changing it";
-    Err(Problem::new("stale_version", message).detail(current))
+    Err(Problem::new(Code::StaleVersion, message).detail(current))
 }
 
 /// Resposta a um salvamento que deu certo. `confirmed` diz se o sistema confirmou que o conteúdo
@@ -421,5 +424,5 @@ pub fn saved(name: &str, confirmed: bool) -> Value {
 
 pub(crate) fn value(result: &impl Serialize) -> Result<Value, Problem> {
     serde_json::to_value(result)
-        .map_err(|_| Problem::new("internal_error", "the result could not be written"))
+        .map_err(|_| Problem::new(Code::InternalError, "the result could not be written"))
 }

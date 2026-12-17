@@ -1,5 +1,5 @@
 use crate::assistant::{New, Open, Save};
-use crate::{Assistant, Problem, Request, Scope, Tool, tools};
+use crate::{Assistant, Code, Problem, Request, Scope, Tool, tools};
 use argio_app::Project;
 use argio_app::files::{self, EXTENSION};
 use argio_app::model::CheckedDocument;
@@ -85,7 +85,7 @@ impl Desk {
     fn require_saved(&self, discard_changes: bool) -> Result<(), Problem> {
         if self.project.has_unsaved_changes() && !discard_changes {
             return Err(Problem::new(
-                "unsaved_changes",
+                Code::UnsavedChanges,
                 "the current project has changes that were not saved; save them or discard them",
             ));
         }
@@ -94,7 +94,7 @@ impl Desk {
 
     fn list(&self) -> Result<Value, Problem> {
         let unreadable = |error: io::Error| {
-            Problem::new("unreadable_file", "the folder could not be read")
+            Problem::new(Code::UnreadableFile, "the folder could not be read")
                 .detail(error.kind().to_string())
         };
         let mut names = Vec::new();
@@ -120,7 +120,10 @@ impl Desk {
                 self.destination(path.to_str().ok_or_else(outside)?)?
             }
             (None, None) => {
-                return Err(Problem::new("no_path", "this project was never saved; give a path"));
+                return Err(Problem::new(
+                    Code::NoPath,
+                    "this project was never saved; give a path",
+                ));
             }
         };
         let expected = self.project.expected(&path, *replace);
@@ -138,7 +141,7 @@ impl Desk {
         let path = self.folder.join(relative(text)?);
         if fs::symlink_metadata(&path).is_err() {
             return Err(Problem::new(
-                "file_missing",
+                Code::FileMissing,
                 "there is no such file in the allowed folder",
             ));
         }
@@ -179,11 +182,11 @@ fn relative(text: &str) -> Result<&Path, Problem> {
         return Err(outside());
     }
     if !is_project(path) {
-        return Err(Problem::new("not_a_project_file", "only .aio files are allowed"));
+        return Err(Problem::new(Code::NotAProjectFile, "only .aio files are allowed"));
     }
     Ok(path)
 }
 
 fn outside() -> Problem {
-    Problem::new("outside_folder", "this path is outside the allowed folder")
+    Problem::new(Code::OutsideFolder, "this path is outside the allowed folder")
 }

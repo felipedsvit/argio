@@ -1,6 +1,6 @@
 use crate::query::check;
 use crate::reference::{component, terminal};
-use crate::{Element, Problem};
+use crate::{Code, Element, Problem};
 use argio_app::editor::{Anchor, Batch, Edit, EditError, Selection, suggest_label};
 use argio_app::model::{
     ComponentId, Document, Endpoint, Label, Point, Rotation, TypeKey, terminals,
@@ -120,7 +120,7 @@ pub fn edit<F: FnMut() -> Uuid>(
     operations: &[Operation],
 ) -> Result<Changed, Problem> {
     if operations.len() > MAX_OPERATIONS {
-        return Err(Problem::new("too_many_operations", "send fewer operations per request"));
+        return Err(Problem::new(Code::TooManyOperations, "send fewer operations per request"));
     }
     let created = project.batch(|batch| -> Result<_, Refused> {
         let mut work = Work { batch, redraw: Selection::default(), created: vec![] };
@@ -257,7 +257,7 @@ impl<F: FnMut() -> Uuid> Work<'_, '_, F> {
         let label = match label {
             Some(label) => self.label(label)?,
             None => suggest_label(self.document(), &kind).ok_or_else(|| {
-                Problem::new("unknown_type", "there is no such component type; see the catalog")
+                Problem::new(Code::UnknownType, "there is no such component type; see the catalog")
                     .detail(kind.as_str())
             })?,
         };

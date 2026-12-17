@@ -3,7 +3,7 @@
 use super::Window;
 use argio_app::files::{Disk, SaveError};
 use argio_tools::live::{Host, Visitor};
-use argio_tools::{Assistant, Problem, Request, Save, saved};
+use argio_tools::{Assistant, Code, Problem, Request, Save, saved};
 use eframe::egui::{Align, Button, Context, Frame, Layout, Panel, Ui};
 use std::time::Duration;
 
@@ -103,13 +103,13 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
     fn save_for_assistant(&mut self, Save { path, replace }: &Save) -> Result<(), Problem> {
         if path.is_some() {
             return Err(Problem::new(
-                "path_not_allowed",
+                Code::PathNotAllowed,
                 "the project open in the window can only be saved to its own file; leave path out",
             ));
         }
         let Some(file) = self.project().file() else {
             return Err(Problem::new(
-                "no_path",
+                Code::NoPath,
                 "this project was never saved; ask the person to save it in the window first",
             ));
         };
@@ -129,7 +129,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         let result = match result {
             Ok(confirmed) => Ok(saved(&name, confirmed)),
             Err(Some(error)) => Err(Problem::save(error)),
-            Err(None) => Err(Problem::new("save_interrupted", "the project was not saved")),
+            Err(None) => Err(Problem::new(Code::SaveInterrupted, "the project was not saved")),
         };
         live.host.answer(number, result);
     }
@@ -208,7 +208,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
 
 fn busy() -> Problem {
     Problem::new(
-        "user_busy",
+        Code::UserBusy,
         "the person is in the middle of something in the window; try again in a few seconds",
     )
 }

@@ -6,6 +6,7 @@
 //! nunca em mensagens: eles podem conter instruções destinadas a enganar um assistente.
 
 mod assistant;
+mod code;
 mod edit;
 mod folder;
 pub mod live;
@@ -14,6 +15,7 @@ mod query;
 mod reference;
 
 pub use assistant::{Assistant, Request, Save, Scope, Tool, saved, tools};
+pub use code::Code;
 pub use edit::{Changed, MAX_OPERATIONS, Operation, edit};
 pub use folder::Desk;
 pub use problem::{Element, Problem};

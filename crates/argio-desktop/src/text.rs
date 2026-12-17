@@ -24,7 +24,7 @@ pub fn kind(key: &str) -> &str {
 
 /// Explicação de um problema, pelo código. Um código sem tradução usa o texto em inglês.
 pub fn problem(problem: &Problem) -> &'static str {
-    match problem.code {
+    match problem.code.as_str() {
         "missing_source" => "O esquema não tem fonte.",
         "multiple_sources" => "O esquema só pode ter uma fonte.",
         "duplicate_label" => "Componentes com o mesmo rótulo.",

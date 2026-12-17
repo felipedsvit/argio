@@ -93,7 +93,7 @@ impl Text for Changed {
 
 /// Um problema em uma linha: código, explicação e onde.
 pub fn problem(problem: &Problem) -> String {
-    let mut out = format!("{}: {}", problem.code, problem.message);
+    let mut out = format!("{}: {}", problem.code.as_str(), problem.message);
     if let Some(operation) = problem.operation {
         out.push_str(&format!(" [operation {operation}]"));
     }

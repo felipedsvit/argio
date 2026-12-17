@@ -34,10 +34,11 @@ cargo run -p argio-cli -- mcp                          # sobre a janela aberta
 
 Ler a parte relevante antes de mudar comportamento, e atualizá-la na mesma mudança:
 
-- `docs/PRD.md`: requisitos (`RF-xx`), cenários de aceite (`CA-xx`) e a matriz que liga os dois. Requisito novo exige um cenário.
+- `docs/PRD.md`: requisitos (`RF-xx`), cenários de aceite (`CA-xx`) e a matriz que liga os dois. Requisito novo exige um cenário. `argio-tools/tests/traceability.rs` confere a matriz e os testes, e tem a lista de cenários ainda sem teste, que só diminui.
 - `docs/ADR.md`: todas as decisões, em um único arquivo com tabela de estado. ADR "Aceita" não muda de conteúdo: criar outra que a substitua. ADR "Proposta" pode ser editada.
 - `docs/DDD.md`: modelo de domínio, invariantes e etapas de validação.
 - `docs/FERRAMENTAS.md`: ferramentas de toda mudança, de entrega e de diagnóstico por sintoma.
+- `docs/CODIGOS.md`: códigos de problema, gerado a partir de `argio-tools/src/code.rs`. Código novo é uma variante de `Code`. Para atualizar a tabela: `ARGIO_ATUALIZAR=1 cargo test --locked -p argio-tools --lib code`.
 - `docs/formato/aio-v1.schema.json` e `docs/exemplos/selo.aio`: formato do projeto. Os testes incluem o exemplo na compilação, então alterá-lo muda resultados.
 
 ## Arquitetura
@@ -68,7 +69,7 @@ Pontos que não se percebem lendo um arquivo só:
 - **`Session::press` recebe o conjunto completo de botões pressionados, em um único evento.** Soltar dois botões juntos ou em sequência dá resultados diferentes (CA-17).
 - **`Session::press` consome a sessão.** Um `Halt` (curto, série, oscilação) não deixa estado parcial para consultar.
 - **Resultados não dependem da ordem de inserção.** Coleções são `BTreeMap` por ID, e diagnósticos saem sempre na mesma ordem (ADR-004). No desenho automático (`editor/layout.rs`, `router.rs` e `arrange.rs`), o desempate é por rótulo, porque IDs novos são aleatórios.
-- **Os códigos de `argio_tools::Problem` e os campos do JSON são contrato público.** Renomear um quebra automações. Texto vindo do projeto só sai em campos de dados, nunca em mensagens, porque pode conter instruções para enganar um assistente.
+- **Os códigos de `argio_tools::Code` e os campos do JSON são contrato público.** Renomear um quebra automações. Texto vindo do projeto só sai em campos de dados, nunca em mensagens, porque pode conter instruções para enganar um assistente.
 - **Uma `Version` identifica projeto e revisão.** Um pedido feito sobre outra versão é recusado, e isso impede que um assistente sobrescreva o que a pessoa acabou de mudar.
 - **Domínio, catálogo e simulação não acessam relógio, disco nem gerador de IDs.** Esses valores entram como argumento.
 

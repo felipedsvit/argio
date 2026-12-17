@@ -1,7 +1,7 @@
 //! Servidor MCP sobre a entrada e a saída padrão. Nenhuma porta de rede é aberta.
 
 use argio_tools::live::{Guest, meeting_place};
-use argio_tools::{Desk, Problem, Tool};
+use argio_tools::{Code, Desk, Problem, Tool};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, Implementation, ListToolsResult,
     PaginatedRequestParams, ServerCapabilities, ServerConfig, ToolAnnotations,
@@ -33,12 +33,12 @@ impl Place {
     fn new(folder: Option<&Path>, write: bool) -> Result<Self, Problem> {
         let Some(folder) = folder else {
             let folder = meeting_place().ok_or_else(|| {
-                Problem::new("no_user_folder", "the system did not tell the folder of the user")
+                Problem::new(Code::NoUserFolder, "the system did not tell the folder of the user")
             })?;
             return Ok(Self::Window(Guest::new(&folder, write)));
         };
         let desk = Desk::new(folder, write).map_err(|error| {
-            Problem::new("unreadable_folder", "the folder could not be opened")
+            Problem::new(Code::UnreadableFolder, "the folder could not be opened")
                 .detail(error.kind().to_string())
         })?;
         Ok(Self::Folder(Box::new(desk)))
@@ -70,7 +70,7 @@ impl Place {
 /// Atende um assistente até ele fechar a entrada.
 pub fn serve(folder: Option<&Path>, write: bool) -> Result<(), Problem> {
     let place = Place::new(folder, write)?;
-    let failed = |_| Problem::new("server_failed", "the server stopped unexpectedly");
+    let failed = |_| Problem::new(Code::ServerFailed, "the server stopped unexpectedly");
     let runtime =
         tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(failed)?;
     let server = Server {
@@ -88,7 +88,7 @@ pub fn serve(folder: Option<&Path>, write: bool) -> Result<(), Problem> {
     // O `rmcp` já deu alguns segundos às chamadas em andamento. Uma que ainda espere pela pessoa na
     // janela não pode segurar o processo depois que o assistente saiu.
     runtime.shutdown_background();
-    result.map_err(|()| Problem::new("server_failed", "the connection was not established"))
+    result.map_err(|()| Problem::new(Code::ServerFailed, "the connection was not established"))
 }
 
 struct Server {

@@ -398,8 +398,8 @@ A versão foi publicada em 15 de dezembro de 2026, sob MIT ou Apache-2.0, e decl
 
 | Pergunta | Evidência mantida no repositório ou na entrega |
 | --- | --- |
-| O requisito foi testado? | [Matriz de rastreabilidade](PRD.md#rastreabilidade) e testes com o ID no nome, como `ca_17_focus_loss_releases_together`. A integração contínua falha se um CA do PRD não tiver teste automatizado nem registro de verificação manual da versão. |
-| O que cada diagnóstico significa? | Códigos estáveis em um `enum` por crate, nunca reutilizados, com uma tabela gerada a partir do código. |
+| O requisito foi testado? | [Matriz de rastreabilidade](PRD.md#rastreabilidade) e testes com o ID no nome, como `ca_17_focus_loss_releases_together`. Um teste de `argio-tools` lê o PRD e falha se um CA não tiver teste automatizado nem motivo registrado na lista de exceções, se um requisito não tiver cenário ou se um cenário faltar na matriz. Os cenários da lista precisam de verificação manual na versão. |
+| O que cada diagnóstico significa? | Códigos estáveis, nunca reutilizados, em um único `enum` de `argio-tools`, com uma [tabela](CODIGOS.md) gerada a partir dele. Um teste falha se ela estiver desatualizada. |
 | O que entrou no executável? | `Cargo.lock`, lista de componentes (SBOM) em CycloneDX, avisos de licença de terceiros e hash SHA-256 de cada pacote. A lista de dependências também vai dentro do executável, com `cargo-auditable`. |
 | As dependências são aceitáveis? | `cargo deny check` para vulnerabilidades, licenças, origens e crates proibidos, com as regras abaixo. `egui` e `eframe` só podem ser usados por `argio-desktop`. Dependência nova exige justificativa na revisão. |
 | Uma versão já publicada ficou vulnerável? | Tarefa semanal com `cargo audit bin` sobre os executáveis das versões mantidas. |

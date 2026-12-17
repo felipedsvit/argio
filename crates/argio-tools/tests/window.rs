@@ -43,10 +43,10 @@ fn assistant_should_not_undo_what_the_person_did() {
     project.perform(&rename("K5")).unwrap();
     let undo = json!({ "version": changed["version"] });
     let stale = call(&mut assistant, &mut project, "undo", undo).unwrap_err();
-    assert_eq!(stale.code, "stale_version");
+    assert_eq!(stale.code.as_str(), "stale_version");
     let undo = json!({ "version": project.version().to_string() });
     let refused = call(&mut assistant, &mut project, "undo", undo).unwrap_err();
-    assert_eq!(refused.code, "not_yours");
+    assert_eq!(refused.code.as_str(), "not_yours");
     project.perform(&Action::Undo).unwrap();
     let undo = json!({ "version": project.version().to_string() });
     call(&mut assistant, &mut project, "undo", undo).unwrap();
@@ -63,18 +63,18 @@ fn visible_simulation_should_belong_to_who_started_it() {
     let version = project.version().to_string();
     let edit = json!({ "version": version, "operations": [{ "op": "rotate", "component": "K1" }] });
     let refused = call(&mut assistant, &mut project, "edit", edit).unwrap_err();
-    assert_eq!(refused.code, "simulation_running");
+    assert_eq!(refused.code.as_str(), "simulation_running");
     let result = call(&mut assistant, &mut project, "press", press(json!([]))).unwrap();
     assert_eq!(result["state"]["energized"], json!(["K1"]), "o selo mantém K1");
     call(&mut assistant, &mut project, "stop", json!({})).unwrap();
     assert!(project.simulation().is_none());
     let stopped = call(&mut assistant, &mut project, "stop", json!({})).unwrap_err();
-    assert_eq!(stopped.code, "simulation_not_running");
+    assert_eq!(stopped.code.as_str(), "simulation_not_running");
 
     project.perform(&Action::Start).unwrap();
     for (tool, arguments) in [("press", press(json!(["S1"]))), ("stop", json!({}))] {
         let refused = call(&mut assistant, &mut project, tool, arguments).unwrap_err();
-        assert_eq!(refused.code, "simulation_in_use", "{tool}");
+        assert_eq!(refused.code.as_str(), "simulation_in_use", "{tool}");
     }
     let simulate = json!({ "events": [["S1"]] });
     let result = call(&mut assistant, &mut project, "simulate", simulate).unwrap();
@@ -92,14 +92,14 @@ fn button_that_ends_the_simulation_should_be_explained() {
     assert_eq!(result["running"], false);
     assert_eq!(result["problems"][0]["code"], "unlinked_contact");
     let wrong = call(&mut assistant, &mut project, "press", json!({ "buttons": ["K1"] }));
-    assert_eq!(wrong.unwrap_err().code, "not_a_button");
+    assert_eq!(wrong.unwrap_err().code.as_str(), "not_a_button");
 }
 
 #[test]
 fn file_tools_should_not_reach_the_window() {
     for tool in ["open", "new", "list", "save"] {
         let parsed = Request::parse(Scope::Window { write: false }, tool, json!({}));
-        assert_eq!(parsed.unwrap_err().code, "unknown_tool", "{tool}");
+        assert_eq!(parsed.unwrap_err().code.as_str(), "unknown_tool", "{tool}");
     }
 }
 

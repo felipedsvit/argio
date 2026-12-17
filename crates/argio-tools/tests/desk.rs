@@ -57,7 +57,7 @@ fn call(desk: &mut Desk, tool: &str, arguments: Value) -> Value {
 }
 
 fn refusal(desk: &mut Desk, tool: &str, arguments: Value) -> &'static str {
-    desk.call(tool, arguments).unwrap_err().code
+    desk.call(tool, arguments).unwrap_err().code.as_str()
 }
 
 fn version(desk: &mut Desk) -> Value {
@@ -199,7 +199,7 @@ fn ca_33_batch_with_an_invalid_operation_should_change_nothing() {
         let operations = json!([insert("lamp.pilot", "H2"), connect("H2.X1", "H1.X1"), operation]);
         let request = json!({ "version": before["version"], "operations": operations });
         let problem = desk.call("edit", request).unwrap_err();
-        assert_eq!((problem.code, problem.operation), (code, Some(2)), "{operation}");
+        assert_eq!((problem.code.as_str(), problem.operation), (code, Some(2)), "{operation}");
         assert_eq!(call(&mut desk, "describe", json!({})), before);
     }
     for wrong in [json!({ "op": "explode" }), json!({ "op": "rotate", "componente": "K1" })] {
@@ -271,7 +271,7 @@ fn repeated_label_should_be_reported_with_the_candidates() {
     let operations = json!([{ "op": "rename", "component": "K1", "label": "K2" }]);
     let request = json!({ "version": opened["version"], "operations": operations });
     let problem = desk.call("edit", request).unwrap_err();
-    assert_eq!(problem.code, "ambiguous_label");
+    assert_eq!(problem.code.as_str(), "ambiguous_label");
     let ids: Vec<_> = problem.elements.iter().map(|element| element.id.as_str()).collect();
     assert_eq!(ids, ["h1", "k1"]);
     let ends = opened["nets"].to_string();
@@ -306,7 +306,7 @@ fn every_tool_should_announce_an_object_and_refuse_unknown_arguments() {
             assert_eq!(schema["additionalProperties"], false, "{}", tool.name);
             let parsed =
                 argio_tools::Request::parse(scope, tool.name, json!({ "inexistente": true }));
-            assert_eq!(parsed.unwrap_err().code, "invalid_arguments", "{}", tool.name);
+            assert_eq!(parsed.unwrap_err().code.as_str(), "invalid_arguments", "{}", tool.name);
         }
     }
 }

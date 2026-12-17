@@ -10,7 +10,7 @@ mod text;
 use argio_app::Project;
 use argio_app::files;
 use argio_app::model::CheckedDocument;
-use argio_tools::{Operation, Problem, catalog, check, describe, edit, simulate};
+use argio_tools::{Code, Operation, Problem, catalog, check, describe, edit, simulate};
 use clap::{Parser, Subcommand};
 use serde::Serialize;
 use std::io::{self, Read, Write};
@@ -137,7 +137,7 @@ impl Output {
         match written {
             // Quem lê pode fechar a saída antes do fim, como `head`.
             Err(error) if error.kind() != io::ErrorKind::BrokenPipe => {
-                Err(Problem::new("output_failed", "the result could not be written"))
+                Err(Problem::new(Code::OutputFailed, "the result could not be written"))
             }
             Ok(()) | Err(_) => Ok(ExitCode::from(u8::from(!good))),
         }
@@ -193,14 +193,14 @@ fn read_operations(path: &Path) -> Result<Vec<Operation>, Problem> {
     source
         .and_then(|source| source.take(MAX_OPERATIONS_BYTES + 1).read_to_end(&mut bytes))
         .map_err(|error| {
-            Problem::new("unreadable_operations", "the operations could not be read")
+            Problem::new(Code::UnreadableOperations, "the operations could not be read")
                 .detail(error.kind().to_string())
         })?;
     if bytes.len() as u64 > MAX_OPERATIONS_BYTES {
-        return Err(Problem::new("too_many_operations", "the list of operations is too large"));
+        return Err(Problem::new(Code::TooManyOperations, "the list of operations is too large"));
     }
     serde_json::from_slice(&bytes).map_err(|error| {
-        Problem::new("invalid_arguments", "this is not a valid list of operations")
+        Problem::new(Code::InvalidArguments, "this is not a valid list of operations")
             .detail(error.to_string())
     })
 }

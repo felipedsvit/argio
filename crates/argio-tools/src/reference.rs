@@ -1,6 +1,6 @@
 //! Como um componente é citado: pelo rótulo ou, se o rótulo se repete, pelo identificador.
 
-use crate::Problem;
+use crate::{Code, Problem};
 use argio_app::model::{ComponentId, Document, Endpoint, TerminalKey, terminals};
 use std::collections::BTreeMap;
 
@@ -15,11 +15,9 @@ pub(crate) fn component(document: &Document, text: &str) -> Result<ComponentId, 
         .collect();
     match found[..] {
         [id] => Ok(id.clone()),
-        [] => {
-            Err(Problem::new("unknown_component", "there is no component with this label")
-                .detail(text))
-        }
-        _ => Err(Problem::new("ambiguous_label", "more than one component matches; use the id")
+        [] => Err(Problem::new(Code::UnknownComponent, "there is no component with this label")
+            .detail(text)),
+        _ => Err(Problem::new(Code::AmbiguousLabel, "more than one component matches; use the id")
             .about(document, found)
             .detail(text)),
     }
@@ -29,7 +27,7 @@ pub(crate) fn component(document: &Document, text: &str) -> Result<ComponentId, 
 pub(crate) fn terminal(document: &Document, text: &str) -> Result<Endpoint, Problem> {
     let Some((label, name)) = text.rsplit_once('.') else {
         return Err(Problem::new(
-            "invalid_terminal",
+            Code::InvalidTerminal,
             "write a terminal as label.terminal, for example K1.A1",
         )
         .detail(text));
@@ -38,7 +36,7 @@ pub(crate) fn terminal(document: &Document, text: &str) -> Result<Endpoint, Prob
     let known = terminals(&document.components()[&id]).any(|(known, _)| known == name);
     match TerminalKey::try_from(name) {
         Ok(terminal) if known => Ok(Endpoint::Terminal(id, terminal)),
-        _ => Err(Problem::new("unknown_terminal", "this component has no such terminal")
+        _ => Err(Problem::new(Code::UnknownTerminal, "this component has no such terminal")
             .about(document, [&id])
             .detail(text)),
     }

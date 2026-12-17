@@ -1,7 +1,7 @@
 use super::address::Address;
 use super::{Call, Hello, PROTOCOL, Reply, read_line, write_line};
 use crate::assistant::value;
-use crate::{Problem, Request, Scope};
+use crate::{Code, Problem, Request, Scope};
 use argio_app::Notify;
 use interprocess::local_socket::prelude::*;
 use serde_json::Value;
@@ -188,14 +188,14 @@ impl Shared {
         let mut state = self.lock();
         if !state.accepting {
             return Err(Problem::new(
-                "not_accepting",
+                Code::NotAccepting,
                 "the person refused or disconnected the assistant; only they can allow it again, \
                  in the Assistant menu of the ArgIO window",
             ));
         }
         if state.seat.is_some() {
             return Err(Problem::new(
-                "another_assistant",
+                Code::AnotherAssistant,
                 "another assistant is already connected to the ArgIO window",
             ));
         }
@@ -216,7 +216,7 @@ impl Shared {
         let seat = state.seat(number).ok_or_else(disconnected)?;
         if !seat.visitor.allowed {
             return Err(Problem::new(
-                "waiting_for_permission",
+                Code::WaitingForPermission,
                 "the person has not answered yet; ask them to allow you in the ArgIO window and \
                  try again",
             ));
@@ -229,7 +229,7 @@ impl Shared {
         // O pedido é retirado para que não seja atendido depois de o assistente desistir dele.
         if seat.request.take().is_some() {
             return Err(Problem::new(
-                "window_not_responding",
+                Code::WindowNotResponding,
                 "the ArgIO window did not answer; nothing was done",
             ));
         }
@@ -297,12 +297,12 @@ fn shown(name: &str) -> String {
 }
 
 fn disconnected() -> Problem {
-    Problem::new("disconnected", "the person disconnected the assistant from the ArgIO window")
+    Problem::new(Code::Disconnected, "the person disconnected the assistant from the ArgIO window")
 }
 
 fn incompatible() -> Problem {
     Problem::new(
-        "incompatible_window",
+        Code::IncompatibleWindow,
         "the ArgIO window and the argio command are of different versions; update both",
     )
 }

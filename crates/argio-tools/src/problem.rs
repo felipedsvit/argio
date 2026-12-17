@@ -1,3 +1,4 @@
+use crate::Code;
 use argio_app::editor::EditError;
 use argio_app::files::{OpenError, ReadError, SaveError};
 use argio_app::model::{
@@ -36,7 +37,7 @@ impl Element {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Problem {
     /// Código estável. Não muda com a versão nem com o idioma.
-    pub code: &'static str,
+    pub code: Code,
     /// Explicação e, quando possível, como corrigir.
     pub message: &'static str,
     /// O que está envolvido.
@@ -53,7 +54,7 @@ pub struct Problem {
 impl Problem {
     /// Problema sem elementos nem detalhe.
     #[must_use]
-    pub fn new(code: &'static str, message: &'static str) -> Self {
+    pub fn new(code: Code, message: &'static str) -> Self {
         Self { code, message, elements: vec![], detail: None, operation: None }
     }
 
@@ -75,19 +76,19 @@ impl Problem {
     pub(crate) fn blocker(document: &Document, blocker: &Blocker) -> Self {
         match blocker {
             Blocker::MissingSource => Self::new(
-                "missing_source",
+                Code::MissingSource,
                 "the schematic has no source; insert one of type source.dc2",
             ),
             Blocker::MultipleSources(ids) => {
-                Self::new("multiple_sources", "the schematic must have exactly one source")
+                Self::new(Code::MultipleSources, "the schematic must have exactly one source")
                     .about(document, ids)
             }
             Blocker::DuplicateLabel(_, ids) => {
-                Self::new("duplicate_label", "these components have the same label; rename them")
+                Self::new(Code::DuplicateLabel, "these components have the same label; rename them")
                     .about(document, ids)
             }
             Blocker::LooseTerminal(id, terminal) => {
-                let mut problem = Self::new("loose_terminal", "this terminal must be connected")
+                let mut problem = Self::new(Code::LooseTerminal, "this terminal must be connected")
                     .about(document, [id]);
                 let terminal = Some((*terminal).to_owned());
                 problem
@@ -97,7 +98,7 @@ impl Problem {
                 problem
             }
             Blocker::UnlinkedContact(id) => {
-                Self::new("unlinked_contact", "this contact has no coil; link it to one")
+                Self::new(Code::UnlinkedContact, "this contact has no coil; link it to one")
                     .about(document, [id])
             }
         }
@@ -107,7 +108,7 @@ impl Problem {
         match warning {
             Warning::LooseJunction(id) => Self {
                 elements: vec![Element::junction(id)],
-                ..Self::new("loose_junction", "this junction joins fewer than two wires")
+                ..Self::new(Code::LooseJunction, "this junction joins fewer than two wires")
             },
         }
     }
@@ -115,25 +116,25 @@ impl Problem {
     pub(crate) fn halt(document: &Document, halt: &Halt) -> Self {
         match halt {
             Halt::Short(ids) => Self::new(
-                "short_circuit",
+                Code::ShortCircuit,
                 "the poles of the source are connected through these closed contacts and buttons, \
                  or only by wires if none is listed",
             )
             .about(document, ids),
             Halt::Series(ids) => Self::new(
-                "loads_in_series",
+                Code::LoadsInSeries,
                 "these loads are in series, which the model does not support; each coil or lamp \
                  must be connected to both poles on its own",
             )
             .about(document, ids),
             Halt::Oscillation(ids) => Self::new(
-                "oscillation",
+                Code::Oscillation,
                 "no stable state: these coils keep switching; a real circuit could settle by a \
                  race between relays",
             )
             .about(document, ids),
             Halt::LimitReached(_) => {
-                Self::new("limit_reached", "stability was not confirmed within the step limit")
+                Self::new(Code::LimitReached, "stability was not confirmed within the step limit")
             }
         }
     }
@@ -142,17 +143,17 @@ impl Problem {
         match error {
             ActionError::Edit(error) => Self::edit(document, error),
             ActionError::Running => Self::new(
-                "simulation_running",
+                Code::SimulationRunning,
                 "the drawing cannot change while the simulation is running",
             ),
             ActionError::NotRunning => {
-                Self::new("simulation_not_running", "the simulation is not running")
+                Self::new(Code::SimulationNotRunning, "the simulation is not running")
             }
             ActionError::NotAButton(id) => {
-                Self::new("not_a_button", "only buttons can be pressed").about(document, [id])
+                Self::new(Code::NotAButton, "only buttons can be pressed").about(document, [id])
             }
             ActionError::Blocked(_) => Self::new(
-                "not_ready",
+                Code::NotReady,
                 "the schematic is not ready to be simulated; use check to see why",
             ),
             ActionError::Halted(halt) => Self::halt(document, halt),
@@ -165,15 +166,16 @@ impl Problem {
             EditError::Refused(ChangeError::Domain(error)) => Self::domain(document, error),
             EditError::Refused(ChangeError::Catalog(error)) => Self::catalog(document, error),
             EditError::LabelInUse(id) => {
-                Self::new("label_in_use", "another component already has this label")
+                Self::new(Code::LabelInUse, "another component already has this label")
                     .about(document, [id])
             }
-            EditError::SameEnd => Self::new("same_end", "a wire needs two different ends"),
+            EditError::SameEnd => Self::new(Code::SameEnd, "a wire needs two different ends"),
             EditError::OnTerminal(id) => {
-                Self::new("on_terminal", "there is a terminal at this point").about(document, [id])
+                Self::new(Code::OnTerminal, "there is a terminal at this point")
+                    .about(document, [id])
             }
             EditError::Occupied(id) => Self::new(
-                "occupied",
+                Code::Occupied,
                 "another component already occupies this place; choose a free position, or leave \
                  the position out to have one chosen",
             )
@@ -184,7 +186,7 @@ impl Problem {
                     Endpoint::Junction(_) => None,
                 });
                 Self::new(
-                    "no_route",
+                    Code::NoRoute,
                     "there is no free path for a wire here; wires only run horizontally and \
                      vertically and never over components, so move the components apart or arrange \
                      them",
@@ -192,7 +194,7 @@ impl Problem {
                 .about(document, ends.filter(|id| document.components().contains_key(*id)))
             }
             EditError::NothingToJoin => {
-                Self::new("nothing_to_join", "there is no wire at this point")
+                Self::new(Code::NothingToJoin, "there is no wire at this point")
             }
             EditError::UnknownWire(_) | _ => Self::refused(),
         }
@@ -201,22 +203,23 @@ impl Problem {
     pub(crate) fn domain(document: &Document, error: &DomainError) -> Self {
         match error {
             DomainError::InvalidLabel => Self::new(
-                "invalid_label",
+                Code::InvalidLabel,
                 "a label has 1 to 64 characters, with no control characters and no spaces at the \
                  ends",
             ),
             DomainError::InvalidRotation(_) => {
-                Self::new("invalid_rotation", "the rotation must be 0, 90, 180 or 270")
+                Self::new(Code::InvalidRotation, "the rotation must be 0, 90, 180 or 270")
             }
             DomainError::OutOfRange => {
-                Self::new("out_of_range", "the position is outside the drawing area")
+                Self::new(Code::OutOfRange, "the position is outside the drawing area")
             }
             DomainError::LimitExceeded { what, max } => {
-                Self::new("limit_exceeded", "the project would exceed its maximum size")
+                Self::new(Code::LimitExceeded, "the project would exceed its maximum size")
                     .detail(format!("{what}: {max}"))
             }
             DomainError::UnknownComponent(id) => {
-                Self::new("unknown_component", "there is no such component").about(document, [id])
+                Self::new(Code::UnknownComponent, "there is no such component")
+                    .about(document, [id])
             }
             DomainError::InvalidId
             | DomainError::InvalidTerminal
@@ -233,20 +236,20 @@ impl Problem {
     pub(crate) fn catalog(document: &Document, error: &CatalogError) -> Self {
         match error {
             CatalogError::UnknownType { .. } => Self::new(
-                "unknown_type",
+                Code::UnknownType,
                 "there is no such component type; use catalog to see them",
             ),
             CatalogError::UnknownTerminal { id, terminal } => {
-                Self::new("unknown_terminal", "this component has no such terminal")
+                Self::new(Code::UnknownTerminal, "this component has no such terminal")
                     .about(document, [id])
                     .detail(terminal.as_str())
             }
             CatalogError::NotAContact(id) => {
-                Self::new("not_a_contact", "only auxiliary contacts can be linked to a coil")
+                Self::new(Code::NotAContact, "only auxiliary contacts can be linked to a coil")
                     .about(document, [id])
             }
             CatalogError::NotACoil { contact, target } => {
-                Self::new("not_a_coil", "the contact must be linked to a coil")
+                Self::new(Code::NotACoil, "the contact must be linked to a coil")
                     .about(document, [contact, target])
             }
             _ => Self::refused(),
@@ -259,23 +262,23 @@ impl Problem {
         const UNREADABLE: &str = "the file could not be read";
         match error {
             OpenError::Catalog(_) => Self::new(
-                "invalid_project",
+                Code::InvalidProject,
                 "the file uses component types, terminals or links that are not valid",
             ),
             OpenError::File(argio_app::files::FileError::Content(error)) => match error {
-                ReadError::TooLarge(_) => Self::new("too_large", "the file is too large"),
-                ReadError::NotAProject => Self::new("not_a_project", "not an ArgIO project"),
+                ReadError::TooLarge(_) => Self::new(Code::TooLarge, "the file is too large"),
+                ReadError::NotAProject => Self::new(Code::NotAProject, "not an ArgIO project"),
                 ReadError::FutureVersion(_) => {
-                    Self::new("newer_version", "the file was saved by a newer version of ArgIO")
+                    Self::new(Code::NewerVersion, "the file was saved by a newer version of ArgIO")
                 }
                 ReadError::Malformed(_) | ReadError::Domain(_) | _ => {
-                    Self::new("damaged_file", "the file is damaged or is not an ArgIO project")
+                    Self::new(Code::DamagedFile, "the file is damaged or is not an ArgIO project")
                 }
             },
             OpenError::File(argio_app::files::FileError::Io(error)) => {
-                Self::new("unreadable_file", UNREADABLE).detail(error.kind().to_string())
+                Self::new(Code::UnreadableFile, UNREADABLE).detail(error.kind().to_string())
             }
-            OpenError::File(_) | _ => Self::new("unreadable_file", UNREADABLE),
+            OpenError::File(_) | _ => Self::new(Code::UnreadableFile, UNREADABLE),
         }
     }
 
@@ -285,26 +288,26 @@ impl Problem {
         const UNWRITABLE: &str = "the file could not be written and was not changed";
         match error {
             SaveError::Changed => Self::new(
-                "changed_outside",
+                Code::ChangedOutside,
                 "another program changed the file since it was opened; open it again or confirm \
                  the replacement",
             ),
             SaveError::Missing => Self::new(
-                "file_missing",
+                Code::FileMissing,
                 "the file no longer exists; confirm the replacement to create it again",
             ),
             SaveError::Exists => Self::new(
-                "file_exists",
+                Code::FileExists,
                 "there is already a file with this name; confirm the replacement",
             ),
             SaveError::Backup(error) | SaveError::Io(error) => {
-                Self::new("unwritable_file", UNWRITABLE).detail(error.kind().to_string())
+                Self::new(Code::UnwritableFile, UNWRITABLE).detail(error.kind().to_string())
             }
-            SaveError::Encode(_) | _ => Self::new("unwritable_file", UNWRITABLE),
+            SaveError::Encode(_) | _ => Self::new(Code::UnwritableFile, UNWRITABLE),
         }
     }
 
     fn refused() -> Self {
-        Self::new("refused", "the change is not valid for the current drawing")
+        Self::new(Code::Refused, "the change is not valid for the current drawing")
     }
 }

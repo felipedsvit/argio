@@ -1,7 +1,7 @@
 use super::address::Address;
 use super::{Call, Hello, PROTOCOL, Reply, read_line, write_line};
 use crate::assistant::value;
-use crate::{Problem, Scope, Tool, tools};
+use crate::{Code, Problem, Scope, Tool, tools};
 use interprocess::local_socket::prelude::*;
 use serde_json::Value;
 use std::io::{self, BufReader};
@@ -42,14 +42,14 @@ impl Guest {
             Some(stream) => stream,
             None => self.connect(assistant).map_err(|error| {
                 let message = "no ArgIO window was found; ask the person to open ArgIO";
-                let problem = Problem::new("window_not_open", message);
+                let problem = Problem::new(Code::WindowNotOpen, message);
                 written(&problem.detail(error.kind().to_string()))
             })?,
         };
         let call = Call { tool: tool.to_owned(), arguments };
         let reply = exchange(&mut stream, &call).map_err(|_| {
             written(&Problem::new(
-                "connection_lost",
+                Code::ConnectionLost,
                 "the ArgIO window closed before answering; describe the drawing again before \
                  going on, because the request may have been carried out",
             ))
