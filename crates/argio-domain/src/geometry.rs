@@ -63,6 +63,28 @@ impl Rotation {
             Self::R270 => 270,
         }
     }
+
+    /// A rotação seguinte, 90 graus no sentido horário.
+    #[must_use]
+    pub fn clockwise(self) -> Self {
+        match self {
+            Self::R0 => Self::R90,
+            Self::R90 => Self::R180,
+            Self::R180 => Self::R270,
+            Self::R270 => Self::R0,
+        }
+    }
+
+    /// Gira um deslocamento em torno da origem.
+    #[must_use]
+    pub fn apply(self, (x, y): (i32, i32)) -> (i32, i32) {
+        match self {
+            Self::R0 => (x, y),
+            Self::R90 => (-y, x),
+            Self::R180 => (-x, -y),
+            Self::R270 => (y, -x),
+        }
+    }
 }
 
 impl TryFrom<u16> for Rotation {
@@ -96,5 +118,15 @@ mod tests {
             assert_eq!(Rotation::try_from(degrees).unwrap().degrees(), degrees);
         }
         assert_eq!(Rotation::try_from(45), Err(DomainError::InvalidRotation(45)));
+    }
+
+    #[test]
+    fn turning_clockwise_should_take_the_top_to_the_right() {
+        let mut rotation = Rotation::R0;
+        for expected in [(0, -2), (2, 0), (0, 2), (-2, 0)] {
+            assert_eq!(rotation.apply((0, -2)), expected);
+            rotation = rotation.clockwise();
+        }
+        assert_eq!(rotation, Rotation::R0);
     }
 }

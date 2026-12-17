@@ -1,4 +1,4 @@
-use argio_domain::TypeKey;
+use argio_domain::{Component, TypeKey};
 
 /// Posição de um contato sem acionamento.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +59,18 @@ impl ElectricalRole {
             | Self::Lamp { poles } => poles,
         }
     }
+
+    /// Letra usada nos rótulos sugeridos, como o `K` de `K1`.
+    #[must_use]
+    pub fn label_prefix(&self) -> &'static str {
+        match self {
+            Self::Source { .. } => "G",
+            Self::Contact { .. } => "C",
+            Self::Button { .. } => "S",
+            Self::Coil { .. } => "K",
+            Self::Lamp { .. } => "H",
+        }
+    }
 }
 
 /// Definição de um tipo de componente.
@@ -93,6 +105,22 @@ static DEFINITIONS: [Definition; 7] = [
     Definition { key: "coil.relay", role: ElectricalRole::Coil { poles: ["A1", "A2"] } },
     Definition { key: "lamp.pilot", role: ElectricalRole::Lamp { poles: ["X1", "X2"] } },
 ];
+
+/// Posição dos terminais em relação à origem, na ordem de [`ElectricalRole::terminals`]. É a mesma
+/// em todos os tipos desta versão (ADR-002).
+const OFFSETS: [(i32, i32); 2] = [(0, -2), (0, 2)];
+
+/// Nome e posição no desenho de cada terminal, em unidades de grade. Vazio se o tipo não existir.
+///
+/// A posição pode passar um pouco dos limites de [`argio_domain::Point`] se o componente estiver na
+/// borda.
+pub fn terminals(component: &Component) -> impl Iterator<Item = (&'static str, (i32, i32))> {
+    let names = find(&component.kind).map(|definition| definition.role.terminals());
+    names.into_iter().flatten().zip(OFFSETS).map(|(name, offset)| {
+        let (x, y) = component.rotation.apply(offset);
+        (name, (component.at.x() + x, component.at.y() + y))
+    })
+}
 
 /// Todos os tipos, na ordem de apresentação.
 #[must_use]

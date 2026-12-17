@@ -9,7 +9,7 @@
     reason = "funções auxiliares de teste ficam fora de `#[test]`"
 )]
 
-use argio_app::editor::remove_component;
+use argio_app::editor::{Edit, Editor, Selection};
 use argio_catalog::{CatalogError, CheckedDocument, check};
 use argio_domain::{
     Component, ComponentId, Document, DomainError, Endpoint, Point, Rotation, Wire,
@@ -17,6 +17,7 @@ use argio_domain::{
 use argio_simulation::{Blocker, Halt, Session, Warning, compile};
 use argio_storage::{ReadError, read, write};
 use std::collections::BTreeSet;
+use uuid::Uuid;
 
 const SEAL: &str = include_str!("../../../docs/exemplos/selo.aio");
 
@@ -111,24 +112,60 @@ fn ca_02_seal_holds_until_stop_is_pressed() {
     assert_eq!(run(&seal(), &["s1", "", "s0", "", "s1", ""]), active("h1 k1"));
 }
 
+/// Abre um documento no editor, com identificadores em sequência.
+fn editor(document: CheckedDocument) -> Editor<impl FnMut() -> Uuid> {
+    let mut count = 0;
+    Editor::new(document, move || {
+        count += 1;
+        Uuid::from_u128(count)
+    })
+}
+
+fn only(id: &str) -> Selection {
+    Selection { components: [cid(id)].into(), ..Selection::default() }
+}
+
+/// Falta a parte visual: mostrar o cruzamento e a junção no desenho.
+#[test]
+fn ca_03_crossing_wires_join_only_with_a_junction() {
+    // A lâmpada depende do fio vertical, que só cruza o horizontal vindo do positivo.
+    let crossing = schematic(
+        &[SOURCE, ("h1", LAMP, ""), ("s1", PUSH, ""), ("s2", PUSH, "")],
+        &["v.+ s1.1", "s2.2 h1.X1", "h1.X2 v.-", "s1.2 s2.1"],
+    );
+    let mut editor = editor(crossing);
+    for (id, dx, dy) in [("v", -10, 0), ("s2", 0, -20), ("s1", 10, 0), ("h1", 0, 20)] {
+        editor.edit(&Edit::Move { selection: only(id), dx, dy }).unwrap();
+    }
+    let separate = editor.document().clone();
+    assert_eq!(run(&separate, &[]), active(""));
+    let junction = editor.edit(&Edit::Join(Point::new(0, -2).unwrap())).unwrap();
+    assert_eq!((junction.junctions.len(), junction.wires.len()), (1, 4));
+    assert_eq!(run(editor.document(), &[]), active("h1"));
+    assert!(editor.undo().unwrap());
+    assert_eq!(editor.document(), &separate);
+    assert_eq!(run(editor.document(), &[]), active(""));
+}
+
 /// Falta a parte visual: indicar os contatos no desenho.
 #[test]
 fn ca_04_removing_the_coil_is_diagnosed_and_reversible() {
     let original = seal();
-    let mut edited = original.clone();
-    let change = remove_component(edited.document(), &cid("k1")).unwrap();
-    edited.apply(&change).unwrap();
-    let blockers = compile(&edited).err().unwrap();
+    let mut editor = editor(original.clone());
+    editor.edit(&Edit::Remove(only("k1"))).unwrap();
+    let blockers = compile(editor.document()).err().unwrap();
     let unlinked: Vec<_> = blockers
         .iter()
         .filter_map(|b| if let Blocker::UnlinkedContact(id) = b { Some(id.as_str()) } else { None })
         .collect();
     assert_eq!(unlinked, ["k1-lamp", "k1-selo"]);
-    assert!(read(&write(edited.document()).unwrap()).is_ok(), "o esquema incompleto deve abrir");
-    edited.apply(&change.inverse()).unwrap();
-    assert_eq!(edited, original);
-    assert_eq!(write(edited.document()).unwrap(), write(original.document()).unwrap());
-    assert_eq!(run(&edited, &["s1", ""]), active("h1 k1"));
+    let bytes = write(editor.document().document()).unwrap();
+    assert!(read(&bytes).is_ok(), "o esquema incompleto deve abrir");
+    assert!(editor.undo().unwrap());
+    assert_eq!(**editor.document(), original);
+    let bytes = write(editor.document().document()).unwrap();
+    assert_eq!(bytes, write(original.document()).unwrap());
+    assert_eq!(run(editor.document(), &["s1", ""]), active("h1 k1"));
 }
 
 #[test]
@@ -210,6 +247,29 @@ fn ca_18_pending_link_opens_but_wrong_links_are_refused() {
         read(with("\"params\": {}, \"coil\": \"zz\"").as_bytes()),
         Err(ReadError::Domain(DomainError::UnknownComponent(id))) if id == cid("zz")
     ));
+}
+
+/// Falta a parte visual: arrastar com o ponteiro.
+#[test]
+fn ca_24_moving_turning_and_renaming_keep_the_links() {
+    let original = seal();
+    let mut editor = editor(original.clone());
+    let edits = [
+        Edit::Move { selection: only("k1"), dx: 3, dy: 1 },
+        Edit::Rotate([cid("k1")].into()),
+        Edit::Rename { id: cid("k1"), label: "K9".try_into().unwrap() },
+    ];
+    for edit in &edits {
+        editor.edit(edit).unwrap();
+        assert_eq!(run(editor.document(), &["s1", ""]), active("h1 k1"), "{edit:?}");
+    }
+    assert_eq!(editor.document().document().components()[&cid("k1")].label.as_str(), "K9");
+    for _ in &edits {
+        assert!(editor.undo().unwrap());
+        assert_eq!(run(editor.document(), &["s1", ""]), active("h1 k1"));
+    }
+    assert!(!editor.can_undo(), "cada ação deve ocupar uma etapa");
+    assert_eq!(**editor.document(), original);
 }
 
 /// Falta a parte visual: apontar os elementos no desenho.

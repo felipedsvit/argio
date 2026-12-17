@@ -8,7 +8,7 @@
 
 O ArgIO deve editar e simular esquemas de comando em Windows, Linux e macOS. O catálogo prevê 19 categorias com necessidades distintas de desenho e simulação. A primeira versão precisa executar circuitos com relés, inclusive um circuito de selo, e preservar o esquema ao trocar de plataforma.
 
-Os registros abaixo propõem uma arquitetura para essa primeira versão. O repositório já contém o núcleo sem interface (domínio, catálogo, motor, formato, gravação atômica e cópias de recuperação) e uma janela mínima. Edição completa, salvamento automático, interface e empacotamento ainda não foram implementados.
+Os registros abaixo propõem uma arquitetura para essa primeira versão. O repositório já contém o núcleo sem interface (domínio, catálogo, motor, formato, gravação atômica, cópias de recuperação e edição com histórico) e uma janela mínima. Salvamento automático, interface e empacotamento ainda não foram implementados.
 
 | ADR | Decisão | Estado |
 | --- | --- | --- |
@@ -125,6 +125,13 @@ Shift+clique trava um botão. Quando a janela perde o foco ou o ponteiro é solt
 **Entradas** — `argio-app` define o `enum Action` em termos de operações como inserir uma junção, desfazer e acionar um botão. `argio-desktop` converte gestos e teclas nessas ações conforme o foco no desenho, campo de texto, simulação ou diálogo. Atalhos de um único caractere só valem com o foco na área de desenho. O desktop ignora a repetição automática de tecla nos acionamentos.
 
 A aplicação mantém, para cada botão, o conjunto de origens ativas (ponteiro, teclado e trava). O botão está pressionado enquanto o conjunto não for vazio, e o motor só recebe evento quando esse resultado muda. As ações de simulação e de preferência de idioma ficam fora do histórico de edição.
+
+**Edições** — Enquanto não há simulação na aplicação, o módulo `editor` expõe `enum Edit`, com uma variante por operação, e `Editor`, que reúne o documento e o histórico. `Action` vai envolver `Edit`, desfazer, refazer e os acionamentos. Cada `Edit` é planejado em um rascunho, que guarda só as diferenças e gera um único `Change`.
+
+- **Junção em um ponto** — Une todos os fios que passam pelo ponto e as junções que já estejam nele. Com um único fio, cria uma derivação. Sem fio, é recusada. Sobre um terminal, também: o fio deve ser ligado ao próprio terminal, para que o desenho não pareça unir o que está separado.
+- **Fio novo** — As pontas podem ser um terminal, uma junção ou um ponto. Em um ponto, vale a regra acima, e um lugar vazio recebe uma junção. Fios apenas cruzados no caminho continuam separados. Tudo ocupa uma etapa do histórico.
+- **Mover e girar** — O fio com as duas pontas deslocadas por igual mantém a forma. Nos demais, segmentos horizontais e verticais continuam assim, e um fio reto ganha vértices no meio. Trechos que já eram inclinados podem mudar de inclinação. Cada componente gira em torno da própria origem, inclusive em uma seleção múltipla.
+- **Rótulos sugeridos** — `G`, `S`, `K` e `H`, seguidos do primeiro número livre. Um contato inserido recebe `C`, pois ainda não tem bobina.
 
 **Histórico** — Guarda até 200 operações. Toda edição é representada por um único tipo, `Change`, com o valor anterior e o posterior de cada entidade afetada ([DDD](DDD.md#uma-única-forma-de-mudança)). O inverso é a troca dos dois. Uma nova operação do editor só precisa planejar seu `Change`, sem escrever código próprio para desfazer.
 

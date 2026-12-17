@@ -25,6 +25,12 @@ pub struct Change {
 }
 
 impl Change {
+    /// Se a mudança não altera nada.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.components.is_empty() && self.junctions.is_empty() && self.wires.is_empty()
+    }
+
     /// A mudança que desfaz esta.
     #[must_use]
     pub fn inverse(self) -> Self {

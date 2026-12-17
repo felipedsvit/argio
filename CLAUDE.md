@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-ArgIO é um editor e simulador desktop de esquemas elétricos de comando, em Rust. O núcleo sem interface existe e está testado. `argio-desktop` ainda é só uma janela vazia, e `argio-app` só planeja a remoção de componentes.
+ArgIO é um editor e simulador desktop de esquemas elétricos de comando, em Rust. O núcleo sem interface existe e está testado. `argio-app` já tem edição com histórico, mas ainda não simulação nem salvamento. `argio-desktop` ainda é só uma janela vazia.
 
 ## Comandos
 
@@ -42,7 +42,7 @@ Ler a parte relevante antes de mudar comportamento, e atualizá-la na mesma muda
 ```
 argio-domain  <-  argio-catalog  <-  argio-simulation
       ^---------  argio-storage
-argio-app: casos de uso; vai coordenar os quatro (hoje só depende de argio-domain)
+argio-app: casos de uso; vai coordenar os quatro (hoje depende de domain e catalog)
 argio-desktop: egui; vai usar o núcleo somente por argio-app (hoje só depende de eframe)
 ```
 
@@ -57,7 +57,7 @@ Pontos que não se percebem lendo um arquivo só:
 
 - **O domínio trata tipo de componente e terminal como texto opaco.** O significado elétrico está em `ElectricalRole`, no catálogo.
 - **Um esquema incompleto é válido.** Contato sem bobina ou terminal solto abre, edita e salva. Só `compile` o recusa.
-- **Toda edição é um `Change`**, com valor anterior e posterior de cada entidade. `apply` é tudo ou nada, e `inverse()` desfaz. Funções de `argio_app::editor` apenas planejam o `Change`, sem aplicá-lo.
+- **Toda edição é um `Change`**, com valor anterior e posterior de cada entidade. `apply` é tudo ou nada, e `inverse()` desfaz. Uma operação nova é uma variante de `argio_app::editor::Edit`, planejada em `editor/draft.rs`. O `Draft` junta várias alterações da mesma entidade, que `apply` recusaria repetidas.
 - **`Session::press` recebe o conjunto completo de botões pressionados, em um único evento.** Soltar dois botões juntos ou em sequência dá resultados diferentes (CA-17).
 - **`Session::press` consome a sessão.** Um `Halt` (curto, série, oscilação) não deixa estado parcial para consultar.
 - **Resultados não dependem da ordem de inserção.** Coleções são `BTreeMap` por ID, e diagnósticos saem sempre na mesma ordem (ADR-004).
@@ -70,6 +70,10 @@ Pontos que não se percebem lendo um arquivo só:
 - `Saved::unconfirmed` preenchido significa que o conteúdo novo já está no destino, mas o projeto continua pendente.
 - A trava de recuperação é solta com `unlock()` explícito. Só fechar o arquivo falha de forma intermitente em Unix, porque um processo filho em criação herda a trava.
 - As funções bloqueiam por até segundos. A aplicação deve chamá-las na thread de E/S descrita na ADR-008, ainda não implementada.
+
+## Branches
+
+Existem somente `dev`, `main` e `pub`. Trabalhar em `dev`, sem criar branches de tarefa. A pasta pode estar em uso por outra sessão de agente: incluir no commit apenas os próprios arquivos, por caminho.
 
 ## Convenções
 

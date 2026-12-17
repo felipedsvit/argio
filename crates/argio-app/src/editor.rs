@@ -1,103 +1,279 @@
-//! Operações de edição. Cada uma lê o documento e planeja um [`Change`], sem aplicá-lo.
+//! Edição do documento: cada operação é aplicada por inteiro e ocupa uma etapa do histórico.
 
-use argio_domain::{Change, Component, ComponentId, Document, Endpoint, JunctionId, Replace, Wire};
-use std::collections::BTreeMap;
+mod draft;
+mod route;
 
-/// Planeja a remoção de um componente e de tudo o que depende dele.
+use crate::history::{History, Revision};
+use argio_catalog::{CatalogError, ChangeError, CheckedDocument, find};
+use argio_domain::{
+    Change, Component, ComponentId, Document, DomainError, Endpoint, JunctionId, Label, Point,
+    Replace, Rotation, TypeKey, WireId,
+};
+use draft::Draft;
+use std::collections::{BTreeSet, HashSet};
+use std::sync::Arc;
+use uuid::Uuid;
+
+/// Conjunto de entidades do desenho.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Selection {
+    /// Componentes.
+    pub components: BTreeSet<ComponentId>,
+    /// Junções.
+    pub junctions: BTreeSet<JunctionId>,
+    /// Fios.
+    pub wires: BTreeSet<WireId>,
+}
+
+/// Onde um fio novo começa ou termina.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Anchor {
+    /// Um terminal ou uma junção existente.
+    Existing(Endpoint),
+    /// Um ponto do desenho. Une-se à junção e aos fios que passam por ele, ou cria uma junção.
+    At(Point),
+}
+
+/// Uma operação de edição.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Edit {
+    /// Coloca um componente. [`suggest_label`] fornece um rótulo livre.
+    Insert {
+        /// Tipo do catálogo.
+        kind: TypeKey,
+        /// Rótulo, que não pode estar em uso.
+        label: Label,
+        /// Posição da origem.
+        at: Point,
+        /// Rotação inicial.
+        rotation: Rotation,
+    },
+    /// Remove a seleção, os fios ligados a ela e as junções que ficarem sem fios. Contatos de uma
+    /// bobina removida perdem o vínculo.
+    Remove(Selection),
+    /// Desloca componentes e junções. Os fios os acompanham. Fios selecionados são ignorados.
+    Move {
+        /// O que deslocar.
+        selection: Selection,
+        /// Deslocamento horizontal.
+        dx: i32,
+        /// Deslocamento vertical, positivo para baixo.
+        dy: i32,
+    },
+    /// Gira cada componente 90 graus no sentido horário, em torno da própria origem.
+    Rotate(BTreeSet<ComponentId>),
+    /// Troca o rótulo de um componente. Os vínculos não mudam.
+    Rename {
+        /// Componente.
+        id: ComponentId,
+        /// Rótulo novo, que não pode estar em uso por outro componente.
+        label: Label,
+    },
+    /// Associa um contato a uma bobina, ou desfaz a associação.
+    Link {
+        /// Contato.
+        contact: ComponentId,
+        /// Bobina que passa a comandá-lo.
+        coil: Option<ComponentId>,
+    },
+    /// Traça um fio.
+    Connect {
+        /// Início.
+        from: Anchor,
+        /// Fim.
+        to: Anchor,
+        /// Vértices intermediários.
+        points: Vec<Point>,
+    },
+    /// Troca o traçado de um fio. Passar sobre outro fio não os une.
+    Reshape {
+        /// Fio.
+        wire: WireId,
+        /// Vértices intermediários novos.
+        points: Vec<Point>,
+    },
+    /// Une em uma junção todos os fios que passam por um ponto. Com um único fio, cria uma
+    /// derivação.
+    Join(Point),
+}
+
+/// Motivo pelo qual uma edição foi recusada. O documento e o histórico continuam como estavam.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum EditError {
+    /// O resultado violaria uma regra do domínio ou do catálogo.
+    #[error(transparent)]
+    Refused(#[from] ChangeError),
+    /// O fio não existe.
+    #[error("wire {0} does not exist")]
+    UnknownWire(WireId),
+    /// O rótulo já é usado por outro componente.
+    #[error("label is already used by component {0}")]
+    LabelInUse(ComponentId),
+    /// O fio começaria e terminaria no mesmo lugar.
+    #[error("a wire needs two different ends")]
+    SameEnd,
+    /// Há um terminal no ponto. O fio deve ser ligado diretamente a ele.
+    #[error("there is a terminal of component {0} at this point")]
+    OnTerminal(ComponentId),
+    /// Nenhum fio passa pelo ponto.
+    #[error("there is no wire to join at this point")]
+    NothingToJoin,
+}
+
+impl From<DomainError> for EditError {
+    fn from(error: DomainError) -> Self {
+        Self::Refused(error.into())
+    }
+}
+
+impl From<CatalogError> for EditError {
+    fn from(error: CatalogError) -> Self {
+        Self::Refused(error.into())
+    }
+}
+
+/// O projeto aberto e o histórico de edições.
 ///
-/// Inclui os fios incidentes, as junções que ficariam sem fios e os vínculos dos contatos que ele
-/// comanda. Devolve `None` se o componente não existir.
+/// `F` gera os identificadores das entidades novas. O aplicativo usa [`Uuid::new_v4`], e os testes
+/// usam uma sequência fixa.
+#[derive(Debug)]
+pub struct Editor<F> {
+    document: Arc<CheckedDocument>,
+    history: History,
+    new_id: F,
+}
+
+impl<F: FnMut() -> Uuid> Editor<F> {
+    /// Abre um documento, sem nada para desfazer.
+    pub fn new(document: CheckedDocument, new_id: F) -> Self {
+        Self { document: Arc::new(document), history: History::default(), new_id }
+    }
+
+    /// O documento atual. Clonar o `Arc` fornece uma cópia que edições seguintes não alteram.
+    pub fn document(&self) -> &Arc<CheckedDocument> {
+        &self.document
+    }
+
+    /// A revisão do documento atual.
+    pub fn revision(&self) -> Revision {
+        self.history.revision()
+    }
+
+    /// Calcula uma edição sem aplicá-la, para mostrar uma prévia durante um gesto.
+    ///
+    /// Limites de quantidade e vínculos só são verificados por [`edit`](Self::edit).
+    ///
+    /// # Errors
+    ///
+    /// [`EditError`] se a edição não puder ser planejada.
+    pub fn preview(&mut self, edit: &Edit) -> Result<Change, EditError> {
+        plan(&self.document, edit, &mut self.new_id)
+    }
+
+    /// Aplica uma edição e devolve as entidades que ela criou.
+    ///
+    /// Uma edição sem efeito não entra no histórico.
+    ///
+    /// # Errors
+    ///
+    /// Em qualquer [`EditError`], o documento e o histórico continuam como estavam.
+    pub fn edit(&mut self, edit: &Edit) -> Result<Selection, EditError> {
+        let change = self.preview(edit)?;
+        if change.is_empty() {
+            return Ok(Selection::default());
+        }
+        Arc::make_mut(&mut self.document).apply(&change)?;
+        let created = created(&change);
+        self.history.record(change);
+        Ok(created)
+    }
+
+    /// Se há uma edição para desfazer.
+    pub fn can_undo(&self) -> bool {
+        self.history.undo().is_some()
+    }
+
+    /// Se há uma edição para refazer.
+    pub fn can_redo(&self) -> bool {
+        self.history.redo().is_some()
+    }
+
+    /// Desfaz a última edição. Devolve `false` se não houver nenhuma.
+    ///
+    /// # Errors
+    ///
+    /// [`ChangeError`] se o histórico não corresponder ao documento, o que indica um defeito.
+    pub fn undo(&mut self) -> Result<bool, ChangeError> {
+        let Some(change) = self.history.undo() else { return Ok(false) };
+        Arc::make_mut(&mut self.document).apply(change)?;
+        self.history.undone();
+        Ok(true)
+    }
+
+    /// Refaz a última edição desfeita. Devolve `false` se não houver nenhuma.
+    ///
+    /// # Errors
+    ///
+    /// [`ChangeError`] se o histórico não corresponder ao documento, o que indica um defeito.
+    pub fn redo(&mut self) -> Result<bool, ChangeError> {
+        let Some(change) = self.history.redo() else { return Ok(false) };
+        Arc::make_mut(&mut self.document).apply(change)?;
+        self.history.redone();
+        Ok(true)
+    }
+}
+
+/// Primeiro rótulo livre para um tipo, como `K2`. `None` se o tipo não existir.
 #[must_use]
-pub fn remove_component(document: &Document, id: &ComponentId) -> Option<Change> {
-    let removed = document.components().get(id)?;
-    let mut change = Change::default();
-    change.components.push(Replace { id: id.clone(), before: Some(removed.clone()), after: None });
-    for (other, component) in document.components() {
-        if other != id && component.coil.as_ref() == Some(id) {
-            change.components.push(Replace {
-                id: other.clone(),
-                before: Some(component.clone()),
-                after: Some(Component { coil: None, ..component.clone() }),
-            });
-        }
-    }
-    let touches = |wire: &Wire| {
-        wire.ends().into_iter().any(|end| matches!(end, Endpoint::Terminal(c, _) if c == id))
-    };
-    // Para cada junção que perde fios, indica se algum outro fio permanece nela.
-    let mut keeps_wire: BTreeMap<&JunctionId, bool> = BTreeMap::new();
-    for (wire_id, wire) in document.wires().iter().filter(|(_, w)| touches(w)) {
-        change.wires.push(Replace { id: wire_id.clone(), before: Some(wire.clone()), after: None });
-        keeps_wire.extend(junctions(wire).map(|j| (j, false)));
-    }
-    for wire in document.wires().values().filter(|w| !touches(w)) {
-        for junction in junctions(wire) {
-            keeps_wire.entry(junction).and_modify(|keeps| *keeps = true);
-        }
-    }
-    for (junction, _) in keeps_wire.into_iter().filter(|(_, keeps)| !keeps) {
-        change.junctions.push(Replace {
-            id: junction.clone(),
-            before: document.junctions().get(junction).copied(),
-            after: None,
-        });
-    }
-    Some(change)
+pub fn suggest_label(document: &Document, kind: &TypeKey) -> Option<Label> {
+    let prefix = find(kind)?.role.label_prefix();
+    let used: HashSet<_> = document.components().values().map(|c| c.label.as_str()).collect();
+    let free = (1..=used.len() + 1).map(|n| format!("{prefix}{n}"));
+    free.into_iter().find(|label| !used.contains(label.as_str()))?.as_str().try_into().ok()
 }
 
-fn junctions(wire: &Wire) -> impl Iterator<Item = &JunctionId> {
-    wire.ends().into_iter().filter_map(|end| match end {
-        Endpoint::Junction(id) => Some(id),
-        Endpoint::Terminal(..) => None,
-    })
+fn plan(
+    document: &CheckedDocument,
+    edit: &Edit,
+    new_id: &mut impl FnMut() -> Uuid,
+) -> Result<Change, EditError> {
+    let mut draft = Draft::new(document.document(), new_id);
+    match edit {
+        Edit::Insert { kind, label, at, rotation } => {
+            draft.require_free_label(label, None)?;
+            let (kind, label) = (kind.clone(), label.clone());
+            draft.insert(Component { kind, label, at: *at, rotation: *rotation, coil: None })?;
+        }
+        Edit::Remove(selection) => draft.remove(selection)?,
+        Edit::Move { selection, dx, dy } => draft.translate(selection, *dx, *dy)?,
+        Edit::Rotate(components) => draft.rotate(components)?,
+        Edit::Rename { id, label } => {
+            draft.require_free_label(label, Some(id))?;
+            draft.update(id, |component| component.label = label.clone())?;
+        }
+        Edit::Link { contact, coil } => {
+            draft.update(contact, |component| component.coil.clone_from(coil))?;
+        }
+        Edit::Connect { from, to, points } => draft.connect(from, to, points)?,
+        Edit::Reshape { wire, points } => draft.reshape(wire, points)?,
+        Edit::Join(at) => {
+            draft.junction_at(*at)?;
+            if !draft.joins_wires() {
+                return Err(EditError::NothingToJoin);
+            }
+        }
+    }
+    Ok(draft.finish())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use argio_domain::{Junction, Point, Rotation};
-
-    fn cid(text: &str) -> ComponentId {
-        text.try_into().unwrap()
+fn created(change: &Change) -> Selection {
+    fn ids<K: Clone + Ord, V>(items: &[Replace<K, V>]) -> BTreeSet<K> {
+        items.iter().filter(|item| item.before.is_none()).map(|item| item.id.clone()).collect()
     }
-
-    /// `a` liga-se a `b` pela junção `shared` e tem um fio só seu até a junção `own`.
-    fn document() -> Document {
-        let at = Point::new(0, 0).unwrap();
-        let component = |id: &str| {
-            let label = id.try_into().unwrap();
-            let component =
-                Component { kind: "any".into(), label, at, rotation: Rotation::R0, coil: None };
-            (cid(id), component)
-        };
-        let wire = |id: &str, component: &str, junction: &str| {
-            let from = Endpoint::Terminal(cid(component), "1".try_into().unwrap());
-            let to = Endpoint::Junction(junction.try_into().unwrap());
-            (id.try_into().unwrap(), Wire { from, to, points: vec![] })
-        };
-        let junction = |id: &str| (id.try_into().unwrap(), Junction { at });
-        Document::new(
-            [component("a"), component("b")],
-            [junction("own"), junction("shared"), junction("unrelated")],
-            [wire("w1", "a", "own"), wire("w2", "a", "shared"), wire("w3", "b", "shared")],
-        )
-        .unwrap()
-    }
-
-    #[test]
-    fn removing_should_take_only_the_junctions_left_without_wires() {
-        let mut edited = document();
-        let change = remove_component(&edited, &cid("a")).unwrap();
-        edited.apply(&change).unwrap();
-        let left: Vec<_> = edited.junctions().keys().map(JunctionId::as_str).collect();
-        assert_eq!(left, ["shared", "unrelated"]);
-        assert_eq!(edited.wires().len(), 1);
-        edited.apply(&change.inverse()).unwrap();
-        assert_eq!(edited, document());
-    }
-
-    #[test]
-    fn removing_an_unknown_component_should_plan_nothing() {
-        assert_eq!(remove_component(&document(), &cid("z")), None);
+    Selection {
+        components: ids(&change.components),
+        junctions: ids(&change.junctions),
+        wires: ids(&change.wires),
     }
 }
