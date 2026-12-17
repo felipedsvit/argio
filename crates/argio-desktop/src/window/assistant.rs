@@ -1,7 +1,7 @@
 //! O assistente de IA conectado à janela (ADR-015).
 
 use super::Window;
-use argio_app::files::SaveError;
+use argio_app::files::{Disk, SaveError};
 use argio_tools::live::{Host, Visitor};
 use argio_tools::{Assistant, Problem, Request, Save, saved};
 use eframe::egui::{Align, Button, Context, Frame, Layout, Panel, Ui};
@@ -38,7 +38,7 @@ impl Live {
     }
 }
 
-impl Window {
+impl<D: Disk + Send + Sync + 'static> Window<D> {
     /// Atende o assistente, um pedido por vez. Cada pedido novo pede outro quadro.
     pub(super) fn attend(&mut self, context: &Context) {
         let Some(live) = &mut self.live else { return };

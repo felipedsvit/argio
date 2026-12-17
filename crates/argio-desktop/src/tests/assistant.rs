@@ -1,11 +1,15 @@
 //! Um assistente de IA no projeto aberto, pelo mesmo caminho que o `argio mcp` usa.
 
-use super::{COMMAND, Screen, labels};
+use super::disk::TestDisk;
+use super::{COMMAND, Screen, labels, window};
+use crate::window::{Ask, Next};
+use argio_app::workspace::COPY_INTERVAL;
 use argio_tools::Desk;
-use argio_tools::live::Guest;
+use argio_tools::live::{Guest, Host};
 use eframe::egui::{Event, Key, Modifiers, pos2};
 use serde_json::{Value, json};
 use std::fs;
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -281,6 +285,76 @@ fn ca_38_assistant_should_wait_while_the_person_is_in_the_middle_of_something() 
     assert_eq!(outside.refusal(&mut screen, "edit", again), "user_busy");
 }
 
+/// Um pedido recusado porque a pessoa está no meio de algo, sem mudar o desenho.
+fn assert_busy(screen: &mut Screen, outside: &mut Outside) {
+    let before = screen.document().clone();
+    let version = outside.version(screen);
+    let operations = json!([{ "op": "rename", "component": "K1", "label": "K8" }]);
+    let edit = json!({ "version": version, "operations": operations });
+    assert_eq!(outside.refusal(screen, "edit", edit), "user_busy");
+    assert_eq!(screen.document(), &before);
+}
+
+#[test]
+fn ca_38_assistant_should_wait_while_a_project_opens() {
+    let (mut screen, mut outside) = connected(Screen::seal(), false);
+    let other = screen.path("outro.aio");
+    fs::write(&other, super::SEAL).unwrap();
+    screen.disk.hold();
+    screen.harness.state_mut().picked(&Ask::Open, Some(other.clone()));
+    assert_busy(&mut screen, &mut outside);
+    screen.disk.release();
+    screen.settle();
+    // A edição recusada não cancelou a abertura.
+    assert_eq!(screen.harness.state().project().file().unwrap().path, other);
+    outside
+        .edit(&mut screen, &json!([{ "op": "rename", "component": "K1", "label": "K8" }]))
+        .unwrap();
+}
+
+#[test]
+fn ca_38_assistant_should_wait_while_the_window_closes() {
+    let (mut screen, mut outside) = connected(Screen::seal(), false);
+    let lamp = screen.symbol("H1");
+    screen.click(lamp);
+    screen.key(Modifiers::NONE, Key::ArrowRight);
+    screen.disk.hold();
+    screen.key(COMMAND, Key::S);
+    screen.harness.state_mut().request(Next::Close);
+    screen.harness.run();
+    screen.press("Não salvar");
+    assert!(screen.harness.state().is_closing() && !screen.shows("Salvar as alterações?"));
+    assert_busy(&mut screen, &mut outside);
+}
+
+#[test]
+fn ca_38_assistant_should_wait_for_the_decision_about_recovery() {
+    let mut screen = Screen::seal();
+    let lamp = screen.symbol("H1");
+    screen.click(lamp);
+    screen.key(Modifiers::NONE, Key::ArrowRight);
+    screen.harness.state_mut().pass(COPY_INTERVAL);
+    screen.settle();
+    let elsewhere = screen.path("outra");
+    fs::create_dir(&elsewhere).unwrap();
+    screen.harness = window(&elsewhere, TestDisk::default());
+
+    // O assistente já está conectado quando a busca pelas cópias termina.
+    screen.disk.hold();
+    screen.harness = window(&screen.folder, screen.disk.clone());
+    let (mut screen, mut outside) = connected(screen, false);
+    screen.disk.release();
+    screen.settle();
+    assert!(screen.shows("Recuperar trabalho não salvo?"));
+    let version = outside.version(&mut screen);
+    let insert = json!([{ "op": "insert", "type": "lamp.pilot" }]);
+    let edit = json!({ "version": version, "operations": insert });
+    assert_eq!(outside.refusal(&mut screen, "edit", edit.clone()), "user_busy");
+    assert!(screen.document().components().is_empty());
+    screen.press("Decidir depois");
+    outside.call(&mut screen, "edit", edit).unwrap();
+}
+
 #[test]
 fn ca_38_simulation_of_the_person_should_not_be_touched() {
     let (mut screen, mut outside) = connected(Screen::seal(), false);
@@ -327,6 +401,24 @@ fn ca_39_assistant_should_save_only_with_permission_and_only_the_open_file() {
 }
 
 #[test]
+fn ca_39_assistant_should_not_save_during_another_save() {
+    let (mut screen, mut outside) = connected(Screen::seal(), true);
+    let path = screen.path("selo.aio");
+    outside
+        .edit(&mut screen, &json!([{ "op": "rename", "component": "H1", "label": "H9" }]))
+        .unwrap();
+    screen.disk.hold();
+    screen.key(COMMAND, Key::S);
+    assert_eq!(outside.refusal(&mut screen, "save", json!({})), "user_busy");
+    assert_eq!(fs::read_to_string(&path).unwrap(), super::SEAL);
+    screen.disk.release();
+    screen.settle();
+    assert!(!screen.pending() && screen.shows("Salvo."));
+    assert!(fs::read_to_string(&path).unwrap().contains("H9"));
+    assert_eq!(outside.call(&mut screen, "save", json!({})).unwrap()["saved"], "selo.aio");
+}
+
+#[test]
 fn ca_39_project_never_saved_should_need_the_person() {
     let (mut screen, mut outside) = connected(Screen::empty(), true);
     outside.edit(&mut screen, &circuit()).unwrap();
@@ -334,6 +426,66 @@ fn ca_39_project_never_saved_should_need_the_person() {
     assert!(screen.pending());
     let mut reader = connected(Screen::empty(), false);
     assert_eq!(reader.1.refusal(&mut reader.0, "save", json!({})), "unknown_tool");
+}
+
+/// Com duas janelas abertas, o assistente entra na que a pessoa usou por último.
+#[test]
+fn window_that_gains_the_focus_should_be_the_one_found() {
+    let mut first = Screen::seal();
+    first.welcome_assistants();
+    let place = first.path("encontro");
+    let mut second = Screen::empty();
+    second.harness.state_mut().welcome(Host::start(&place, Arc::new(|| ())).unwrap());
+    second.harness.run();
+    let current = || fs::read_to_string(place.join("janela")).unwrap();
+    let before = current();
+
+    first.harness.input_mut().viewports.values_mut().next().unwrap().focused = Some(true);
+    first.harness.run();
+    let limit = Instant::now() + Duration::from_secs(20);
+    while current() == before {
+        assert!(Instant::now() < limit, "a janela em uso não foi anunciada");
+        thread::sleep(Duration::from_millis(1));
+    }
+    let mut outside = Outside::new(&first, false);
+    let answer = outside.call_while(&mut first, "describe", json!({}), choose("Permitir"));
+    assert_eq!(answer.unwrap()["components"].as_array().unwrap().len(), 7);
+}
+
+/// O primeiro sai e o segundo entra entre dois quadros. A pessoa ainda não leu o segundo nome.
+#[cfg(unix)]
+#[test]
+fn ca_37_each_assistant_should_wait_for_its_own_time_to_be_read() {
+    use std::io::Write;
+    use std::os::unix::net::UnixStream;
+    use std::sync::{Mutex, mpsc};
+    let mut screen = Screen::empty();
+    let place = screen.path("encontro");
+    let (sender, changed) = mpsc::channel();
+    let sender = Mutex::new(sender);
+    let notify = Arc::new(move || sender.lock().unwrap().send(()).unwrap_or_default());
+    screen.harness.state_mut().welcome(Host::start(&place, notify).unwrap());
+    // Sem passar pelo `Guest`, que espera a resposta, o programa pode sair a qualquer momento.
+    let enter = |name: &str| {
+        let id = fs::read_to_string(place.join("janela")).unwrap();
+        let mut stream = UnixStream::connect(place.join(format!("{id}.sock"))).unwrap();
+        writeln!(stream, "{}", json!({ "protocol": 1, "name": name, "write": false })).unwrap();
+        changed.recv_timeout(Duration::from_secs(20)).unwrap();
+        stream
+    };
+    let first = enter("primeiro");
+    screen.harness.run_steps(8);
+    assert!(screen.shows("primeiro"));
+    drop(first);
+    changed.recv_timeout(Duration::from_secs(20)).unwrap();
+    let _second = enter("segundo");
+    screen.harness.step();
+    assert!(screen.shows("segundo") && !screen.shows("primeiro"));
+    screen.press("Permitir");
+    assert!(!screen.shows("Assistente conectado"));
+    screen.harness.run_steps(8);
+    screen.press("Permitir");
+    assert!(screen.shows("Assistente conectado: segundo"));
 }
 
 /// Cada assistente só desfaz o que ele mesmo fez.

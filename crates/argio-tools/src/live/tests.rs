@@ -119,6 +119,29 @@ fn disconnecting_should_end_a_request_in_progress() {
     welcome(&host, folder.guest());
 }
 
+/// A pessoa respondeu ao pedido de quem já saiu, e outro assistente entrou no lugar dele.
+#[test]
+fn late_decision_should_not_reach_the_next_assistant() {
+    let folder = Folder::new();
+    let host = folder.host();
+    let first = welcome(&host, folder.guest());
+    let gone = host.visitor().unwrap().number;
+    drop(first);
+    until(|| host.visitor().is_none().then_some(()));
+    let asked = ask(folder.guest(), "check");
+    let number = until(|| host.visitor()).number;
+    host.allow(gone);
+    assert!(!host.visitor().unwrap().allowed);
+    host.allow(number);
+    until(|| host.next());
+    host.answer(gone, Ok(json!("atrasada")));
+    // Tempo para a resposta errada chegar, se ela tivesse sido aceita.
+    thread::sleep(Duration::from_millis(50));
+    assert!(!asked.is_finished());
+    host.answer(number, Ok(json!("certa")));
+    assert_eq!(asked.join().unwrap().1, Ok(json!("certa")));
+}
+
 #[test]
 fn second_assistant_should_wait_for_the_first_to_leave() {
     let folder = Folder::new();

@@ -7,7 +7,7 @@ use crate::symbol::{self, Ink, State};
 use crate::text;
 use crate::view::View;
 use argio_app::editor::{Edit, EditError, Selection};
-use argio_app::files::{EXTENSION, SaveError};
+use argio_app::files::{Disk, EXTENSION, RealDisk, SaveError};
 use argio_app::model::{
     Component, ComponentId, Document, ElectricalRole, Label, Point, Rotation, TypeKey, definitions,
     find,
@@ -62,9 +62,9 @@ struct Renaming {
     typed: String,
 }
 
-/// Estado da janela.
-pub struct Window {
-    workspace: Workspace,
+/// Estado da janela. Os testes usam um disco que espera ou falha.
+pub struct Window<D = RealDisk> {
+    workspace: Workspace<D>,
     /// `None` se não for possível esperar por assistentes.
     live: Option<Live>,
     canvas: Canvas,
@@ -102,9 +102,13 @@ const REDO: KeyboardShortcut = shortcut(Modifiers::COMMAND.plus(Modifiers::SHIFT
 const START: KeyboardShortcut = shortcut(Modifiers::NONE, Key::F5);
 const STOP: KeyboardShortcut = shortcut(Modifiers::SHIFT, Key::F5);
 
-impl Window {
+impl<D: Disk + Send + Sync + 'static> Window<D> {
     /// `failure` é o motivo de não haver cópias de recuperação, se for o caso.
-    pub fn new(workspace: Workspace, host: Option<Host>, failure: Option<std::io::Error>) -> Self {
+    pub fn new(
+        workspace: Workspace<D>,
+        host: Option<Host>,
+        failure: Option<std::io::Error>,
+    ) -> Self {
         Self {
             workspace,
             live: host.map(Live::new),
@@ -799,7 +803,7 @@ const NO_RECOVERY: &str = "As cópias de recuperação não estão funcionando. 
 const UNCONFIRMED: &str = "Salvo, mas o sistema não confirmou a gravação no disco.";
 
 #[cfg(test)]
-impl Window {
+impl<D: Disk + Send + Sync + 'static> Window<D> {
     pub fn canvas(&self) -> &Canvas {
         &self.canvas
     }

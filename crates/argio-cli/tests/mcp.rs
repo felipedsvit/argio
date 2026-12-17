@@ -43,7 +43,6 @@ fn client(folder: &Folder, options: &[&str]) -> Client {
     Client::start(command)
 }
 
-/// Falta abrir o arquivo na janela.
 #[test]
 fn ca_32_circuit_should_be_built_fixed_and_saved_over_the_protocol() {
     let folder = Folder::new();

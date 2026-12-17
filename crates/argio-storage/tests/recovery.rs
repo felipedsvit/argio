@@ -243,7 +243,6 @@ fn child_process() {
     thread::sleep(Duration::from_secs(600));
 }
 
-/// Falta a parte da aplicação: gravar a cada 60 segundos e oferecer a cópia ao iniciar.
 #[test]
 fn ca_12_copy_of_a_killed_process_should_be_offered() {
     let folder = Folder::new();

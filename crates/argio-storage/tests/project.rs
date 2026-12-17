@@ -35,7 +35,6 @@ fn file_over_the_limit_should_be_refused_without_reading_it_all() {
     );
 }
 
-/// Falta a parte da aplicação: perguntar ao usuário.
 #[test]
 fn ca_22_change_by_another_program_should_not_be_overwritten() {
     let folder = Folder::new();

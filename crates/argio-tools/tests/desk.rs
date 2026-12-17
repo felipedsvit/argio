@@ -78,7 +78,6 @@ fn connect(from: &str, to: &str) -> Value {
     json!({ "op": "connect", "from": from, "to": to })
 }
 
-/// Falta a parte do protocolo, testada em `argio-cli`.
 #[test]
 fn ca_32_assistant_should_build_fix_simulate_and_save_a_circuit() {
     let folder = Folder::new();

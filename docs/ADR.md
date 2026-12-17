@@ -307,7 +307,7 @@ O [formato `.aio` v1](formato/aio-v1.schema.json) e as cópias de recuperação 
 
 **Alternativas e consequências** — Um `Mutex` em torno do documento faria a gravação disputar acesso com a edição. Copiar o documento a cada salvamento seria mais simples, mas faria a thread da interface pagar a cópia mesmo sem edição simultânea. Uma cópia custa memória, limitada pelo tamanho máximo do projeto. A meta de resposta vale para o projeto de referência, não para o tamanho máximo aceito.
 
-**Verificação** — Executar [CA-20 a CA-22 e CA-27](PRD.md#cenários-de-aceite). Os testes de `crates/argio-app/tests/workspace.rs` substituem a função de notificação por um sinal e só consultam o resultado depois do aviso, no sucesso e na falha. Falta conferir a resposta da janela.
+**Verificação** — Executar [CA-20 a CA-22 e CA-27](PRD.md#cenários-de-aceite). Os testes de `crates/argio-app/tests/workspace.rs` substituem a função de notificação por um sinal e só consultam o resultado depois do aviso, no sucesso e na falha. Os de `crates/argio-desktop` usam a janela com um disco parado, que ela não espera, e com a thread derrubada.
 
 ## ADR-009 — Padrões de código e testes
 

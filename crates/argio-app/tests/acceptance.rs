@@ -149,7 +149,6 @@ fn only(id: &str) -> Selection {
     Selection { components: [cid(id)].into(), ..Selection::default() }
 }
 
-/// Falta a parte visual: mostrar o cruzamento e a junção no desenho.
 #[test]
 fn ca_03_crossing_wires_join_only_with_a_junction() {
     // A lâmpada depende do fio vertical, que só cruza o horizontal vindo do positivo.
@@ -175,7 +174,6 @@ fn ca_03_crossing_wires_join_only_with_a_junction() {
     assert_eq!(run(editor.document(), &[]), active(""));
 }
 
-/// Falta a parte visual: indicar os contatos no desenho.
 #[test]
 fn ca_04_removing_the_coil_is_diagnosed_and_reversible() {
     let original = seal();
@@ -240,7 +238,6 @@ fn ca_08_faults_that_appear_on_a_button_end_the_session() {
     project.perform(&rename).unwrap();
 }
 
-/// Falta a parte da interface: converter Shift+clique e a perda de foco nestas ações.
 #[test]
 fn ca_09_locked_button_survives_the_loss_of_focus() {
     let lamps = schematic(
@@ -260,7 +257,6 @@ fn ca_09_locked_button_survives_the_loss_of_focus() {
     assert_eq!(lit(&project), "");
 }
 
-/// Falta a parte visual: a mensagem deve citar a corrida entre relés.
 #[test]
 fn ca_10_cross_interlock_on_one_button_has_no_stable_state() {
     let interlock = schematic(
@@ -278,7 +274,6 @@ fn ca_10_cross_interlock_on_one_button_has_no_stable_state() {
     assert_eq!(run(&interlock, &["s1"]), Err(Halt::Oscillation(ids("k1 k2"))));
 }
 
-/// Falta a parte da interface: converter a perda de foco em `Action::ReleaseUnlocked`.
 #[test]
 fn ca_17_focus_loss_releases_together() {
     assert_eq!(run(&seal(), &["s1", "s0 s1"]), active(""));
@@ -313,7 +308,6 @@ fn ca_18_pending_link_opens_but_wrong_links_are_refused() {
     ));
 }
 
-/// Falta a parte da interface: converter tecla e clique nestas ações.
 #[test]
 fn ca_23_button_stays_pressed_until_every_origin_releases_it() {
     let reference = reference(NO);
@@ -328,7 +322,6 @@ fn ca_23_button_stays_pressed_until_every_origin_releases_it() {
     }
 }
 
-/// Falta a parte visual: arrastar com o ponteiro.
 #[test]
 fn ca_24_moving_turning_and_renaming_keep_the_links() {
     let original = seal();
@@ -351,7 +344,6 @@ fn ca_24_moving_turning_and_renaming_keep_the_links() {
     assert_eq!(**editor.document(), original);
 }
 
-/// Falta a parte visual: apontar os elementos no desenho.
 #[test]
 fn ca_26_each_blocker_has_its_own_diagnostic() {
     let lamp = ("h1", LAMP, "");

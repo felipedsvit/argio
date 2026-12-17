@@ -217,7 +217,6 @@ fn save_requested_during_another_should_include_the_last_change() {
     assert!(fs::read_to_string(folder.seal()).unwrap().contains("\"K3\""));
 }
 
-/// Falta o aviso na janela.
 #[test]
 fn ca_22_change_by_another_program_should_wait_for_confirmation() {
     let folder = Folder::new();

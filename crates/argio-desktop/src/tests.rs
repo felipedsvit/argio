@@ -1,18 +1,22 @@
 //! Cenários de aceite e uso da janela, sem tela.
 
 mod assistant;
+mod disk;
 
 use crate::canvas::{Canvas, Tool};
 use crate::window::{Ask, Window};
-use argio_app::files::{self, RealDisk};
+use argio_app::files;
 use argio_app::model::{Component, Document};
 use argio_app::workspace::{COPY_INTERVAL, Workspace};
+use argio_tools::Desk;
 use argio_tools::live::Host;
+use disk::TestDisk;
 use eframe::egui::{
     Event, Key, Modifiers, PointerButton, Pos2, Shape, Vec2, ViewportCommand, pos2,
 };
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
+use serde_json::json;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -23,23 +27,25 @@ const SEAL: &str = include_str!("../../../docs/exemplos/selo.aio");
 const COMMAND: Modifiers = Modifiers::COMMAND;
 
 struct Screen {
-    harness: Harness<'static, Window>,
+    harness: Harness<'static, Window<TestDisk>>,
     folder: PathBuf,
+    disk: TestDisk,
 }
 
 impl Drop for Screen {
     fn drop(&mut self) {
+        self.disk.release();
         drop(fs::remove_dir_all(&self.folder));
     }
 }
 
 /// Uma janela nova sobre a pasta.
-fn window(folder: &Path) -> Harness<'static, Window> {
+fn window(folder: &Path, disk: TestDisk) -> Harness<'static, Window<TestDisk>> {
     let recovery = folder.join("recuperacao");
     let (workspace, failure) =
-        Workspace::new(RealDisk, Some(&recovery), Instant::now(), Arc::new(|| ()));
+        Workspace::new(disk, Some(&recovery), Instant::now(), Arc::new(|| ()));
     assert!(failure.is_none());
-    let show = |ui: &mut eframe::egui::Ui, window: &mut Window| {
+    let show = |ui: &mut eframe::egui::Ui, window: &mut Window<TestDisk>| {
         window.advance(ui.ctx());
         window.show(ui);
     };
@@ -55,7 +61,8 @@ impl Screen {
     fn empty() -> Self {
         let folder = std::env::temp_dir().join(format!("argio-window-{}", Uuid::new_v4()));
         fs::create_dir(&folder).unwrap();
-        Self { harness: window(&folder), folder }
+        let disk = TestDisk::default();
+        Self { harness: window(&folder, disk.clone()), folder, disk }
     }
 
     /// Uma janela com o circuito de selo, aberto do disco.
@@ -220,6 +227,16 @@ fn written(screen: &Screen, text: &str) -> bool {
     shapes.any(|found| matches!(&found.shape, Shape::Text(shape) if shape.galley.text() == text))
 }
 
+/// Se o componente está cercado pela moldura grossa que aponta um problema.
+fn framed(screen: &Screen, label: &str) -> bool {
+    let at = screen.symbol(label);
+    let mut shapes = screen.harness.output().shapes.iter();
+    shapes.any(|found| {
+        let Shape::Rect(frame) = &found.shape else { return false };
+        frame.stroke.width > 2.5 && frame.rect.contains(at) && frame.rect.width() < 150.0
+    })
+}
+
 /// Confere as formas, e não a legibilidade, que depende de olhar a tela.
 #[test]
 fn ca_25_states_should_differ_in_shape_and_not_only_in_color() {
@@ -338,6 +355,12 @@ fn ca_03_crossing_should_only_join_with_a_junction() {
     }
     let before = screen.document().clone();
     assert_eq!((before.wires().len(), before.junctions().len()), (2, 0));
+    let dots = |screen: &mut Screen| {
+        screen.harness.event(Event::PointerGone);
+        screen.harness.run();
+        drawn_at(screen, screen.at(8, 4)).0
+    };
+    assert_eq!(dots(&mut screen), 0, "o cruzamento não pode parecer uma ligação");
 
     let canvas = screen.at(20, 14);
     screen.click(canvas);
@@ -345,8 +368,10 @@ fn ca_03_crossing_should_only_join_with_a_junction() {
     let crossing = screen.at(8, 4);
     screen.click(crossing);
     assert_eq!((screen.document().wires().len(), screen.document().junctions().len()), (4, 1));
+    assert_eq!(dots(&mut screen), 1);
     screen.key(COMMAND, Key::Z);
     assert_eq!(screen.document(), &before);
+    assert_eq!(dots(&mut screen), 0);
 }
 
 #[test]
@@ -359,8 +384,11 @@ fn ca_04_removed_coil_should_point_out_its_contacts() {
     screen.key(Modifiers::NONE, Key::F5);
     assert_eq!(screen.active(), None);
     assert!(screen.shows("K1.1: Contato sem bobina") && screen.shows("K1.2: Contato sem bobina"));
+    assert!(framed(&screen, "K1.1") && framed(&screen, "K1.2") && !framed(&screen, "S1"));
+    assert!(written(&screen, "sem bobina"));
     screen.key(COMMAND, Key::Z);
     assert_eq!(screen.document(), &before);
+    assert!(!written(&screen, "sem bobina"));
     screen.key(Modifiers::NONE, Key::F5);
     assert_eq!(screen.active(), labels(&[]));
 }
@@ -423,6 +451,39 @@ fn ca_09_lost_focus_should_release_only_the_unlocked_button() {
 }
 
 #[test]
+fn ca_10_race_between_relays_should_be_mentioned() {
+    let mut screen = Screen::empty();
+    let mut desk = Desk::new(&screen.folder, true).unwrap();
+    let version = desk.call("describe", json!({})).unwrap()["version"].clone();
+    let operations = json!([
+        { "op": "insert", "type": "source.dc2", "label": "G1" },
+        { "op": "insert", "type": "button.momentary.no", "label": "S1" },
+        { "op": "insert", "type": "coil.relay", "label": "K1" },
+        { "op": "insert", "type": "coil.relay", "label": "K2" },
+        { "op": "insert", "type": "contact.aux.nc", "label": "K1.1", "coil": "K1" },
+        { "op": "insert", "type": "contact.aux.nc", "label": "K2.1", "coil": "K2" },
+        { "op": "connect", "from": "G1.+", "to": "S1.1" },
+        { "op": "connect", "from": "S1.2", "to": "K2.1.1" },
+        { "op": "connect", "from": "S1.2", "to": "K1.1.1" },
+        { "op": "connect", "from": "K2.1.2", "to": "K1.A1" },
+        { "op": "connect", "from": "K1.1.2", "to": "K2.A1" },
+        { "op": "connect", "from": "K1.A2", "to": "G1.-" },
+        { "op": "connect", "from": "K2.A2", "to": "G1.-" },
+    ]);
+    desk.call("edit", json!({ "version": version, "operations": operations })).unwrap();
+    desk.call("save", json!({ "path": "corrida.aio" })).unwrap();
+    let path = screen.path("corrida.aio");
+    screen.open(path);
+    screen.press("Simular");
+    assert_eq!(screen.active(), labels(&[]));
+    let button = screen.symbol("S1");
+    screen.down(button);
+    assert_eq!(screen.active(), None);
+    assert!(screen.shows("K1, K2: Sem estado estável") && screen.shows("corrida entre os relés"));
+    assert!(framed(&screen, "K1") && framed(&screen, "K2") && !framed(&screen, "S1"));
+}
+
+#[test]
 fn ca_12_copy_should_be_offered_after_a_crash() {
     let mut screen = Screen::seal();
     let coil = screen.symbol("K1");
@@ -433,15 +494,15 @@ fn ca_12_copy_should_be_offered_after_a_crash() {
     screen.settle();
 
     // A cópia de uma janela que ainda está aberta não é oferecida.
-    let other = window(&screen.folder);
+    let other = window(&screen.folder, TestDisk::default());
     assert!(other.query_by_label("Recuperar").is_none());
     drop(other);
 
     // Encerra a primeira janela sem passar pelo fechamento normal.
     let other = screen.path("outra");
     fs::create_dir(&other).unwrap();
-    screen.harness = window(&other);
-    screen.harness = window(&PathBuf::from(&screen.folder));
+    screen.harness = window(&other, TestDisk::default());
+    screen.harness = window(&screen.folder, TestDisk::default());
     assert!(screen.shows("selo.aio"));
     screen.press("Recuperar");
     assert_eq!(screen.document(), &changed);
@@ -493,10 +554,15 @@ fn ca_20_edit_made_while_saving_should_stay_pending() {
     let coil = screen.symbol("K1");
     screen.click(coil);
     screen.key(Modifiers::NONE, Key::ArrowDown);
-    screen.harness.key_press_modifiers(COMMAND, Key::S);
-    screen.harness.key_press(Key::ArrowDown);
+    screen.disk.hold();
+    screen.key(COMMAND, Key::S);
+    assert!(screen.shows("Salvando…"));
+    let before = screen.document().clone();
+    screen.key(Modifiers::NONE, Key::ArrowDown);
+    assert_ne!(screen.document(), &before);
+    screen.disk.release();
     screen.settle();
-    assert!(screen.pending());
+    assert!(screen.shows("Salvo.") && screen.pending());
     screen.key(COMMAND, Key::S);
     screen.settle();
     assert!(!screen.pending());
@@ -593,6 +659,7 @@ fn ca_26_each_mistake_should_have_its_own_message() {
     screen.key(Modifiers::NONE, Key::F5);
     assert!(screen.shows("G1, G2: O esquema só pode ter uma fonte"));
     assert!(screen.shows("G1.+: Terminal sem ligação"));
+    assert!(framed(&screen, "G1") && framed(&screen, "G2"));
 }
 
 #[test]
@@ -626,6 +693,26 @@ fn closing_with_changes_should_ask_first() {
     assert!(screen.harness.state().is_closing());
     let saved = files::open(&screen.path("novo.aio")).unwrap().0;
     assert_eq!(saved.document().components().len(), 5);
+}
+
+#[test]
+fn ca_27_lost_save_should_be_reported_and_repeated() {
+    let mut screen = Screen::seal();
+    let coil = screen.symbol("K1");
+    screen.click(coil);
+    screen.key(Modifiers::NONE, Key::ArrowDown);
+    screen.disk.break_once();
+    screen.key(COMMAND, Key::S);
+    screen.settle();
+    assert!(screen.shows("A gravação parou de forma inesperada"));
+    assert!(screen.pending());
+    let path = screen.path("selo.aio");
+    assert_eq!(fs::read_to_string(&path).unwrap(), SEAL);
+    screen.press("Fechar");
+    screen.key(COMMAND, Key::S);
+    screen.settle();
+    assert!(!screen.pending() && screen.shows("Salvo."));
+    assert_eq!(files::open(&path).unwrap().0.document(), screen.document());
 }
 
 /// O nome com a extensão acrescentada não passou pela confirmação do sistema.
