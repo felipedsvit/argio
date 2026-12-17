@@ -1,0 +1,80 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+ArgIO é um editor e simulador desktop de esquemas elétricos de comando, em Rust. O núcleo sem interface existe e está testado. `argio-desktop` ainda é só uma janela vazia, e `argio-app` só planeja a remoção de componentes.
+
+## Comandos
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets --all-features --locked -- -D warnings
+cargo test --locked
+
+cargo test --locked -p argio-app --test acceptance ca_17   # um cenário de aceite
+cargo test --locked -p argio-domain --lib                  # testes de unidade de um crate
+cargo run -p argio-desktop
+```
+
+- **A integração contínua só roda em tags `v*`**, por causa do custo. Os outros gatilhos de `.github/workflows/ci.yml` estão comentados de propósito. Enviar uma tag inicia uma execução paga em três sistemas.
+- Por isso, erros em código `#[cfg(windows)]` ou `#[cfg(unix)]` não aparecem em Linux. Depois de mexer nele, conferir os outros alvos, sem precisar de linker:
+
+  ```sh
+  rustup target add x86_64-pc-windows-msvc aarch64-apple-darwin
+  cargo clippy --all-targets --locked --target x86_64-pc-windows-msvc -- -D warnings
+  ```
+
+- `.cargo/config.toml` faz o Cargo ignorar versões publicadas há menos de 7 dias. `too new` é essa regra, não uma falha. Não contornar: a exceção é só para correção de segurança (ADR-011).
+- `eframe` tem versão exata, e a troca segue a ADR-013. `deny.toml` impede o uso de `egui` e `eframe` fora de `argio-desktop`.
+
+## Documentos que mandam no código
+
+Ler a parte relevante antes de mudar comportamento, e atualizá-la na mesma mudança:
+
+- `docs/PRD.md`: requisitos (`RF-xx`), cenários de aceite (`CA-xx`) e a matriz que liga os dois. Requisito novo exige um cenário.
+- `docs/ADR.md`: todas as decisões, em um único arquivo com tabela de estado. ADR "Aceita" não muda de conteúdo: criar outra que a substitua. ADR "Proposta" pode ser editada.
+- `docs/DDD.md`: modelo de domínio, invariantes e etapas de validação.
+- `docs/FERRAMENTAS.md`: ferramentas de toda mudança, de entrega e de diagnóstico por sintoma.
+- `docs/formato/aio-v1.schema.json` e `docs/exemplos/selo.aio`: formato do projeto. Os testes incluem o exemplo na compilação, então alterá-lo muda resultados.
+
+## Arquitetura
+
+```
+argio-domain  <-  argio-catalog  <-  argio-simulation
+      ^---------  argio-storage
+argio-app: casos de uso; vai coordenar os quatro (hoje só depende de argio-domain)
+argio-desktop: egui; vai usar o núcleo somente por argio-app (hoje só depende de eframe)
+```
+
+Um projeto passa por estas etapas, e cada tipo prova que a anterior ocorreu:
+
+1. `argio_storage::open` lê bytes e devolve um `Document`, com a integridade estrutural garantida por `argio-domain`.
+2. `argio_catalog::check` devolve um `CheckedDocument`: tipos, terminais e vínculos contato-bobina válidos. Só esse tipo chega ao motor. `argio-storage` não conhece o catálogo, então quem abre ou recupera um arquivo precisa chamar `check`.
+3. `argio_simulation::compile` devolve um `Circuit` ou todos os `Blocker` que impedem simular.
+4. `Session::start` e `Session::press` executam o circuito.
+
+Pontos que não se percebem lendo um arquivo só:
+
+- **O domínio trata tipo de componente e terminal como texto opaco.** O significado elétrico está em `ElectricalRole`, no catálogo.
+- **Um esquema incompleto é válido.** Contato sem bobina ou terminal solto abre, edita e salva. Só `compile` o recusa.
+- **Toda edição é um `Change`**, com valor anterior e posterior de cada entidade. `apply` é tudo ou nada, e `inverse()` desfaz. Funções de `argio_app::editor` apenas planejam o `Change`, sem aplicá-lo.
+- **`Session::press` recebe o conjunto completo de botões pressionados, em um único evento.** Soltar dois botões juntos ou em sequência dá resultados diferentes (CA-17).
+- **`Session::press` consome a sessão.** Um `Halt` (curto, série, oscilação) não deixa estado parcial para consultar.
+- **Resultados não dependem da ordem de inserção.** Coleções são `BTreeMap` por ID, e diagnósticos saem sempre na mesma ordem (ADR-004).
+- **Domínio, catálogo e simulação não acessam relógio, disco nem gerador de IDs.** Esses valores entram como argumento.
+
+### Gravação (`argio-storage`)
+
+- A saída é canônica: o mesmo documento gera sempre os mesmos bytes. Qualquer mudança no que o arquivo aceita, inclusive um tipo de componente novo, incrementa `version` e ganha um DTO próprio em `src/format/`.
+- Acesso ao disco para abrir e gravar passa pela trait `Disk`. Os testes usam `FaultyDisk` (`tests/common/mod.rs`) para fazer falhar cada operação, uma a uma. Uma etapa nova na gravação precisa entrar na trait e na lista esperada de `failure_at_any_step_should_keep_a_complete_file`.
+- `Saved::unconfirmed` preenchido significa que o conteúdo novo já está no destino, mas o projeto continua pendente.
+- A trava de recuperação é solta com `unlock()` explícito. Só fechar o arquivo falha de forma intermitente em Unix, porque um processo filho em criação herda a trava.
+- As funções bloqueiam por até segundos. A aplicação deve chamá-las na thread de E/S descrita na ADR-008, ainda não implementada.
+
+## Convenções
+
+- Português em documentação, comentários e `///`. Inglês em identificadores, nomes de teste, mensagens de `#[error]` e commits (`feat(storage): ...`).
+- Teste de cenário de aceite começa com o ID, como `ca_22_change_by_another_program_should_not_be_overwritten`. Se só cobre parte do cenário, um `///` diz o que falta.
+- `unsafe` é proibido. `unwrap`, `expect`, `panic!` e `_` em `match` de `enum` são negados. A exceção usa `#[expect(..., reason = "...")]` no menor escopo. Funções auxiliares em `tests/` precisam dela, porque a liberação de `clippy.toml` só vale dentro de `#[test]` e `#[cfg(test)]`.
+- Erros de biblioteca usam `thiserror`. `anyhow` só pode entrar em `argio-desktop`. Problema no circuito é dado (`Blocker`, `Halt`, `Warning`), não erro de programa.
+- A chave privada do `minisign` não entra no repositório nem no GitHub Actions (ADR-012).
