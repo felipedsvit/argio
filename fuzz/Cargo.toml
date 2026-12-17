@@ -37,3 +37,13 @@ path = "fuzz_targets/recovery.rs"
 test = false
 doc = false
 bench = false
+
+[dependencies.argio-update]
+path = "../crates/argio-update"
+
+[[bin]]
+name = "update"
+path = "fuzz_targets/update.rs"
+test = false
+doc = false
+bench = false

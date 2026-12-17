@@ -774,3 +774,20 @@ fn every_recovery_copy_should_be_reachable_in_the_smallest_window() {
     keys.key(Key::Enter);
     assert!(keys.on_canvas() && !keys.0.shows("Decidir depois"));
 }
+
+#[test]
+fn ca_41_help_and_updates_should_work_without_a_pointer() {
+    let mut keys = Keyboard::new(Screen::empty());
+    keys.reach("Ajuda");
+    keys.key(Key::Enter);
+    keys.tab_to("Sobre o ArgIO");
+    keys.key(Key::Enter);
+    keys.tab_to("Verificar atualizações");
+    keys.key(Key::Enter);
+    assert!(keys.0.shows("Última verificação") || keys.0.shows("Nenhuma verificação"));
+    keys.tab_to("Verificar atualizações semanalmente");
+    keys.key(Key::Space);
+    keys.0.settle();
+    keys.key(Key::Escape);
+    assert!(!keys.0.shows("Verificar atualizações semanalmente"));
+}

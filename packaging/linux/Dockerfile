@@ -5,7 +5,7 @@
 FROM rust:1.100.1-slim-bookworm@sha256:e7e97f5b70b6b2ddad4aa07a235d2cf56863618ea254483aebf9e93fbac6f3bc
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends desktop-file-utils dpkg-dev file rpm \
+    && apt-get install -y --no-install-recommends cmake desktop-file-utils dpkg-dev file rpm \
         squashfs-tools \
     && rm -rf /var/lib/apt/lists/*
 

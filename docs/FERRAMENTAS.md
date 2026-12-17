@@ -1,6 +1,6 @@
 # ArgIO — Ferramentas de segurança, qualidade e diagnóstico
 
-Este guia explica como usar cada ferramenta. Os motivos das escolhas estão na [ADR-009](ADR.md#adr-009--padrões-de-código-e-testes), na [ADR-011](ADR.md#adr-011--auditoria-e-cadeia-de-suprimentos) e na [ADR-012](ADR.md#adr-012--assinatura-e-publicação-dos-pacotes).
+Este guia explica como usar cada ferramenta. Os motivos das escolhas estão na [ADR-009](ADR.md#adr-009--padrões-de-código-e-testes), na [ADR-011](ADR.md#adr-011--auditoria-e-cadeia-de-suprimentos), na [ADR-012](ADR.md#adr-012--assinatura-e-publicação-dos-pacotes) e na [ADR-016](ADR.md#adr-016--verificação-e-instalação-de-atualizações).
 
 As versões são as publicadas em 16/12/2026. Os comandos de toda mudança, do `cargo-fuzz`, dos pacotes de Linux, do `cargo audit bin`, do `minisign` e da espera de 7 dias foram executados neste projeto. Os demais seguem a documentação de cada ferramenta e ainda precisam ser confirmados na primeira execução.
 
@@ -24,10 +24,11 @@ As versões são as publicadas em 16/12/2026. Os comandos de toda mudança, do `
 cargo fmt --check
 cargo clippy --all-targets --all-features --locked -- -D warnings
 cargo test --locked
+cargo test --locked -p argio-update --example channel
 cargo deny check
 ```
 
-O `cargo deny` confere vulnerabilidades, licenças, origem e crates proibidos. Por isso, não é preciso rodar também `cargo audit` sobre o `Cargo.lock`.
+O `cargo deny` confere vulnerabilidades, licenças, origem e crates proibidos. Por isso, não é preciso rodar também `cargo audit` sobre o `Cargo.lock`. O exemplo `channel` não é executado pelo `cargo test --locked` do workspace e prepara e renova uma árvore local com chaves descartáveis. O `clippy` cruzado para Windows e macOS exige `cmake` e compilador de C por causa de `aws-lc-sys`.
 
 ### Integração contínua
 
@@ -92,6 +93,7 @@ cargo install cargo-fuzz --version 0.13.2 --locked
 cargo fuzz run -s none aio -- -seed_inputs=docs/exemplos/selo.aio -max_len=16384 -timeout=10 -max_total_time=600
 cargo fuzz run -s none recovery -- -seed_inputs=fuzz/seeds/recovery.json -max_len=16384 -timeout=10 -max_total_time=600
 cargo fuzz run -s none preferences -- -seed_inputs=fuzz/seeds/preferences.json -max_len=16384 -timeout=10 -max_total_time=600
+cargo fuzz run -s none update -- -seed_inputs=fuzz/seeds/update.json -max_len=131072 -timeout=10 -max_total_time=600
 ```
 
 - `-s none` desliga o sanitizer, que exigiria Rust nightly. Os crates do projeto não têm `unsafe` para ele conferir.

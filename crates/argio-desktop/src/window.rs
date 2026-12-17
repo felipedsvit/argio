@@ -3,6 +3,7 @@
 mod assistant;
 mod focus;
 mod reader;
+mod updates;
 
 use crate::canvas::reader::list;
 use crate::canvas::{Canvas, Tool};
@@ -20,6 +21,7 @@ use argio_app::workspace::{Abandoned, ActiveProject, Event, Workspace};
 use argio_app::{Action, ActionError, Version};
 use argio_tools::live::Host;
 use argio_tools::{Code, Element, Problem, Report, check, problems};
+use argio_update::{UpdateState, Updater};
 use assistant::Live;
 use eframe::egui::{
     Button, CentralPanel, ComboBox, Context, Frame, Id, Key, KeyboardShortcut, MenuBar, Modal,
@@ -40,6 +42,7 @@ pub enum Next {
     /// Um arquivo já escolhido, como o da linha de comando.
     OpenFile(PathBuf),
     Recover(usize),
+    Install(Version),
     Close,
 }
 
@@ -53,6 +56,10 @@ pub enum Ask {
 
 #[derive(Debug, PartialEq, Eq)]
 enum Dialog {
+    About,
+    Licenses(String),
+    Updates,
+    Launching(Version),
     /// Há alterações não salvas.
     Unsaved(Next),
     /// O arquivo não é o esperado. Substituir mesmo assim?
@@ -109,6 +116,8 @@ pub struct Window<D = RealDisk> {
     /// Se o catálogo deve receber o foco quando for desenhado.
     enter_catalog: bool,
     voice: Voice,
+    updates: Updater,
+    logo: Option<eframe::egui::TextureHandle>,
 }
 
 const fn shortcut(modifiers: Modifiers, key: Key) -> KeyboardShortcut {
@@ -154,6 +163,8 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             }),
             language,
             texts: language.texts(),
+            updates: Updater::new(preferences.as_ref().and_then(|p| p.parent()).map(PathBuf::from)),
+            logo: None,
             preferences,
             closing: false,
             closed: false,
@@ -179,6 +190,9 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
 
     /// Pede algo que substitui o projeto atual, com confirmação se houver alterações pendentes.
     pub fn request(&mut self, next: Next) {
+        if matches!(self.after_save, Some(Next::Install(_))) && !matches!(next, Next::Install(_)) {
+            self.after_save = None;
+        }
         self.finish_renaming();
         if self.project().has_unsaved_changes() {
             self.dialog = Some(Dialog::Unsaved(next));
@@ -202,7 +216,11 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 Ok(()) => self.changed_project(),
                 Err(_) => self.dialog = Some(Dialog::DamagedCopy),
             },
+            Next::Install(version) => {
+                self.dialog = Some(Dialog::Launching(version));
+            }
             Next::Close => {
+                self.updates.cancel();
                 self.workspace.close();
                 self.closing = true;
             }
@@ -217,7 +235,13 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         // Responder agora gravaria o projeto novo no lugar do que saiu.
         self.dialog = self.dialog.take().map(|dialog| match dialog {
             Dialog::Replace(path, reason) => Dialog::Failure(reason, Some(path)),
-            Dialog::Unsaved(_) | Dialog::Failure(..) | Dialog::DamagedCopy => dialog,
+            Dialog::Launching(_) => Dialog::Updates,
+            Dialog::About
+            | Dialog::Updates
+            | Dialog::Licenses(_)
+            | Dialog::Unsaved(_)
+            | Dialog::Failure(..)
+            | Dialog::DamagedCopy => dialog,
         });
     }
 
@@ -331,7 +355,15 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                     self.status =
                         Some(if confirmed { Texts::saved } else { Texts::saved_unconfirmed });
                     if let Some(next) = self.after_save.take() {
-                        self.request(next);
+                        if let Next::Install(version) = next
+                            && (!confirmed
+                                || self.project().has_unsaved_changes()
+                                || version != self.project().version())
+                        {
+                            self.dialog = Some(Dialog::Updates);
+                        } else {
+                            self.request(next);
+                        }
                     }
                 }
                 Event::SaveFailed(path, error, current) => {
@@ -385,6 +417,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
     /// janela oculta, quando não há quadros.
     pub fn advance(&mut self, context: &Context) {
         self.poll();
+        self.advance_updates(context);
         if let Some(wait) = self.workspace.next_copy_in(Instant::now()) {
             context.request_repaint_after(wait);
         }
@@ -440,14 +473,15 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
 
     fn close_if_asked(&mut self, ui: &Ui) {
         let asked = ui.input(|input| input.viewport().close_requested());
-        if self.closing && self.workspace.is_idle() {
+        if self.closing && self.workspace.is_idle() && !self.updates.saving() {
             if !asked && !self.closed {
                 self.closed = true;
                 ui.send_viewport_cmd(ViewportCommand::Close);
             }
         } else if asked {
             ui.send_viewport_cmd(ViewportCommand::CancelClose);
-            if !self.closing {
+            if !self.closing && !matches!(self.dialog, Some(Dialog::Launching(_))) {
+                self.after_save = None;
                 self.request(Next::Close);
             }
         }
@@ -561,6 +595,15 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             });
             self.assistant_menu(ui);
             self.preferences_menu(ui);
+            ui.menu_button(texts.menu_help(), |ui| {
+                if item(ui, true, texts.about(), None) {
+                    self.dialog = Some(Dialog::About);
+                }
+                if item(ui, true, texts.menu_update(), None) {
+                    self.updates.check(updates::wake(ui.ctx()));
+                    self.dialog = Some(Dialog::Updates);
+                }
+            });
             if ui.button(texts.show_all()).clicked() {
                 self.canvas.fit();
             }
@@ -634,6 +677,15 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             // Com uma ferramenta na mão, a dica diz o que fazer em seguida.
             if keyed && self.canvas.tool != Tool::Select {
                 announce(&hint);
+            }
+            if matches!(self.updates.state(), UpdateState::Available(_) | UpdateState::Ready(_))
+                && !matches!(self.dialog, Some(Dialog::Updates | Dialog::Launching(_)))
+            {
+                let button = ui.button(texts.available());
+                announce(&button);
+                if button.clicked() {
+                    self.dialog = Some(Dialog::Updates);
+                }
             }
             let status = if self.workspace.is_saving() {
                 Some(texts.saving())
@@ -855,13 +907,13 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
 
     fn dialogs(&mut self, ui: &Ui) {
         let open = if self.closing {
-            !self.workspace.is_idle()
+            !self.workspace.is_idle() || self.updates.saving()
         } else {
             self.dialog.is_some() || !self.workspace.recoverable().is_empty()
         };
         self.hold_focus(ui, open);
         if self.closing {
-            if !self.workspace.is_idle() {
+            if !self.workspace.is_idle() || self.updates.saving() {
                 self.finishing(ui);
             }
             return;
@@ -879,6 +931,14 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         let response = Modal::new(Id::unique("dialogo")).show(ui.ctx(), |ui| {
             ui.set_max_width(380.0);
             match &dialog {
+                Dialog::About => self.about(ui),
+                Dialog::Licenses(content) => self.licenses(ui, content),
+                Dialog::Updates => self.update_dialog(ui),
+                Dialog::Launching(_) => {
+                    entitle(ui, texts.installing());
+                    announce(&ui.label(texts.installing()));
+                    None
+                }
                 Dialog::Unsaved(next) => {
                     entitle(ui, texts.unsaved_title());
                     ui.heading(texts.unsaved_title());
@@ -920,6 +980,9 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 }
             }
         });
+        if matches!(dialog, Dialog::Launching(_)) {
+            return Some(dialog);
+        }
         if response.inner.is_some() || response.should_close() {
             // A resposta pode ter aberto outro diálogo.
             return self.dialog.take();
@@ -1008,7 +1071,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
     }
 
     pub fn is_idle(&self) -> bool {
-        self.workspace.is_idle()
+        self.workspace.is_idle() && !self.updates.saving()
     }
 
     pub fn is_closing(&self) -> bool {

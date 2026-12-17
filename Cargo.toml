@@ -15,6 +15,7 @@ argio-domain = { path = "crates/argio-domain" }
 argio-simulation = { path = "crates/argio-simulation" }
 argio-storage = { path = "crates/argio-storage" }
 argio-tools = { path = "crates/argio-tools" }
+argio-update = { path = "crates/argio-update" }
 clap = { version = "4", default-features = false, features = [
     "std",
     "derive",

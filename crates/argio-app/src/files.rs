@@ -100,3 +100,33 @@ pub(crate) fn save_on<D: Disk>(
 ) -> Result<Saved, SaveError> {
     argio_storage::save(disk, path, document.document(), expected)
 }
+
+/// Texto original da licença desta compilação.
+pub const NOTICE: &str = include_str!("../../../LICENSES/AVISOS.md");
+
+/// A versão de desenvolvimento ainda contém a minuta.
+pub fn draft_license() -> bool {
+    NOTICE.contains("(minuta)")
+}
+
+/// Avisos instalados ao lado do programa, incluindo os do iniciador portátil.
+pub fn notices() -> Option<String> {
+    let bin = std::env::current_exe().ok()?;
+    let folder = bin.parent()?;
+    let path = if cfg!(target_os = "linux") {
+        folder.join("../share/licenses/argio")
+    } else if cfg!(target_os = "macos") {
+        folder.join("../Resources")
+    } else {
+        folder.to_owned()
+    };
+    let mut result = String::new();
+    for file in ["LICENCAS-DE-TERCEIROS.txt", "LICENCAS-DO-APPIMAGE.txt"] {
+        let path = path.join(file);
+        if path.metadata().is_ok_and(|m| m.is_file() && m.len() <= 4 * 1024 * 1024) {
+            result.push_str(&std::fs::read_to_string(path).ok()?);
+            result.push('\n');
+        }
+    }
+    (!result.is_empty()).then_some(result)
+}

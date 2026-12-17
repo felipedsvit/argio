@@ -1033,3 +1033,55 @@ fn change_made_while_choosing_a_file_should_not_be_lost() {
     screen.settle();
     assert_eq!(screen.harness.state().project().file().unwrap().path, other);
 }
+
+#[test]
+fn ca_47_cancel_or_interrupted_save_should_postpone_installation() {
+    use crate::window::Next;
+    let mut screen = Screen::seal();
+    let coil = screen.symbol("K1");
+    screen.click(coil);
+    screen.key(Modifiers::NONE, Key::ArrowDown);
+    let version = screen.harness.state().project().version();
+    for answer in ["Cancelar", "Salvar"] {
+        screen.harness.state_mut().request(Next::Install(version));
+        screen.harness.run();
+        assert!(screen.shows("Salvar as alterações?"));
+        if answer == "Salvar" {
+            screen.disk.break_once();
+        }
+        screen.press(answer);
+        screen.settle();
+        assert!(screen.pending() && !screen.harness.state().is_closing());
+        assert_eq!(fs::read_to_string(screen.path("selo.aio")).unwrap(), SEAL);
+    }
+    assert!(screen.shows("A gravação parou de forma inesperada"));
+}
+
+#[test]
+fn ca_47_unconfirmed_or_outdated_save_should_return_to_updates() {
+    use crate::window::Next;
+    for edit_during_save in [false, true] {
+        let mut screen = Screen::seal();
+        let coil = screen.symbol("K1");
+        screen.click(coil);
+        screen.key(Modifiers::NONE, Key::ArrowDown);
+        let version = screen.harness.state().project().version();
+        screen.harness.state_mut().request(Next::Install(version));
+        screen.harness.run();
+        if edit_during_save {
+            screen.disk.hold();
+        } else {
+            screen.disk.skip_confirmation_once();
+        }
+        screen.press("Salvar");
+        if edit_during_save {
+            let before = screen.document().clone();
+            screen.key(Modifiers::NONE, Key::ArrowDown);
+            assert_ne!(screen.document(), &before);
+            screen.disk.release();
+        }
+        screen.settle();
+        assert!(screen.shows("Atualizações"));
+        assert!(screen.pending() && !screen.harness.state().is_closing());
+    }
+}

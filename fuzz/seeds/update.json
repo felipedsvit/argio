@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "version": "1.0.0",
+  "notes": {
+    "pt-BR": "Novo",
+    "es": "Nuevo",
+    "en": "New"
+  },
+  "sums_sha256": "89f80934922bfe7a52b84fa837e31359c33c3ad02d8df936aafc8f3741993d58",
+  "packages": [
+    {
+      "os": "linux",
+      "arch": "x86_64",
+      "minimum": "1.0.0",
+      "format": "appimage",
+      "name": "argio-1.0.0-x86_64.AppImage",
+      "size": 15,
+      "sha256": "de090c621a8cb6a1cc17d3b07e9ff58c71a0609aef99c171854e51a8e40fd1bc"
+    }
+  ]
+}

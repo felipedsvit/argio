@@ -15,6 +15,8 @@ enum Mode {
     Held,
     /// A próxima substituição derruba a thread de entrada e saída.
     Broken,
+    /// O arquivo é substituído, mas a confirmação da pasta falha.
+    Unconfirmed,
 }
 
 #[derive(Clone, Default)]
@@ -34,6 +36,10 @@ impl TestDisk {
     /// Derruba a thread de entrada e saída na próxima gravação.
     pub fn break_once(&self) {
         *self.0.0.lock().unwrap() = Mode::Broken;
+    }
+
+    pub fn skip_confirmation_once(&self) {
+        *self.0.0.lock().unwrap() = Mode::Unconfirmed;
     }
 
     fn pass(&self) {
@@ -92,6 +98,12 @@ impl Disk for TestDisk {
     }
 
     fn sync_folder(&self, folder: &Path) -> io::Result<()> {
+        let mut mode = self.0.0.lock().unwrap();
+        if *mode == Mode::Unconfirmed {
+            *mode = Mode::Free;
+            return Err(io::Error::other("sync failed"));
+        }
+        drop(mode);
         RealDisk.sync_folder(folder)
     }
 

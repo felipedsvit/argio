@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 argio-app.workspace = true
 argio-tools.workspace = true
+argio-update.workspace = true
 eframe.workspace = true
 pollster.workspace = true
 rfd.workspace = true

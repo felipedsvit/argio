@@ -15,6 +15,8 @@ rm -rf "$out"
 mkdir -p "$out"
 git archive "$commit" |
     docker run --rm --interactive --env "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct "$commit")" \
+        --env ARGIO_TUF_ROOT --env ARGIO_MINISIGN_PUBLIC \
+        --env ARGIO_TUF_BASE --env ARGIO_RELEASE_BASE --env ARGIO_INSTALL_FORMATS \
         argio-pacotes sh -euc 'mkdir /src; cd /src; tar -x; exec sh packaging/linux/package.sh' \
         >"$out/tudo.tar"
 tar -x -f "$out/tudo.tar" -C "$out"

@@ -46,6 +46,11 @@ multiple-versions = "allow"
 wildcards = "deny"
 allow-wildcard-paths = true
 deny = [
+    { crate = "tough", wrappers = ["argio-update"], reason = "ADR-016: o canal TUF pertence ao atualizador" },
+    { crate = "minisign-verify", wrappers = ["argio-update"], reason = "ADR-016: aprovação de entregas" },
+    { crate = "minisign", wrappers = ["argio-update"], reason = "ADR-016: chaves descartáveis nos testes" },
+    { crate = "reqwest", wrappers = ["argio-update"], reason = "ADR-016: consultas HTTPS só no atualizador" },
+    { crate = "zip", wrappers = ["argio-update"], reason = "ADR-016: extração do ZIP portátil em Windows" },
     { crate = "criterion", wrappers = ["argio-app"], reason = "ADR-009: só nas medidas de desempenho" },
     { crate = "eframe", wrappers = ["argio-desktop"], reason = "ADR-010: interface só no desktop" },
     { crate = "egui", wrappers = [

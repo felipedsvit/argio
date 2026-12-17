@@ -242,6 +242,13 @@ pub(super) fn tour(
     screen.harness.run();
     let texts = screen.harness.state().texts();
     look(&mut screen, "vazia");
+    screen.press(texts.menu_help());
+    look(&mut screen, "ajuda");
+    screen.press(texts.about());
+    look(&mut screen, "sobre");
+    screen.press(texts.check_update());
+    look(&mut screen, "atualizações");
+    screen.press(texts.close());
     for menu in [texts.menu_file(), texts.menu_edit(), texts.menu_assistant()] {
         screen.press(menu);
         look(&mut screen, menu);

@@ -506,3 +506,23 @@ fn reader_turned_on_later_should_not_hear_old_news() {
     assert_eq!(frame(vec![]), [""; 0]);
     assert_eq!(frame(vec![start]), ["C1: Contato sem bobina. Escolha uma nas propriedades."]);
 }
+
+#[test]
+fn ca_42_manual_check_should_never_claim_success_without_a_channel() {
+    let mut screen = Screen::seal();
+    let version = screen.harness.state().project().version();
+    let t = screen.harness.state().texts();
+    screen.press(t.menu_help());
+    screen.press(t.menu_update());
+    assert!(screen.shows(t.never_checked()));
+    if !argio_update::Updater::new(Some(screen.folder.clone())).configured() {
+        assert!(nodes(&screen).iter().any(|n| n.name == t.no_channel() && n.live));
+        assert!(!screen.shows(t.current_version()));
+    }
+    screen.press(t.weekly());
+    screen.settle();
+    screen.press(t.close());
+    assert_eq!(version, screen.harness.state().project().version());
+    assert!(argio_update::Updater::new(Some(screen.folder.clone())).weekly());
+    assert!(!screen.pending());
+}

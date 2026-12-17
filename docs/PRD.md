@@ -70,6 +70,9 @@ Temporizadores, motores, proteções, eletrônica de potência, lógica program�
 | RF-14 | Organizar o desenho automaticamente | Os componentes escolhidos vão para lugares livres, e os fios são retraçados com trechos retos, sem passar sobre símbolos nem sobre fios de outra rede. As ligações não mudam, e o que não foi escolhido fica no lugar. |
 | RF-15 | Manter o desenho legível em toda edição | Os fios só têm trechos horizontais e verticais. Nenhum passa sobre um componente nem parece ligado a outra rede. Vale para o mouse, a linha de comando e o assistente. Um componente não pode ser colocado sobre outro. |
 | RF-16 | Autorizar um assistente de IA a trabalhar no projeto aberto na janela | Com a permissão da pessoa, cada mudança aparece na hora e entra no mesmo histórico. O assistente não sobrescreve nem interrompe o que ela está fazendo, e pode ser desconectado a qualquer momento. |
+| RF-17 | Consultar informações do ArgIO | Ajuda mostra a versão instalada, o sistema, a arquitetura, o formato de distribuição e as licenças no dispositivo. |
+| RF-18 | Consultar atualizações estáveis | Verificar manualmente ou, com consentimento, a cada sete dias. Mostrar data do último sucesso, versão, tamanho e novidades. A edição continua disponível sem rede. |
+| RF-19 | Instalar uma atualização aprovada | Baixar a pedido, validar origem, compatibilidade e integridade, confirmar e resolver as alterações pendentes antes de entregar ao sistema. |
 
 ## Linha de comando e assistentes de IA
 
@@ -214,6 +217,15 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | CA-38 | Com o assistente conectado, mudar o desenho pela janela e enviar uma edição feita sobre a versão anterior. Enviar outra durante um arraste, com um fio começado, com um texto sendo digitado e com um diálogo aberto. Pedir para desfazer uma alteração da pessoa e para parar uma simulação dela. | Todos são recusados com o motivo, sem mudar o projeto nem interromper o gesto. Ler o desenho continua permitido. |
 | CA-39 | Pedir para salvar sem a permissão de gravação, com outro caminho, em um projeto nunca salvo, no arquivo do projeto e depois de outro programa alterar esse arquivo. | Só o arquivo do projeto é gravado, e o assistente é informado quando termina. Os demais pedidos são recusados com o motivo, e nenhum arquivo muda. |
 | CA-40 | Com um leitor de tela, percorrer o circuito de selo, simular, acionar S1 e S0 pelo leitor e parar. Tentar simular sem K1. Receber o pedido de um assistente. Acionar um terminal com um diálogo aberto. | Componentes e terminais têm nome, estado e ligações no idioma escolhido. Os estados são os do CA-02. Cada mudança, recusa e pedido é falado uma vez. O que está atrás do diálogo não responde. |
+| CA-41 | Abrir Ajuda, Sobre e Atualizações nos três idiomas, só com o teclado e com leitor de tela, a 200%. | As informações estão acessíveis, o foco aparece e volta ao fechar. |
+| CA-42 | Consultar manualmente com canal ausente, em dia, com nova versão, sem rede e com erro de verificação. | Cada resultado tem mensagem própria. Apenas sucesso atualiza a data. O projeto continua acessível. |
+| CA-43 | Simular sete dias, fechamento, reabertura, consulta manual, falhas de conexão e cancelamento da opção semanal. | Nenhum acesso periódico antes de optar. O próximo prazo considera o último sucesso, com tentativas espaçadas após falha transitória. |
+| CA-44 | Oferecer versão antiga, prévia, incompatível ou com metadados vencidos. | Nenhuma habilita instalação, inclusive após reiniciar. |
+| CA-45 | Adulterar assinatura, comentário, nome, publicador, lista ou pacote. | A instalação é bloqueada antes de executar qualquer arquivo. |
+| CA-46 | Cancelar, interromper um download e esgotar o espaço. | A instalação atual continua intacta e o arquivo parcial é descartado. |
+| CA-47 | Cancelar a instalação, interromper ou não confirmar o salvamento e editar durante a gravação. | O ArgIO continua aberto e não entrega o pacote ao instalador. |
+| CA-48 | Atualizar de uma versão anterior em cada formato, reabrir um .aio existente e repetir o exercício de referência. Simular falha. | Projeto, preferências e recuperação são preservados. A edição portátil anterior permanece disponível. |
+| CA-49 | Trocar chaves, renovar validade e repetir com metadados expirados ou raiz mal assinada. | Só uma cadeia válida permite continuar a consulta. |
 
 ### Rastreabilidade
 
@@ -235,13 +247,18 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | RF-14 | CA-34 |
 | RF-15 | CA-35 |
 | RF-16 | CA-36, CA-37, CA-38, CA-39 |
+| RF-17 | CA-41 |
+| RF-18 | CA-42, CA-43, CA-44, CA-49 |
+| RF-19 | CA-45, CA-46, CA-47, CA-48 |
 | Acessibilidade | CA-40 |
 | Desempenho | CA-13, CA-20 |
 | Distribuição | CA-29 |
 
 Todo requisito novo entra nesta tabela com ao menos um cenário, conforme a [ADR-011](ADR.md#adr-011--auditoria-e-cadeia-de-suprimentos).
 
-O aceite da primeira versão exige que os cenários CA-01 a CA-40 passem e que cada entrega tenha um registro do sistema, arquitetura, versão testada, idiomas verificados e resultado do exercício de referência.
+Antes de habilitar a instalação de um formato, registrar o resultado dos cenários CA-41 a CA-49 nesse sistema, conforme a [ADR-016](ADR.md#adr-016--verificação-e-instalação-de-atualizações).
+
+O aceite da primeira versão exige que os cenários CA-01 a CA-49 passem e que cada entrega tenha um registro do sistema, arquitetura, versão testada, idiomas verificados e resultado do exercício de referência.
 
 ## Pontos a confirmar
 

@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-ArgIO é um editor e simulador desktop de esquemas elétricos de comando, em Rust. Ser operável por IA (servidor MCP próprio) e por linha de comando são características principais do produto (ADR-014). O núcleo sem interface, a linha de comando e o servidor MCP sobre arquivos existem e estão testados. A janela (`argio-desktop`) edita, simula, abre, salva e atende um assistente ao vivo (ADR-015), em português, espanhol e inglês, com o mouse ou só com o teclado, descreve o desenho a leitores de tela e só foi conferida em Linux.
+ArgIO é um editor e simulador desktop de esquemas elétricos de comando, em Rust. Ser operável por IA (servidor MCP próprio) e por linha de comando são características principais do produto (ADR-014). O núcleo sem interface, a linha de comando e o servidor MCP sobre arquivos existem e estão testados. A janela (`argio-desktop`) edita, simula, abre, salva, consulta e instala atualizações (ADR-016) e atende um assistente ao vivo (ADR-015), em português, espanhol e inglês, com o mouse ou só com o teclado, descreve o desenho a leitores de tela e só foi conferida em Linux.
 
 ## Comandos
 
@@ -13,6 +13,8 @@ cargo test --locked
 
 cargo test --locked -p argio-app --test acceptance ca_17   # um cenário de aceite
 cargo test --locked -p argio-domain --lib                  # testes de unidade de um crate
+cargo test --locked -p argio-update                        # atualizador
+cargo test --locked -p argio-update --example channel      # release e renovação locais
 cargo bench --locked -p argio-app                          # medidas no projeto de referência
 cargo fuzz build -s none                                   # alvos de `fuzz/`, fora do workspace
 cargo run -p argio-desktop
@@ -23,15 +25,16 @@ packaging/linux/build.sh && packaging/linux/test.sh    # pacotes de Linux, em co
 ```
 
 - **A integração contínua só roda em tags `v*`**, por causa do custo. Os outros gatilhos de `.github/workflows/ci.yml` estão comentados de propósito. Enviar uma tag inicia uma execução paga em três sistemas.
-- Por isso, erros em código `#[cfg(windows)]` ou `#[cfg(unix)]` não aparecem em Linux. Depois de mexer nele, conferir os outros alvos, sem precisar de linker:
+- Por isso, erros em código `#[cfg(windows)]` ou `#[cfg(unix)]` não aparecem em Linux. Depois de mexer nele, conferir os outros alvos. O atualizador traz `aws-lc-sys`, que exige `cmake` e compilador de C mesmo para só analisar:
 
   ```sh
   rustup target add x86_64-pc-windows-msvc aarch64-apple-darwin
   cargo clippy --all-targets --locked --target x86_64-pc-windows-msvc -- -D warnings
+  cargo clippy --locked -p argio-update --all-targets --target x86_64-pc-windows-gnu -- -D warnings
   ```
 
 - `.cargo/config.toml` faz o Cargo ignorar versões publicadas há menos de 7 dias. `too new` é essa regra, não uma falha. Não contornar: a exceção é só para correção de segurança (ADR-011).
-- `eframe` tem versão exata, e a troca segue a ADR-013. `deny.toml` impede o uso de `egui` e `eframe` fora de `argio-desktop` de `rmcp` fora de `argio-cli`, de `interprocess` fora de `argio-tools`, de `sys-locale` e `tracing-subscriber` fora de `argio-desktop` e de `criterion` fora de `argio-app`.
+- `eframe` tem versão exata, e a troca segue a ADR-013. `deny.toml` impede o uso de `egui` e `eframe` fora de `argio-desktop`, de `rmcp` fora de `argio-cli`, de `interprocess` fora de `argio-tools`, de `sys-locale` e `tracing-subscriber` fora de `argio-desktop`, de `tough`, `reqwest`, `minisign`, `minisign-verify` e `zip` fora de `argio-update`, e de `criterion` fora de `argio-app`.
 
 ## Documentos que mandam no código
 
@@ -50,8 +53,9 @@ Ler a parte relevante antes de mudar comportamento, e atualizá-la na mesma muda
 argio-domain  <-  argio-catalog  <-  argio-simulation
       ^---------  argio-storage
 argio-app: casos de uso; coordena os quatro
+argio-update: rede, chaves TUF, aprovação minisign e instalador; só por argio-desktop, sem tocar no projeto
 argio-tools: ferramentas em JSON para assistentes e linha de comando, e a conversa com a janela aberta; só por argio-app
-argio-desktop: egui; usa o núcleo por argio-app, e os códigos de problema por argio-tools
+argio-desktop: egui; usa o núcleo por argio-app, argio-update para atualizações, e os códigos de problema por argio-tools
 argio-cli: executável `argio`, com o servidor MCP; usa argio-tools e argio-app
 ```
 
@@ -104,6 +108,14 @@ Pontos que não se percebem lendo um arquivo só:
 - As fontes do `egui` não têm vários símbolos gráficos. Usar palavras.
 - Todo texto visível vem de `i18n.rs` (ADR-007). Uma mensagem nova é uma linha em `messages!` e outra em cada arquivo de `src/i18n/`. Código de problema e tipo de componente novos também precisam de texto nos três. Guardar a mensagem (`fn(Texts) -> &str` ou `Code`), e não o texto pronto, no que continua na tela: o idioma pode mudar.
 - Os testes fixam o idioma em `window_in`. `assert_readable`, em `src/tests/languages.rs`, acusa texto cortado ou sobreposto. Uma tela nova entra em `tour`.
+
+### Atualizações (`argio-update`, ADR-016)
+
+- `argio-update` não recebe nem altera o projeto `.aio`; por isso fica fora de `argio-app`. O download só começa depois de um botão, e `VerifiedPackage::install` só é chamado depois de a pessoa confirmar e o diálogo de salvar resolver as alterações pendentes.
+- Os valores `ARGIO_TUF_ROOT`, `ARGIO_MINISIGN_PUBLIC`, `ARGIO_TUF_BASE`, `ARGIO_RELEASE_BASE`, `ARGIO_INSTALL_FORMATS` e `ARGIO_PUBLISHER` entram por `option_env!` na compilação. Sem as duas âncoras públicas, o menu explica que o canal não está configurado. Fora de testes, a rede exige HTTPS. Os testes usam chaves descartáveis e HTTP local; o exemplo `channel` prepara e renova a árvore local.
+- O alvo TUF é `stable.json`; o estado contra retorno fica em `stable/trusted.json`, e a agenda semanal em `atualizacoes/agenda.json`, ambos por usuário. A aprovação Minisign exige o comentário exato `argio X.Y.Z` e a lista `SHA256SUMS`, com o hash do pacote escolhido. O catálogo é dado de terceiros: só aparece como texto, sem virar caminho nem comando.
+- `VerifiedPackage::prepare` e `install` conferem a assinatura nativa. O ZIP passa pela extração e pela conferência dos executáveis nos dois momentos. Os testes em Linux executam o extrator do ZIP com um verificador simulado. Authenticode, avaliação do DMG e instaladores reais precisam de homologação no sistema de destino.
+- `Updater::new` lê `agenda.json` e identifica o pacote com `InstalledPackage::current()` na thread da interface; `notices()` lê os avisos de licença até 8 MiB ao abrir o diálogo. Medir em disco lento ao mexer nessas leituras.
 
 ### Registro local (ADR-011)
 

@@ -179,6 +179,13 @@ macro_rules! messages {
 
 messages! {
     plain:
+        menu_help about menu_update check_update updates
+        weekly license draft_license licenses missing_licenses
+        unknown_package never_checked checking current_version available
+        update_notes install install_confirm install_ready installing
+        manual_only portable_help dmg_help system_help no_channel
+        offline transfer_failed update_invalid no_package update_storage
+        update_cancelled installer_failed update_privacy
         menu_file new_project open save save_as quit
         menu_edit undo redo rotate remove reroute arrange_selection arrange_all
         menu_assistant menu_preferences menu_language follow_system
@@ -201,6 +208,7 @@ messages! {
         accept_assistants assistants_need_permission assistants_unavailable
         permission_warning allow refuse disconnect assistant_changed;
     filled:
+        installed_version(version) update_last(time) offer_version(size, version) download_progress(percent)
         unsaved_body(name)
         components_selected(count) wires_selected(count)
         connected_to(names) and_more(count, list) cursor_at(what, x, y)
@@ -210,6 +218,19 @@ messages! {
 }
 
 impl Texts {
+    pub fn system_name(self) -> &'static str {
+        match std::env::consts::OS {
+            "macos" => "macOS",
+            "windows" => "Windows",
+            "linux" => "Linux",
+            other => other,
+        }
+    }
+
+    pub fn tag(self) -> &'static str {
+        self.language.tag()
+    }
+
     fn of(language: Language) -> Self {
         Self { language, catalog: language.catalog() }
     }
