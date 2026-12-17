@@ -2,7 +2,9 @@
 
 mod assistant;
 mod focus;
+mod reader;
 
+use crate::canvas::reader::list;
 use crate::canvas::{Canvas, Tool};
 use crate::i18n::{Choice, Language, Texts};
 use crate::symbol::{self, Ink, State};
@@ -24,6 +26,7 @@ use eframe::egui::{
     ViewportCommand, vec2,
 };
 use focus::{Held, Region, picked};
+use reader::{Voice, announce, entitle};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -104,6 +107,7 @@ pub struct Window<D = RealDisk> {
     held: Held,
     /// Se o catálogo deve receber o foco quando for desenhado.
     enter_catalog: bool,
+    voice: Voice,
 }
 
 const fn shortcut(modifiers: Modifiers, key: Key) -> KeyboardShortcut {
@@ -153,6 +157,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             regions: BTreeMap::new(),
             held: Held::default(),
             enter_catalog: false,
+            voice: Voice::default(),
         }
     }
 
@@ -291,6 +296,9 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             Ok(()) => self.refused.clear(),
             Err(error) => {
                 self.refused = problems(self.project().editor().document(), &error);
+                let lines: Vec<_> =
+                    self.refused.iter().map(|problem| line(problem, self.texts)).collect();
+                self.voice.say(list(lines.iter().map(String::as_str), " ", self.texts));
                 let elements = self.refused.iter().flat_map(|problem| &problem.elements);
                 let components = components(elements);
                 self.show_problems = true;
@@ -407,6 +415,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         self.region(Region::Canvas, &canvas.response);
         self.dialogs(ui);
         self.show_focus(ui);
+        self.speak_up(ui);
         let title = self.title();
         if title != self.shown_title {
             self.shown_title.clone_from(&title);
@@ -479,10 +488,16 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         let (can_undo, can_redo) = (!running && editor.can_undo(), !running && editor.can_redo());
         let some = !running && self.canvas.selection != Selection::default();
         let texts = self.texts;
+        entitle(ui, texts.menu_bar());
         MenuBar::new().ui(ui, |ui| {
             let item = |ui: &mut Ui, enabled, text: &str, shortcut: Option<KeyboardShortcut>| {
                 let hint = shortcut.map(|shortcut| keys(ui, shortcut));
-                let button = Button::new(text).shortcut_text(hint.unwrap_or_default());
+                let button = Button::new(text);
+                // Um atalho vazio deixaria um espaço no fim do nome lido pelo leitor de tela.
+                let button = match hint {
+                    Some(hint) => button.shortcut_text(hint),
+                    None => button,
+                };
                 picked(&ui.add_enabled(enabled, button))
             };
             ui.menu_button(texts.menu_file(), |ui| {
@@ -578,6 +593,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
 
     fn status_bar(&mut self, ui: &mut Ui) {
         let texts = self.texts;
+        entitle(ui, texts.status_bar());
         // Em uma janela estreita, o que não cabe desce para outra linha.
         ui.horizontal_wrapped(|ui| {
             let running = self.project().simulation().is_some();
@@ -598,7 +614,12 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 Tool::Select if running => (texts.hint_press(), texts.hint_press_keys()),
                 Tool::Select => (texts.hint_select(), texts.hint_select_keys()),
             };
-            ui.label(if self.canvas.is_keyed() { keys } else { pointer });
+            let keyed = self.canvas.is_keyed();
+            let hint = ui.label(if keyed { keys } else { pointer });
+            // Com uma ferramenta na mão, a dica diz o que fazer em seguida.
+            if keyed && self.canvas.tool != Tool::Select {
+                announce(&hint);
+            }
             let status = if self.workspace.is_saving() {
                 Some(texts.saving())
             } else if self.workspace.is_opening() {
@@ -608,12 +629,13 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             };
             if let Some(status) = status {
                 ui.separator();
-                ui.label(status);
+                announce(&ui.label(status));
             }
         });
     }
 
     fn problem_list(&mut self, ui: &mut Ui) {
+        entitle(ui, self.texts.problem_list());
         let (problems, warnings) = self
             .report
             .as_ref()
@@ -627,14 +649,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 ui.label(self.texts.no_problems());
             }
             for problem in all {
-                let elements = names(&problem.elements);
-                let explained = self.texts.problem(problem.code);
-                let line = if elements.is_empty() {
-                    explained.to_owned()
-                } else {
-                    format!("{elements}: {explained}")
-                };
-                let response = ui.selectable_label(false, line);
+                let response = ui.selectable_label(false, line(&problem, self.texts));
                 follow_focus(&response);
                 if response.clicked() {
                     let document = self.project().editor().document().clone();
@@ -646,6 +661,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
 
     fn catalog(&mut self, ui: &mut Ui) {
         ui.add_space(4.0);
+        entitle(ui, self.texts.components());
         ui.strong(self.texts.components());
         if self.project().simulation().is_some() {
             ui.disable();
@@ -709,6 +725,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
 
     fn properties(&mut self, ui: &mut Ui) {
         ui.add_space(4.0);
+        entitle(ui, self.texts.properties());
         ui.strong(self.texts.properties());
         let Selection { components, junctions, wires } = &self.canvas.selection;
         let mut chosen = components.iter();
@@ -848,6 +865,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             ui.set_max_width(380.0);
             match &dialog {
                 Dialog::Unsaved(next) => {
+                    entitle(ui, texts.unsaved_title());
                     ui.heading(texts.unsaved_title());
                     ui.label(texts.unsaved_body(&self.name()));
                     buttons(ui, &[texts.save(), texts.dont_save(), texts.cancel()], 0).map(
@@ -862,6 +880,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                     )
                 }
                 Dialog::Replace(path, reason) => {
+                    entitle(ui, texts.replace_title());
                     ui.heading(texts.replace_title());
                     ui.label(texts.problem(*reason));
                     ui.label(RichText::new(path.display().to_string()).weak());
@@ -872,6 +891,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                     })
                 }
                 Dialog::Failure(reason, path) => {
+                    entitle(ui, texts.problem(*reason));
                     ui.label(texts.problem(*reason));
                     if let Some(path) = path {
                         ui.label(RichText::new(path.display().to_string()).weak());
@@ -879,6 +899,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                     buttons(ui, &[texts.close()], 0).map(|_| ())
                 }
                 Dialog::DamagedCopy => {
+                    entitle(ui, texts.copy_not_recovered());
                     ui.label(texts.copy_not_recovered());
                     buttons(ui, &[texts.close()], 0).map(|_| ())
                 }
@@ -897,6 +918,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         let copies: Vec<_> = copies.collect();
         Modal::new(Id::unique("recuperacao")).show(ui.ctx(), |ui| {
             ui.set_max_width(440.0);
+            entitle(ui, texts.recovery_title());
             ui.heading(texts.recovery_title());
             ui.label(texts.recovery_body());
             // Muitas cópias rolam, para que os botões continuem na tela.
@@ -933,6 +955,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
 
     fn finishing(&mut self, ui: &Ui) {
         Modal::new(Id::unique("encerrando")).show(ui.ctx(), |ui| {
+            entitle(ui, self.texts.finishing());
             ui.label(self.texts.finishing());
             if ui.button(self.texts.close_without_waiting()).clicked() {
                 std::process::exit(0);
@@ -1029,6 +1052,12 @@ fn keys(ui: &Ui, shortcut: KeyboardShortcut) -> String {
 }
 
 /// Os elementos de um problema, como `K1.A1, K2.A1`.
+/// Um problema em uma linha, com os componentes envolvidos.
+fn line(problem: &Problem, texts: Texts) -> String {
+    let (elements, explained) = (names(&problem.elements), texts.problem(problem.code));
+    if elements.is_empty() { explained.to_owned() } else { format!("{elements}: {explained}") }
+}
+
 fn names(elements: &[Element]) -> String {
     let name = |element: &Element| {
         let name = element.label.as_deref()?;

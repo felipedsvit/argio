@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-ArgIO é um editor e simulador desktop de esquemas elétricos de comando, em Rust. Ser operável por IA (servidor MCP próprio) e por linha de comando são características principais do produto (ADR-014). O núcleo sem interface, a linha de comando e o servidor MCP sobre arquivos existem e estão testados. A janela (`argio-desktop`) edita, simula, abre, salva e atende um assistente ao vivo (ADR-015), em português, espanhol e inglês, com o mouse ou só com o teclado, e só foi conferida em Linux. Falta o leitor de tela.
+ArgIO é um editor e simulador desktop de esquemas elétricos de comando, em Rust. Ser operável por IA (servidor MCP próprio) e por linha de comando são características principais do produto (ADR-014). O núcleo sem interface, a linha de comando e o servidor MCP sobre arquivos existem e estão testados. A janela (`argio-desktop`) edita, simula, abre, salva e atende um assistente ao vivo (ADR-015), em português, espanhol e inglês, com o mouse ou só com o teclado, descreve o desenho a leitores de tela e só foi conferida em Linux.
 
 ## Comandos
 
@@ -84,7 +84,7 @@ Pontos que não se percebem lendo um arquivo só:
 
 ### Janela (`argio-desktop`)
 
-- `window.rs` tem menus, painéis, diálogos e o andamento dos pedidos. `window/focus.rs` decide para onde vão as teclas. `canvas.rs` tem gestos e desenho, e `canvas/keys.rs`, o desenho pelo teclado. `view.rs` converte tela e desenho. `theme.rs` ajusta as cores. `main.rs` só liga isso ao sistema, e é a única parte sem teste.
+- `window.rs` tem menus, painéis, diálogos e o andamento dos pedidos. `window/focus.rs` decide para onde vão as teclas. `canvas.rs` tem gestos e desenho, `canvas/keys.rs`, o desenho pelo teclado, e `canvas/reader.rs`, o que o leitor de tela encontra nele. `view.rs` converte tela e desenho. `theme.rs` ajusta as cores. `main.rs` só liga isso ao sistema, e é a única parte sem teste.
 - Os testes (`src/tests.rs`) usam a janela inteira sem tela, com cliques e teclas. Esperar a thread de E/S com `settle`.
 - Um quadro não pode pedir outro sem motivo: `send_viewport_cmd` sempre pede, então título e fechamento só são enviados quando mudam.
 - Todo comando tem caminho pelo teclado, com foco visível (RF-09, ADR-003). Os testes de `src/tests/keyboard.rs` falham se um ponteiro for usado ou se o foco sumir. Para uma novidade:
@@ -93,6 +93,10 @@ Pontos que não se percebem lendo um arquivo só:
   - item dentro de uma área que rola chama `follow_focus`;
   - botão de diálogo usa `buttons` ou `start_at`, e o foco começa no que não perde trabalho;
   - cor nova passa pelo teste de `src/tests/contrast.rs`.
+- O leitor de tela (ADR-003) recebe um nó por componente e terminal, e só quando está em uso. Para uma novidade:
+  - painel ou diálogo novo chama `entitle`, com o nome dele;
+  - texto que aparece sozinho e interessa a quem não vê passa por `announce`. O que não tem texto visível vai para `Voice::say`;
+  - estado novo de componente entra em `spoken`, e `src/tests/reader.rs` confere o que é falado.
 - As fontes do `egui` não têm vários símbolos gráficos. Usar palavras.
 - Todo texto visível vem de `i18n.rs` (ADR-007). Uma mensagem nova é uma linha em `messages!` e outra em cada arquivo de `src/i18n/`. Código de problema e tipo de componente novos também precisam de texto nos três. Guardar a mensagem (`fn(Texts) -> &str` ou `Code`), e não o texto pronto, no que continua na tela: o idioma pode mudar.
 - Os testes fixam o idioma em `window_in`. `assert_readable`, em `src/tests/languages.rs`, acusa texto cortado ou sobreposto. Uma tela nova entra em `tour`.

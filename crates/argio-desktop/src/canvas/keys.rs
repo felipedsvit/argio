@@ -6,7 +6,7 @@
 use super::{Canvas, Draft, Palette, Tool, keep_keys};
 use crate::view::{self, Hit, Spot, Xy, vec};
 use argio_app::editor::{Edit, Selection};
-use argio_app::model::{ComponentId, Document, Endpoint, terminals};
+use argio_app::model::{ComponentId, Document, Endpoint};
 use argio_app::workspace::ActiveProject;
 use argio_app::{Action, ActionError};
 use eframe::egui::{Key, Modifiers, Painter, Response, Stroke, Ui, vec2};
@@ -18,7 +18,29 @@ const ARROWS: [(Key, Xy); 4] = [
     (Key::ArrowDown, (0, 1)),
 ];
 
+/// Uma parada do `Tab`: um componente ou um terminal dele, e onde fica.
+pub(super) type Stop = (ComponentId, Option<Endpoint>, Xy);
+
+/// Cada componente, em ordem de rótulo, seguido dos terminais dele durante a edição.
+pub(super) fn stops(document: &Document, editing: bool) -> Vec<Stop> {
+    let mut components: Vec<_> = document.components().iter().collect();
+    components.sort_by_key(|(id, component)| (component.label.as_str(), id.as_str()));
+    let mut stops = vec![];
+    for (id, component) in components {
+        stops.push((id.clone(), None, (component.at.x(), component.at.y())));
+        let ends = view::ends(id, component).filter(|_| editing);
+        stops.extend(ends.map(|(end, at)| (id.clone(), Some(end), at)));
+    }
+    stops
+}
+
 impl Canvas {
+    /// Se o desenho está sendo descrito para um leitor de tela.
+    #[cfg(test)]
+    pub fn is_described(&self) -> bool {
+        self.wired.is_some()
+    }
+
     #[cfg(test)]
     pub fn cursor(&self) -> Option<Xy> {
         self.cursor
@@ -137,7 +159,11 @@ impl Canvas {
     }
 
     /// Age no lugar escolhido pelo teclado. Sem um lugar, a ferramenta espera.
-    fn use_tool(&mut self, project: &mut ActiveProject, again: bool) -> Result<(), ActionError> {
+    pub(super) fn use_tool(
+        &mut self,
+        project: &mut ActiveProject,
+        again: bool,
+    ) -> Result<(), ActionError> {
         let Some(place) = self.place(project.editor().document().document()) else {
             return Ok(());
         };
@@ -205,19 +231,9 @@ impl Canvas {
 
     /// Passa por cada componente e, editando, pelos terminais dele. O cursor acompanha.
     fn walk(&mut self, document: &Document, editing: bool, back: bool) {
-        let mut components: Vec<_> = document.components().iter().collect();
-        components.sort_by_key(|(id, component)| (component.label.as_str(), id.as_str()));
-        let mut stops: Vec<(&ComponentId, Option<Endpoint>, Xy)> = vec![];
-        for (id, component) in components {
-            stops.push((id, None, (component.at.x(), component.at.y())));
-            for (name, at) in terminals(component).filter(|_| editing) {
-                if let Ok(name) = name.try_into() {
-                    stops.push((id, Some(Endpoint::Terminal(id.clone(), name)), at));
-                }
-            }
-        }
-        let here = |(id, terminal, _): &(&ComponentId, Option<Endpoint>, Xy)| {
-            self.selection.components.contains(*id) && *terminal == self.terminal
+        let mut stops = stops(document, editing);
+        let here = |(id, terminal, _): &Stop| {
+            self.selection.components.contains(id) && *terminal == self.terminal
         };
         let last = stops.len().saturating_sub(1);
         let next = match (stops.iter().position(here), back) {
@@ -227,14 +243,19 @@ impl Canvas {
             (Some(current), false) => current + 1,
             (Some(current), true) => current.checked_sub(1).unwrap_or(last),
         };
-        let Some((id, terminal, at)) = stops.get(next) else { return };
-        let components = [(*id).clone()].into();
-        self.selection = Selection { components, ..Selection::default() };
+        if next < stops.len() {
+            self.stop_at(stops.swap_remove(next));
+        }
+    }
+
+    /// Põe o foco em um componente ou terminal. O cursor, se estiver ligado, acompanha.
+    pub(super) fn stop_at(&mut self, (id, terminal, at): Stop) {
+        self.selection = Selection { components: [id].into(), ..Selection::default() };
         self.marked.clear();
-        self.terminal.clone_from(terminal);
-        self.cursor = self.cursor.map(|_| *at);
+        self.terminal = terminal;
+        self.cursor = self.cursor.map(|_| at);
         self.keyed = true;
-        self.view.reveal(*at);
+        self.view.reveal(at);
     }
 
     /// O terminal em foco e o cursor, com formas diferentes.

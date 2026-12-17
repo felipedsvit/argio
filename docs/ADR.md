@@ -8,7 +8,7 @@
 
 O ArgIO deve editar e simular esquemas de comando em Windows, Linux e macOS. O catálogo prevê 19 categorias com necessidades distintas de desenho e simulação. A primeira versão precisa executar circuitos com relés, inclusive um circuito de selo, e preservar o esquema ao trocar de plataforma.
 
-Os registros abaixo propõem uma arquitetura para essa primeira versão. O repositório já contém o núcleo sem interface (domínio, catálogo, motor, formato, gravação atômica, cópias de recuperação, edição com histórico, controle da simulação e salvamento em outra thread), a linha de comando com o servidor MCP e uma janela que edita, simula, abre, salva e atende um assistente de IA. A janela está em português do Brasil, espanhol e inglês. Ela pode ser usada só com o teclado. O leitor de tela e o empacotamento ainda não foram implementados.
+Os registros abaixo propõem uma arquitetura para essa primeira versão. O repositório já contém o núcleo sem interface (domínio, catálogo, motor, formato, gravação atômica, cópias de recuperação, edição com histórico, controle da simulação e salvamento em outra thread), a linha de comando com o servidor MCP e uma janela que edita, simula, abre, salva e atende um assistente de IA. A janela está em português do Brasil, espanhol e inglês. Ela pode ser usada só com o teclado e descreve o desenho a leitores de tela. O empacotamento ainda não foi implementado.
 
 | ADR | Decisão | Estado |
 | --- | --- | --- |
@@ -65,7 +65,7 @@ Cada crate fica em `crates/<nome>`. A tabela indica como agrupar o código confo
 | `argio-simulation` | Valida a execução, compila as redes, calcula estados e produz diagnósticos vinculados aos IDs do documento. | `compiler`, `network`, `engine`, `session`, `diagnostics` |
 | `argio-storage` | Converte arquivos versionados, mede a saída, protege a gravação e gerencia arquivos de recuperação e preferências locais. | `format`, `project`, `recovery`, `atomic_write`, `disk`, `fingerprint`, `migration`, `preferences` |
 | `argio-app` | Controla o documento ativo, recebe ações e coordena edições, histórico, sessão de simulação e pedidos de gravação. | `editor`, `actions`, `history`, `project`, `simulation`, `files`, `workspace`, `worker` |
-| `argio-desktop` | Interpreta gestos e atalhos, desenha o esquema, integra janelas e diálogos, fornece acessibilidade e traduz os textos. | `window`, `canvas`, `view`, `symbol`, `i18n`. Previsto: `accessibility` |
+| `argio-desktop` | Interpreta gestos e atalhos, desenha o esquema, integra janelas e diálogos, fornece acessibilidade e traduz os textos. | `window`, `canvas`, `view`, `symbol`, `i18n`, `reader` |
 | `argio-tools` | Define as ferramentas para quem opera sem ponteiro: pedidos e resultados em JSON, referência por rótulo, códigos de problema, limite à pasta autorizada e conversa com a janela aberta ([ADR-015](#adr-015--assistente-no-projeto-aberto-na-janela)). | `assistant`, `edit`, `query`, `problem`, `reference`, `folder`, `live` |
 | `argio-cli` | Interpreta argumentos, atende o protocolo MCP e apresenta resultados em texto ou JSON. Gera o executável `argio`. | `main`, `text`, `mcp` |
 
@@ -139,6 +139,14 @@ Shift+clique trava um botão. Quando a janela perde o foco ou o ponteiro é solt
 - Uma altura de painel que só o mouse ajusta não teria caminho pelo teclado. O painel de pendências tem altura fixa, proporcional à janela, e rola.
 - As cores padrão do `egui` não alcançam o contraste do [PRD](PRD.md#teclado-e-acessibilidade) no texto secundário nem, no tema claro, no foco e nos avisos. `argio-desktop/src/theme.rs` corrige essas, e um teste mede o que foi pintado nas telas principais, nos dois temas.
 
+**Leitor de tela** — O `egui` descreve os próprios controles, mas só conhece o desenho como uma área. O aplicativo cria um nó para cada parada do `Tab`, na mesma ordem.
+
+- O nome é o rótulo e o tipo, ou o terminal, como `K1.A1`. A descrição traz o estado, a bobina de um contato e os terminais ligados. Depois de oito nomes, só conta os que faltam. O estado fica na descrição porque os leitores não recebem o campo próprio do AccessKit nesta versão.
+- O foco continua na área de desenho, que aponta o nó ativo. O cursor de grade usa dois nós alternados: se o anterior sumisse, o leitor repetiria o nome da área a cada passo.
+- Focar pelo leitor equivale a `Tab`. Acionar equivale a `Enter` com uma ferramenta na mão e, na simulação, a apertar e soltar um botão, em dois eventos. Com um diálogo aberto, o desenho não responde.
+- O que aparece sozinho é falado uma vez: mudanças da simulação, com as cargas primeiro, recusas, o andamento na barra de estado, a dica da ferramenta em uso pelo teclado e o pedido de um assistente.
+- Sem um leitor em uso, nada disso é calculado. Com ele, e 500 componentes, um quadro passou de 1,3 ms para 3,5 ms no computador de desenvolvimento.
+
 A aplicação mantém, para cada botão, o conjunto de origens ativas (ponteiro, teclado e trava). O botão está pressionado enquanto o conjunto não for vazio, e o motor só recebe evento quando esse resultado muda. As ações de simulação e de preferência de idioma ficam fora do histórico de edição.
 
 `Project` reúne o editor e a simulação. `Project::perform`, que recebe uma `Action`, e `Project::batch`, para edições em lote, são os únicos caminhos para alterar o projeto aberto, de modo que o bloqueio da edição durante a simulação fica em um só lugar.
@@ -171,7 +179,7 @@ Ao iniciar, o editor fornece ao motor uma visão imutável do esquema. O motor c
 
 **Alternativas e consequências** — Gravar estados transitórios no próprio componente facilitaria a leitura pela interface, mas poderia alterar arquivos e histórico a cada clique em um botão. Separar os estados permite repetir o experimento desde o repouso. A primeira versão exige parar a simulação para modificar o esquema.
 
-**Verificação** — Executar [CA-01, CA-02, CA-09, CA-17, CA-19 e CA-23](PRD.md#cenários-de-aceite). Exercitar as ações diretamente em `argio-app` e testar a interpretação do foco e dos atalhos em `argio-desktop`. O [exemplo de selo](DDD.md#perda-de-foco-no-circuito-de-selo) demonstra a importância de liberar os botões em conjunto.
+**Verificação** — Executar [CA-01, CA-02, CA-09, CA-17, CA-19, CA-23 e CA-40](PRD.md#cenários-de-aceite). Em Linux, a janela real foi conferida por AT-SPI e pelo texto que o Orca enviaria à voz. Falta o uso por uma pessoa com leitor de tela, e o Narrador, o NVDA e o VoiceOver não foram executados. Exercitar as ações diretamente em `argio-app` e testar a interpretação do foco e dos atalhos em `argio-desktop`. O [exemplo de selo](DDD.md#perda-de-foco-no-circuito-de-selo) demonstra a importância de liberar os botões em conjunto.
 
 ## ADR-004 — Simulação determinística por eventos discretos
 
@@ -256,7 +264,7 @@ Todos os pacotes incluem as mesmas traduções. O protótipo com `egui` (ADR-010
 
 **Primeiro marco: protótipo gráfico** — Antes de implementar `argio-desktop`, validar a biblioteca escolhida na [ADR-010](#adr-010--interface-com-egui-0381) em um protótipo descartável. O núcleo sem interface pode ser desenvolvido em paralelo.
 
-A janela foi escrita direto em `argio-desktop`, sem o protótipo separado, e só foi executada em Linux. Os itens da verificação da ADR-010 continuam pendentes em Windows e macOS. Também falta o leitor de tela. Os diálogos de abrir e salvar usam `rfd`, criado na thread da janela, como o macOS exige, e esperado em outra com `pollster`. Os testes da janela usam `egui_kittest`, na mesma versão do `egui`, e rodam sem tela.
+A janela foi escrita direto em `argio-desktop`, sem o protótipo separado, e só foi executada em Linux. Os itens da verificação da ADR-010 continuam pendentes em Windows e macOS. Os diálogos de abrir e salvar usam `rfd`, criado na thread da janela, como o macOS exige, e esperado em outra com `pollster`. Os testes da janela usam `egui_kittest`, na mesma versão do `egui`, e rodam sem tela.
 
 **Distribuição proposta**
 
@@ -617,4 +625,3 @@ Se aparecer um aviso de segurança ou a versão for retirada antes da data, perm
 **Pendências**
 
 - **Windows e macOS** — O código passa pela análise para os dois, mas nunca foi executado neles. Em Windows, falta confirmar que outro usuário não consegue abrir o pipe e que a janela minimizada responde.
-- **Acessibilidade** — A faixa de permissão ainda não foi conferida com leitor de tela.

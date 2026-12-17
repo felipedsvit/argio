@@ -185,6 +185,9 @@ messages! {
         show_all simulate stop simulating
         components wire junction properties nothing_selected label coil no_coil
         unlinked energized lit locked
+        drawing open_state closed pressed released not_energized unlit
+        unconnected a_junction a_wire nothing_here simulation_started simulation_stopped
+        menu_bar status_bar problem_list
         ready no_problems
         hint_insert hint_wire_start hint_wire_end hint_join hint_press hint_select
         hint_insert_keys hint_wire_start_keys hint_wire_end_keys hint_join_keys hint_press_keys
@@ -200,6 +203,7 @@ messages! {
     filled:
         unsaved_body(name)
         components_selected(count) wires_selected(count)
+        connected_to(names) and_more(count, list) cursor_at(what, x, y)
         permission_to_edit(name) permission_to_save(name) assistant_connected(name);
     counted:
         problems minutes_ago hours_ago days_ago;

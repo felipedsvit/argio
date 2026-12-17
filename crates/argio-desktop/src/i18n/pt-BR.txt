@@ -49,6 +49,27 @@ energized = ligada
 lit = acesa
 locked = travado
 
+# Leitor de tela
+drawing = Área de desenho
+open_state = aberto
+closed = fechado
+pressed = pressionado
+released = solto
+not_energized = desligada
+unlit = apagada
+connected_to = ligado a {names}
+unconnected = sem ligação
+and_more = {list} e mais {count}
+cursor_at = Posição {x}, {y}: {what}
+a_junction = junção
+a_wire = fio
+nothing_here = vazio
+simulation_started = Simulação iniciada
+simulation_stopped = Simulação encerrada
+menu_bar = Menus
+status_bar = Barra de estado
+problem_list = Pendências
+
 # Barra de estado
 ready = Pronto para simular
 problems[one] = {count} pendência

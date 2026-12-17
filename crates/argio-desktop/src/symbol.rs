@@ -13,6 +13,8 @@ pub struct State {
     pub active: bool,
     /// Botão pressionado.
     pub pressed: bool,
+    /// Botão que continua pressionado sozinho.
+    pub locked: bool,
 }
 
 impl State {
@@ -29,7 +31,7 @@ impl State {
             )
             | None => ContactState::Open,
         };
-        Self { closed: rest == ContactState::Closed, active: false, pressed: false }
+        Self { closed: rest == ContactState::Closed, active: false, pressed: false, locked: false }
     }
 }
 

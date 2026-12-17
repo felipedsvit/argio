@@ -176,6 +176,12 @@ pub fn position(document: &Document, end: &Endpoint) -> Option<Xy> {
     }
 }
 
+/// Os terminais de um componente, com a posição de cada um.
+pub fn ends(id: &ComponentId, component: &Component) -> impl Iterator<Item = (Endpoint, Xy)> {
+    terminals(component)
+        .filter_map(|(name, at)| Some((Endpoint::Terminal(id.clone(), name.try_into().ok()?), at)))
+}
+
 /// Área sensível de um símbolo, em unidades de grade.
 pub fn body(component: &Component) -> Rect {
     let vertical = component.rotation.degrees().is_multiple_of(180);

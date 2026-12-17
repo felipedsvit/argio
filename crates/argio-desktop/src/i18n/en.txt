@@ -49,6 +49,27 @@ energized = on
 lit = lit
 locked = locked
 
+# Leitor de tela
+drawing = Drawing area
+open_state = open
+closed = closed
+pressed = pressed
+released = released
+not_energized = off
+unlit = unlit
+connected_to = connected to {names}
+unconnected = not connected
+and_more = {list} and {count} more
+cursor_at = Position {x}, {y}: {what}
+a_junction = junction
+a_wire = wire
+nothing_here = empty
+simulation_started = Simulation started
+simulation_stopped = Simulation stopped
+menu_bar = Menus
+status_bar = Status bar
+problem_list = Problems
+
 # Barra de estado
 ready = Ready to simulate
 problems[one] = {count} problem

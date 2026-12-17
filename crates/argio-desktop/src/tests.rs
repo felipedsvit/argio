@@ -5,6 +5,7 @@ mod contrast;
 mod disk;
 mod keyboard;
 mod languages;
+mod reader;
 
 use crate::canvas::{Canvas, Tool};
 use crate::i18n::Choice;

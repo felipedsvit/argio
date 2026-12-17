@@ -2,6 +2,7 @@
 
 use super::Window;
 use super::focus::{Region, picked};
+use super::reader::{announce, entitle};
 use crate::i18n::Texts;
 use argio_app::files::{Disk, SaveError};
 use argio_tools::live::{Host, Visitor};
@@ -199,11 +200,12 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         let host = &live.host;
         let frame = Frame::new().fill(ui.visuals().faint_bg_color).inner_margin(8);
         let banner = Panel::top("permissao").frame(frame).show(ui, |ui| {
-            ui.strong(if write {
+            entitle(ui, texts.menu_assistant());
+            announce(&ui.strong(if write {
                 texts.permission_to_save(&name)
             } else {
                 texts.permission_to_edit(&name)
-            });
+            }));
             ui.label(texts.permission_warning());
             ui.horizontal(|ui| {
                 let button = |ui: &mut Ui, text| ui.add_enabled(left <= 0.0, Button::new(text));

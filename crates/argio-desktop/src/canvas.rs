@@ -1,6 +1,7 @@
 //! Área de desenho: mostra o projeto e converte gestos e teclas em ações.
 
 mod keys;
+pub mod reader;
 
 use crate::i18n::Texts;
 use crate::symbol::{self, Ink, State};
@@ -105,6 +106,44 @@ pub struct Canvas {
     terminal: Option<Endpoint>,
     /// Se a última ação veio do teclado. A prévia e as dicas seguem o dispositivo em uso.
     keyed: bool,
+    /// As ligações do desenho, guardadas enquanto um leitor de tela está em uso.
+    wired: Option<reader::Wired>,
+    /// Por onde o cursor de grade passou, para o leitor de tela.
+    trail: reader::Trail,
+    /// Se o leitor de tela acionou um botão, que é solto no quadro seguinte.
+    tapped: bool,
+}
+
+/// A simulação em andamento, pronta para dizer o estado de cada componente.
+pub struct Running<'a> {
+    simulation: Option<&'a Simulation>,
+    active: BTreeSet<&'a ComponentId>,
+    closed: BTreeSet<&'a ComponentId>,
+}
+
+impl<'a> Running<'a> {
+    pub fn new(simulation: Option<&'a Simulation>) -> Self {
+        let active = simulation.iter().flat_map(|found| found.active()).collect();
+        let closed = simulation.iter().flat_map(|found| found.closed()).collect();
+        Self { simulation, active, closed }
+    }
+
+    pub fn is_on(&self) -> bool {
+        self.simulation.is_some()
+    }
+
+    /// Sem simulação, o estado de repouso.
+    pub fn state(&self, id: &ComponentId, component: &Component) -> State {
+        match self.simulation {
+            None => State::rest(component),
+            Some(found) => State {
+                closed: self.closed.contains(id),
+                active: self.active.contains(id),
+                pressed: found.pressed().contains(id),
+                locked: found.locked().contains(id),
+            },
+        }
+    }
 }
 
 /// O desenho como ficaria depois de uma edição.
@@ -199,6 +238,7 @@ impl Canvas {
         }
         self.forget_missing(project.editor().document().document());
         self.navigate(ui, &response);
+        let asked = self.obey(ui, project);
         let result = if project.simulation().is_some() {
             (self.gesture, self.tool) = (None, Tool::Select);
             (self.cursor, self.terminal) = (None, None);
@@ -209,7 +249,8 @@ impl Canvas {
             keys.and(self.pointer(ui, &response, project))
         };
         self.paint(ui, &response, project, texts);
-        result.err()
+        self.describe(ui, &response, project, texts);
+        asked.and(result).err()
     }
 
     /// Outra pessoa, ou desfazer, pode ter removido o que estava selecionado.
@@ -637,8 +678,7 @@ impl Canvas {
         simulation: Option<&Simulation>,
         texts: Texts,
     ) {
-        let active: BTreeSet<_> = simulation.iter().flat_map(|found| found.active()).collect();
-        let closed: BTreeSet<_> = simulation.iter().flat_map(|found| found.closed()).collect();
+        let running = Running::new(simulation);
         let visible = self.view.area().expand(self.view.scale() * 8.0);
         let wired: BTreeSet<_> = document.wires().values().flat_map(|wire| wire.ends()).collect();
         for (id, component) in document.components() {
@@ -646,14 +686,7 @@ impl Canvas {
             if !visible.contains(center) {
                 continue;
             }
-            let state = match simulation {
-                None => State::rest(component),
-                Some(found) => State {
-                    closed: closed.contains(id),
-                    active: active.contains(id),
-                    pressed: found.pressed().contains(id),
-                },
-            };
+            let state = running.state(id, component);
             let frame = |color, width| {
                 let body = view::body(component);
                 let [min, max] = [body.min, body.max].map(|at| self.view.to_screen(at.to_vec2()));
@@ -667,8 +700,7 @@ impl Canvas {
             }
             let ink = Ink { line: palette.line, active: palette.active };
             symbol::draw(painter, &self.view, component, state, ink);
-            let locked = simulation.is_some_and(|found| found.locked().contains(id));
-            let note = note(document, component, state, simulation.is_some(), locked, texts);
+            let note = note(document, component, state, running.is_on(), texts);
             self.paint_label(painter, palette, component, note);
             if simulation.is_none() {
                 for (name, at) in terminals(component) {
@@ -766,7 +798,6 @@ fn note(
     component: &Component,
     state: State,
     running: bool,
-    locked: bool,
     texts: Texts,
 ) -> Option<(String, bool)> {
     let role = find(&component.kind)?.role;
@@ -787,7 +818,7 @@ fn note(
         ElectricalRole::Lamp { .. } if running && state.active => {
             Some((texts.lit().to_owned(), false))
         }
-        ElectricalRole::Button { .. } if locked => Some((texts.locked().to_owned(), false)),
+        ElectricalRole::Button { .. } if state.locked => Some((texts.locked().to_owned(), false)),
         ElectricalRole::Button { .. }
         | ElectricalRole::Coil { .. }
         | ElectricalRole::Lamp { .. }

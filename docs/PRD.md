@@ -121,6 +121,8 @@ Atalhos de um único caractere só funcionam com o foco na área de desenho.
 - Contraste mínimo de 4,5:1 para texto e 3:1 para símbolos e indicador de foco, tomando a WCAG 2.2 nível AA como referência.
 - Interface utilizável com escala de 200%.
 - Painéis, menus e diagnósticos expostos a leitores de tela. A navegação do desenho por leitor de tela usa nós AccessKit criados pelo aplicativo sobre o `egui` ([ADR-010](ADR.md#adr-010--interface-com-egui-0381)) e é validada no protótipo.
+- Cada componente e cada terminal do desenho tem um nome, o estado e a que está ligado, no idioma escolhido. O leitor de tela pode focá-los e acioná-los, com as regras do teclado.
+- Mudanças de estado na simulação, recusas e pedidos de um assistente são falados uma vez, sem que a pessoa precise procurá-los.
 
 ### Desempenho
 
@@ -196,6 +198,7 @@ Medir em um computador com 4 núcleos, 8 GB de RAM e vídeo integrado, com um pr
 | CA-37 | Fazer um pedido antes da permissão. Permitir, recusar e desconectar, em execuções separadas. Clicar no lugar do botão no instante em que o pedido aparece. | Nada muda antes da permissão, e o clique em trânsito não a concede. Depois de recusar ou desconectar, os pedidos são recusados com o motivo até a pessoa voltar a aceitar. |
 | CA-38 | Com o assistente conectado, mudar o desenho pela janela e enviar uma edição feita sobre a versão anterior. Enviar outra durante um arraste, com um fio começado, com um texto sendo digitado e com um diálogo aberto. Pedir para desfazer uma alteração da pessoa e para parar uma simulação dela. | Todos são recusados com o motivo, sem mudar o projeto nem interromper o gesto. Ler o desenho continua permitido. |
 | CA-39 | Pedir para salvar sem a permissão de gravação, com outro caminho, em um projeto nunca salvo, no arquivo do projeto e depois de outro programa alterar esse arquivo. | Só o arquivo do projeto é gravado, e o assistente é informado quando termina. Os demais pedidos são recusados com o motivo, e nenhum arquivo muda. |
+| CA-40 | Com um leitor de tela, percorrer o circuito de selo, simular, acionar S1 e S0 pelo leitor e parar. Tentar simular sem K1. Receber o pedido de um assistente. Acionar um terminal com um diálogo aberto. | Componentes e terminais têm nome, estado e ligações no idioma escolhido. Os estados são os do CA-02. Cada mudança, recusa e pedido é falado uma vez. O que está atrás do diálogo não responde. |
 
 ### Rastreabilidade
 
@@ -217,12 +220,13 @@ Medir em um computador com 4 núcleos, 8 GB de RAM e vídeo integrado, com um pr
 | RF-14 | CA-34 |
 | RF-15 | CA-35 |
 | RF-16 | CA-36, CA-37, CA-38, CA-39 |
+| Acessibilidade | CA-40 |
 | Desempenho | CA-13, CA-20 |
 | Distribuição | CA-29 |
 
 Todo requisito novo entra nesta tabela com ao menos um cenário, conforme a [ADR-011](ADR.md#adr-011--auditoria-e-cadeia-de-suprimentos).
 
-O aceite da primeira versão exige que os cenários CA-01 a CA-39 passem e que cada entrega tenha um registro do sistema, arquitetura, versão testada, idiomas verificados e resultado do exercício de referência.
+O aceite da primeira versão exige que os cenários CA-01 a CA-40 passem e que cada entrega tenha um registro do sistema, arquitetura, versão testada, idiomas verificados e resultado do exercício de referência.
 
 ## Pontos a confirmar
 
