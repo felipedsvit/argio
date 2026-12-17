@@ -13,6 +13,7 @@ cargo test --locked
 
 cargo test --locked -p argio-app --test acceptance ca_17   # um cenário de aceite
 cargo test --locked -p argio-domain --lib                  # testes de unidade de um crate
+cargo bench --locked -p argio-app                          # medidas no projeto de referência
 cargo run -p argio-desktop
 cargo run -p argio-cli -- simulate docs/exemplos/selo.aio S1 - S0
 cargo run -p argio-cli -- mcp --folder docs/exemplos   # servidor MCP sobre arquivos
@@ -28,7 +29,7 @@ cargo run -p argio-cli -- mcp                          # sobre a janela aberta
   ```
 
 - `.cargo/config.toml` faz o Cargo ignorar versões publicadas há menos de 7 dias. `too new` é essa regra, não uma falha. Não contornar: a exceção é só para correção de segurança (ADR-011).
-- `eframe` tem versão exata, e a troca segue a ADR-013. `deny.toml` impede o uso de `egui` e `eframe` fora de `argio-desktop` de `rmcp` fora de `argio-cli`, de `interprocess` fora de `argio-tools` e de `sys-locale` fora de `argio-desktop`.
+- `eframe` tem versão exata, e a troca segue a ADR-013. `deny.toml` impede o uso de `egui` e `eframe` fora de `argio-desktop` de `rmcp` fora de `argio-cli`, de `interprocess` fora de `argio-tools`, de `sys-locale` e `tracing-subscriber` fora de `argio-desktop` e de `criterion` fora de `argio-app`.
 
 ## Documentos que mandam no código
 
@@ -100,6 +101,12 @@ Pontos que não se percebem lendo um arquivo só:
 - As fontes do `egui` não têm vários símbolos gráficos. Usar palavras.
 - Todo texto visível vem de `i18n.rs` (ADR-007). Uma mensagem nova é uma linha em `messages!` e outra em cada arquivo de `src/i18n/`. Código de problema e tipo de componente novos também precisam de texto nos três. Guardar a mensagem (`fn(Texts) -> &str` ou `Code`), e não o texto pronto, no que continua na tela: o idioma pode mudar.
 - Os testes fixam o idioma em `window_in`. `assert_readable`, em `src/tests/languages.rs`, acusa texto cortado ou sobreposto. Uma tela nova entra em `tour`.
+
+### Registro local (ADR-011)
+
+- `log.rs`, em `argio-desktop`, recebe os eventos do `tracing` e os grava em outra thread, por `argio_storage::append_log`. Os outros crates só emitem eventos, e os de outras bibliotecas são descartados.
+- **Só entram números e textos fixos do programa.** Nunca registrar rótulo, caminho, mensagem de erro ou de pânico: a pessoa pode enviar o arquivo a outra. Um texto novo entra na lista de `src/tests/log.rs`, que confere cada valor.
+- Um problema mostrado à pessoa passa por `log::problem`, com o `Code`. Um trabalho novo da thread de E/S recebe um nome em `Worker::send`.
 
 ### Assistente na janela (ADR-015)
 

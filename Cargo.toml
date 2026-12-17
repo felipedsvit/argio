@@ -22,6 +22,8 @@ clap = { version = "4", default-features = false, features = [
     "usage",
     "error-context",
 ] }
+# A 0.8 compila código em C (`alloca`), o que impede conferir Windows e macOS a partir de Linux.
+criterion = { version = "0.7", default-features = false, features = ["cargo_bench_support"] }
 # ADR-013: trocar para "=0.38.1" em 22/12/2026, a partir das 14:22 UTC.
 eframe = "=0.38.0"
 egui_kittest = "=0.38.0"
@@ -36,6 +38,8 @@ sha2 = "0.11"
 sys-locale = "0.3"
 thiserror = "2"
 tokio = { version = "1", default-features = false, features = ["rt"] }
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
 uuid = { version = "1", features = ["v4"] }
 widestring = "1"
 

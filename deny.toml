@@ -46,6 +46,7 @@ multiple-versions = "allow"
 wildcards = "deny"
 allow-wildcard-paths = true
 deny = [
+    { crate = "criterion", wrappers = ["argio-app"], reason = "ADR-009: só nas medidas de desempenho" },
     { crate = "eframe", wrappers = ["argio-desktop"], reason = "ADR-010: interface só no desktop" },
     { crate = "egui", wrappers = [
         "eframe",
@@ -60,6 +61,7 @@ deny = [
         "argio-desktop",
         "egui_system_font_provider",
     ], reason = "ADR-007: idioma só na janela" },
+    { crate = "tracing-subscriber", wrappers = ["argio-desktop"], reason = "ADR-011: registro só na janela" },
 ]
 
 [sources]

@@ -7,6 +7,7 @@ mod reader;
 use crate::canvas::reader::list;
 use crate::canvas::{Canvas, Tool};
 use crate::i18n::{Choice, Language, Texts};
+use crate::log;
 use crate::symbol::{self, Ink, State};
 use crate::view::View;
 use argio_app::editor::{Edit, EditError, Selection};
@@ -147,7 +148,10 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             refused: vec![],
             show_problems: false,
             renaming: None,
-            status: failure.map(|_| Texts::no_recovery as fn(Texts) -> _),
+            status: failure.map(|_| {
+                tracing::warn!(recovery_failed = true);
+                Texts::no_recovery as fn(Texts) -> _
+            }),
             language,
             texts: language.texts(),
             preferences,
@@ -296,6 +300,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             Ok(()) => self.refused.clear(),
             Err(error) => {
                 self.refused = problems(self.project().editor().document(), &error);
+                self.refused.iter().for_each(|problem| log::problem(problem.code));
                 let lines: Vec<_> =
                     self.refused.iter().map(|problem| line(problem, self.texts)).collect();
                 self.voice.say(list(lines.iter().map(String::as_str), " ", self.texts));
@@ -316,7 +321,9 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             match event {
                 Event::Opened => self.changed_project(),
                 Event::OpenFailed(path, error) => {
-                    self.dialog = Some(Dialog::Failure(Problem::open(&error).code, Some(path)));
+                    let reason = Problem::open(&error).code;
+                    log::problem(reason);
+                    self.dialog = Some(Dialog::Failure(reason, Some(path)));
                 }
                 Event::OpenCancelled => self.status = Some(Texts::open_cancelled),
                 Event::Saved(confirmed) => {
@@ -331,6 +338,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                     self.report_save(Err(Some(&error)));
                     self.after_save = None;
                     let reason = Problem::save(&error).code;
+                    log::problem(reason);
                     let replaceable = current
                         && matches!(
                             error,
@@ -345,11 +353,18 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 Event::Interrupted => {
                     self.report_save(Err(None));
                     self.after_save = None;
+                    log::problem(Code::SaveInterrupted);
                     self.dialog = Some(Dialog::Failure(Code::SaveInterrupted, None));
                 }
                 Event::Recoverable => {}
-                Event::RecoveryFailed(_) => self.status = Some(Texts::no_recovery),
-                Event::PreferencesFailed(_) => self.status = Some(Texts::preferences_not_saved),
+                Event::RecoveryFailed(_) => {
+                    tracing::warn!(recovery_failed = true);
+                    self.status = Some(Texts::no_recovery);
+                }
+                Event::PreferencesFailed(_) => {
+                    tracing::warn!(preferences_failed = true);
+                    self.status = Some(Texts::preferences_not_saved);
+                }
             }
         }
     }

@@ -102,7 +102,7 @@ impl<D: Disk + Send + Sync + 'static> Workspace<D> {
                 .map_err(io::Error::other)?;
             let session = RecoverySession::start(folder, id)?;
             let folder = folder.to_owned();
-            worker.send(move |disk| Done::Found(abandoned(disk, &folder)));
+            worker.send("find_copies", move |disk| Done::Found(abandoned(disk, &folder)));
             Ok(Arc::new(session))
         });
         let (recovery, error) = match recovery {
@@ -162,7 +162,7 @@ impl<D: Disk + Send + Sync + 'static> Workspace<D> {
         self.openings += 1;
         let number = self.openings;
         self.opening = Some((number, self.project.version()));
-        self.worker.send(move |disk| {
+        self.worker.send("open", move |disk| {
             let result = files::open_on(disk, &path);
             Done::Opened(number, path, result)
         });
@@ -179,7 +179,7 @@ impl<D: Disk + Send + Sync + 'static> Workspace<D> {
         let expected = self.project.expected(&path, replace);
         let document = Arc::clone(self.project.editor().document());
         let version = self.project.version();
-        self.worker.send(move |disk| {
+        self.worker.send("save", move |disk| {
             let result = files::save_on(disk, &path, &document, expected);
             Done::Saved(path, version, result)
         });
@@ -187,7 +187,8 @@ impl<D: Disk + Send + Sync + 'static> Workspace<D> {
 
     /// Grava as preferências da pessoa. Não tem relação com o projeto nem com o histórico dele.
     pub fn save_preferences(&mut self, path: PathBuf, preferences: Preferences) {
-        self.worker.send(move |disk| Done::Preferred(preferences.write(disk, &path)));
+        self.worker
+            .send("save_preferences", move |disk| Done::Preferred(preferences.write(disk, &path)));
     }
 
     /// Cópias de sessões que terminaram sem salvar, à espera de uma decisão. Enquanto estão aqui,
@@ -219,7 +220,7 @@ impl<D: Disk + Send + Sync + 'static> Workspace<D> {
     pub fn discard(&mut self, index: usize) {
         if index < self.recoverable.len() {
             let copy = self.recoverable.remove(index);
-            self.worker.send(move |_| Done::Cleared(copy.discard()));
+            self.worker.send("discard_copy", move |_| Done::Cleared(copy.discard()));
         }
     }
 
@@ -233,7 +234,7 @@ impl<D: Disk + Send + Sync + 'static> Workspace<D> {
     pub fn close(&mut self) {
         self.discard_adopted();
         if let Some(session) = self.recovery.take() {
-            self.worker.send(move |_| {
+            self.worker.send("finish", move |_| {
                 // Os pedidos anteriores já terminaram, e esta é a última referência.
                 Done::Cleared(Arc::into_inner(session).map_or(Ok(()), RecoverySession::finish))
             });
@@ -331,7 +332,7 @@ impl<D: Disk + Send + Sync + 'static> Workspace<D> {
 
     fn discard_adopted(&mut self) {
         if let Some(copy) = self.adopted.take() {
-            self.worker.send(move |_| Done::Cleared(copy.discard()));
+            self.worker.send("discard_copy", move |_| Done::Cleared(copy.discard()));
         }
     }
 
@@ -349,7 +350,7 @@ impl<D: Disk + Send + Sync + 'static> Workspace<D> {
         let session = Arc::clone(session);
         let Some(version) = wanted else {
             self.copied = None;
-            self.worker.send(move |_| Done::Cleared(session.clear()));
+            self.worker.send("clear_copy", move |_| Done::Cleared(session.clear()));
             return;
         };
         if now < self.next_copy {
@@ -358,7 +359,7 @@ impl<D: Disk + Send + Sync + 'static> Workspace<D> {
         (self.copying, self.next_copy) = (true, now + COPY_INTERVAL);
         let document = Arc::clone(self.project.editor().document());
         let origin = self.project.file().cloned();
-        self.worker.send(move |disk| {
+        self.worker.send("save_copy", move |disk| {
             let origin =
                 origin.map(|ProjectFile { path, fingerprint }| Origin { path, fingerprint });
             let document = document.document();

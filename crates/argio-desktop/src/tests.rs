@@ -5,6 +5,7 @@ mod contrast;
 mod disk;
 mod keyboard;
 mod languages;
+mod log;
 mod reader;
 
 use crate::canvas::{Canvas, Tool};

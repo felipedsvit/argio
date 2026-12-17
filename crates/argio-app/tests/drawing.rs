@@ -3,12 +3,16 @@
 #![expect(clippy::unwrap_used, reason = "funções auxiliares de teste ficam fora de `#[test]`")]
 
 mod common;
+#[path = "common/reference.rs"]
+mod reference;
 
 use argio_app::editor::{Anchor, Edit, EditError, Editor, Selection};
+use argio_app::{Action, Origin, Project};
 use argio_catalog::check;
 use argio_domain::{Change, ComponentId, Document, Endpoint, Point, Replace, Rotation};
 use argio_storage::read;
 use common::{assert_readable, groups, line, nets};
+use reference::{START, reference};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use uuid::Uuid;
@@ -455,4 +459,24 @@ fn crowd(seed: u64) -> Vec<Vec<(i32, i32)>> {
         document(&editor).wires().values().map(|wire| line(document(&editor), wire)).collect();
     lines.sort();
     lines
+}
+
+/// Se o projeto de referência não for o que o PRD descreve, as medidas não valem.
+#[test]
+fn reference_project_should_have_the_size_and_rules_asked_for() {
+    let bytes = reference();
+    assert_eq!(bytes, reference(), "o projeto é sempre o mesmo");
+    let drawn = read(&bytes).unwrap();
+    assert_eq!((drawn.components().len(), drawn.wires().len()), (500, 1_000));
+    assert_readable(&drawn);
+    let checked = check(drawn).unwrap();
+    let start = checked.document().components().iter();
+    let mut start = start.filter(|(_, component)| component.label.as_str() == START);
+    let start = start.next().unwrap().0.clone();
+    let mut project = Project::new(checked, Uuid::new_v4);
+    project.perform(&Action::Start).unwrap();
+    let before = project.simulation().unwrap().active().count();
+    project.perform(&Action::Press(start, Origin::Pointer)).unwrap();
+    let after = project.simulation().unwrap().active().count();
+    assert!(after.abs_diff(before) > 5, "o acionamento precisa se propagar: {before} e {after}");
 }

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 /// Cenários sem teste automatizado, e por quê. A lista só pode diminuir.
 const WITHOUT_TEST: &[(&str, &str)] = &[
-    ("CA-13", "as medições de desempenho ainda não foram feitas"),
+    ("CA-13", "medido à mão, e só em uma máquina mais forte que a do PRD"),
     ("CA-29", "ainda não há pacotes para conferir"),
 ];
 

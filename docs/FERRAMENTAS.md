@@ -54,6 +54,35 @@ O Cargo ignora versões mais novas que isso ao resolver dependências e aceita a
 CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo update -p <crate>
 ```
 
+### Desempenho
+
+```sh
+cargo bench --locked -p argio-app
+```
+
+Mede abrir, salvar, iniciar a simulação e acionar um botão no projeto de referência, e compara com a execução anterior na mesma máquina. O projeto fica em `target/tmp/referencia.aio`. Para medir a janela com ele, em Linux com Wayland:
+
+```sh
+cargo build --release --locked -p argio-desktop
+WAYLAND_DEBUG=client target/release/argio-desktop target/tmp/referencia.aio 2> quadros.txt
+```
+
+- Cada quadro é um `wl_surface.commit` depois de um `attach` na mesma superfície. A diferença entre os horários de dois quadros seguidos, durante um arraste, é o tempo a comparar com o [limite do PRD](PRD.md#desempenho).
+- A frequência da tela limita o resultado. Repetir com a janela vazia mostra quanto vem do sistema. As medidas do PRD usaram uma tela virtual de 240 Hz, sem monitor.
+- O tempo até o primeiro quadro fica no registro local, em `first_frame_ms`.
+
+### Registro local
+
+A janela grava versão, códigos de problema, duração das operações e pânicos em `registro.log`, na pasta de dados do usuário:
+
+| Sistema | Pasta |
+| --- | --- |
+| Linux | `~/.local/share/argio` |
+| Windows | `%LOCALAPPDATA%\ArgIO` |
+| macOS | `~/Library/Application Support/ArgIO` |
+
+O arquivo não contém rótulos, conteúdo de projetos nem caminhos ([ADR-011](ADR.md#adr-011--auditoria-e-cadeia-de-suprimentos)). Pode ser pedido a quem relata um problema.
+
 ## Toda semana
 
 **`cargo-fuzz`** envia entradas aleatórias ao leitor de `.aio` e ao de recuperação. Exige Rust nightly e funciona em Linux e macOS, não em Windows.

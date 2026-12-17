@@ -3,6 +3,7 @@
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread;
+use std::time::Instant;
 
 /// Função que avisa a interface de que há um resultado para buscar. É chamada fora da thread dela.
 pub type Notify = Arc<dyn Fn() + Send + Sync>;
@@ -30,7 +31,14 @@ impl<D: Send + Sync + 'static, T: Send + 'static> Worker<D, T> {
         Self { disk: Arc::new(disk), notify, running: None, pending: 0 }
     }
 
-    pub(crate) fn send(&mut self, job: impl FnOnce(&D) -> T + Send + 'static) {
+    /// `name` identifica o trabalho no registro local, com a duração dele.
+    pub(crate) fn send(&mut self, name: &'static str, job: impl FnOnce(&D) -> T + Send + 'static) {
+        let job = move |disk: &D| {
+            let start = Instant::now();
+            let result = job(disk);
+            tracing::info!(operation = name, ms = start.elapsed().as_millis());
+            result
+        };
         let running = self
             .running
             .get_or_insert_with(|| start(Arc::clone(&self.disk), Arc::clone(&self.notify)));

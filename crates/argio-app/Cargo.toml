@@ -15,7 +15,13 @@ argio-domain.workspace = true
 argio-simulation.workspace = true
 argio-storage.workspace = true
 thiserror.workspace = true
+tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+criterion.workspace = true
 serde_json.workspace = true
+
+[[bench]]
+name = "reference"
+harness = false

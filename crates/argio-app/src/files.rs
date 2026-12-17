@@ -6,6 +6,7 @@ use argio_catalog::{CatalogError, CheckedDocument, check};
 pub use argio_storage::{Disk, RealDisk};
 pub use argio_storage::{
     Expected, Fingerprint, OpenError as FileError, Preferences, ReadError, SaveError, Saved,
+    append_log,
 };
 use std::path::{Path, PathBuf};
 

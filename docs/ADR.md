@@ -63,9 +63,9 @@ Cada crate fica em `crates/<nome>`. A tabela indica como agrupar o código confo
 | `argio-domain` | Define `Document`, IDs, terminais, conexões, geometria e regras de integridade. Trata chaves de catálogo e de terminal como valores opacos. | `document`, `component`, `connection`, `geometry`, `identity` |
 | `argio-catalog` | Descreve tipos, terminais, parâmetros, símbolos e papéis elétricos em dados independentes da interface. Valida referências de acordo com essas definições. | `definitions`, `electrical_role`, `symbols`, `validation` |
 | `argio-simulation` | Valida a execução, compila as redes, calcula estados e produz diagnósticos vinculados aos IDs do documento. | `compiler`, `network`, `engine`, `session`, `diagnostics` |
-| `argio-storage` | Converte arquivos versionados, mede a saída, protege a gravação e gerencia arquivos de recuperação e preferências locais. | `format`, `project`, `recovery`, `atomic_write`, `disk`, `fingerprint`, `migration`, `preferences` |
+| `argio-storage` | Converte arquivos versionados, mede a saída, protege a gravação e gerencia arquivos de recuperação e preferências locais. | `format`, `project`, `recovery`, `atomic_write`, `disk`, `fingerprint`, `migration`, `preferences`, `log` |
 | `argio-app` | Controla o documento ativo, recebe ações e coordena edições, histórico, sessão de simulação e pedidos de gravação. | `editor`, `actions`, `history`, `project`, `simulation`, `files`, `workspace`, `worker` |
-| `argio-desktop` | Interpreta gestos e atalhos, desenha o esquema, integra janelas e diálogos, fornece acessibilidade e traduz os textos. | `window`, `canvas`, `view`, `symbol`, `i18n`, `reader` |
+| `argio-desktop` | Interpreta gestos e atalhos, desenha o esquema, integra janelas e diálogos, fornece acessibilidade e traduz os textos. | `window`, `canvas`, `view`, `symbol`, `i18n`, `reader`, `log` |
 | `argio-tools` | Define as ferramentas para quem opera sem ponteiro: pedidos e resultados em JSON, referência por rótulo, códigos de problema, limite à pasta autorizada e conversa com a janela aberta ([ADR-015](#adr-015--assistente-no-projeto-aberto-na-janela)). | `assistant`, `edit`, `query`, `problem`, `reference`, `folder`, `live` |
 | `argio-cli` | Interpreta argumentos, atende o protocolo MCP e apresenta resultados em texto ou JSON. Gera o executável `argio`. | `main`, `text`, `mcp` |
 
@@ -388,7 +388,7 @@ debug = "line-tables-only"
 | Conformidade | Um mesmo conjunto de arquivos válidos e inválidos é verificado contra o esquema JSON e o leitor, com as diferenças esperadas declaradas. |
 | Fuzzing (`cargo-fuzz`) | O leitor de `.aio` e de recuperação não entra em pânico. Tarefa semanal em Linux, em crate fora do workspace, porque a ferramenta exige Rust nightly e não funciona em Windows. Cada falha encontrada vira um teste comum. |
 | Falhas | Cada etapa da gravação preserva o último arquivo válido. |
-| Desempenho (`criterion`) | Abertura, gravação e evento de simulação no projeto de referência, gerado por código com semente fixa. |
+| Desempenho (`criterion`) | Abertura, gravação e evento de simulação no projeto de referência, gerado por código com semente fixa. Um teste comum confere que ele tem o tamanho do PRD, segue as regras do desenho e simula. |
 
 Medir cobertura com `cargo llvm-cov` e publicar o relatório, sem meta obrigatória na primeira versão. Comparar resultados do `criterion` somente entre execuções na mesma máquina. Eles não bloqueiam a integração contínua, cujas máquinas variam.
 
@@ -454,6 +454,12 @@ Situação em 16/12/2026, com o `Cargo.lock` de um aplicativo mínimo com `efram
 **Fronteiras de confiança** — São entradas não confiáveis: arquivos `.aio`, `.bak` e de recuperação, preferências, caminhos recebidos pelo sistema, texto colado, argumentos da linha de comando e pedidos MCP. Todas têm limite de tamanho, leitura estrita e erro tipado. O aplicativo não abre conexões de rede nem executa conteúdo de projetos.
 
 **Registro local** — Usar `tracing` com arquivo rotativo de até 5 MiB no diretório de dados do aplicativo. Registrar versão, códigos de diagnóstico, duração de operações e pânicos. Não registrar rótulos, conteúdo de projetos nem caminhos completos. O arquivo só sai do computador se o usuário o enviar, como afirma o [aviso](../LICENSES/AVISOS.md).
+
+- **Lugar e tamanho** — `registro.log`, na pasta de dados da janela. Com 2,5 MiB, ele passa a se chamar `registro.anterior.log` e substitui o anterior. Assim, os dois juntos não passam de 5 MiB. O `tracing-appender` troca de arquivo por tempo, e não por tamanho, e por isso a troca é do `argio-storage`.
+- **Conteúdo** — Só números e textos fixos do programa. De um pânico, entram o nome do arquivo de código e a linha, sem a mensagem, que pode citar o projeto. Os eventos de outras bibliotecas são descartados, porque podem conter caminhos. Um teste usa a janela com rótulos e nomes de arquivo conhecidos e confere cada valor registrado.
+- **Falhas** — A gravação ocorre em uma thread própria. Se ela falhar, o aplicativo continua sem o registro e sem aviso.
+- **Alcance** — Só a janela registra. A linha de comando já devolve o código e o motivo a quem a chamou.
+- **Dependências** — `tracing` 0.1.44, que já chegava pelo `eframe`, e `tracing-subscriber` 0.3.23, com licença MIT.
 
 **Alternativas e consequências** — Processos formais de certificação foram descartados: o aviso exclui o uso em funções de segurança. O custo é manter a matriz, os avisos de licença e as versões fixadas a cada entrega. O aplicativo mínimo com `eframe` 0.38.1 já traz 275 pacotes em Linux, o maior item a auditar. Suas licenças declaradas são permissivas ou oferecem opção permissiva, e as fontes incluídas pedem também os avisos OFL-1.1 e Ubuntu Font.
 

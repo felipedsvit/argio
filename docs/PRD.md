@@ -135,6 +135,21 @@ Medir em um computador com 4 núcleos, 8 GB de RAM e vídeo integrado, com um pr
 | Quadro ao arrastar, ampliar ou deslocar (percentil 95) | 33 ms |
 | Resposta a um acionamento na simulação | 100 ms |
 
+Medido em 17/12/2026, com a versão otimizada, em Debian 13, com Intel i7-8550U (4 núcleos), 15 GB de RAM e vídeo integrado Intel UHD 620. A máquina é mais forte que a definida acima, então o CA-13 está medido, mas não aprovado. O [guia de ferramentas](FERRAMENTAS.md#desempenho) diz como repetir.
+
+| Operação | Medido | Limite |
+| --- | --- | --- |
+| Iniciar o aplicativo, até o primeiro quadro | mediana 0,19 s, máximo 0,53 s em 20 vezes | 3 s |
+| Abrir o projeto | 4,3 ms | 1 s |
+| Salvar o projeto, com a confirmação do disco | 12 ms | 1 s |
+| Quadro ao arrastar um componente (percentil 95) | 19 ms | 33 ms |
+| Quadro ao arrastar o desenho inteiro (percentil 95) | 18 ms | 33 ms |
+| Quadro ao deslocar (percentil 95) | 11 ms | 33 ms |
+| Quadro ao ampliar e reduzir (percentil 95) | 11 ms | 33 ms |
+| Acionar um botão, até o quadro com o resultado (percentil 95) | 5 ms | 100 ms |
+
+Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s, enquanto os fios são conferidos.
+
 ### Salvamento automático
 
 - Havendo alterações ainda não copiadas, gravar a cada 60 segundos uma cópia de recuperação no diretório de dados do aplicativo, com a gravação atômica da [ADR-005](ADR.md). O arquivo do usuário só muda quando ele salva.

@@ -30,3 +30,6 @@ pub use history::Revision;
 pub use project::{Project, Version};
 pub use simulation::Simulation;
 pub use worker::Notify;
+
+/// Versão do ArgIO, a mesma em todos os crates.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");

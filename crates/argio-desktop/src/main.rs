@@ -5,6 +5,7 @@
 
 mod canvas;
 mod i18n;
+mod log;
 mod symbol;
 #[cfg(test)]
 mod tests;
@@ -12,12 +13,13 @@ mod theme;
 mod view;
 mod window;
 
-use argio_app::Notify;
 use argio_app::files::{self, EXTENSION, PREFERENCES, RealDisk};
 use argio_app::workspace::Workspace;
+use argio_app::{Notify, VERSION};
 use argio_tools::live::{self, Host};
 use eframe::egui::{Context, Ui, ViewportBuilder};
 use i18n::Choice;
+use log::Log;
 use rfd::AsyncFileDialog;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -32,10 +34,12 @@ struct App {
     window: Window,
     picked: Receiver<Picked>,
     sender: Sender<Picked>,
+    /// Quando o programa começou, até o primeiro quadro.
+    started: Option<Instant>,
 }
 
 impl App {
-    fn new(context: &Context, file: Option<PathBuf>) -> Self {
+    fn new(context: &Context, file: Option<PathBuf>, started: Instant) -> Self {
         theme::apply(context);
         let notify: Notify = {
             let context = context.clone();
@@ -57,7 +61,7 @@ impl App {
             window.request(Next::OpenFile(file));
         }
         let (sender, picked) = channel();
-        Self { window, picked, sender }
+        Self { window, picked, sender, started: Some(started) }
     }
 
     /// Abre o diálogo do sistema. Ele é criado nesta thread, como o macOS exige, e esperado em
@@ -101,18 +105,33 @@ impl eframe::App for App {
         if let Some(ask) = self.window.next_ask() {
             self.choose(ask, ui.ctx(), frame);
         }
+        if let Some(started) = self.started.take() {
+            tracing::info!(first_frame_ms = started.elapsed().as_millis());
+        }
     }
 }
 
 fn main() -> eframe::Result {
+    let started = Instant::now();
+    let log = files::data_folder().map(Log::new);
+    if let Some(log) = &log {
+        // Só falha se já houver outro, e este é o único lugar que inicia um.
+        drop(tracing::subscriber::set_global_default(log.subscriber()));
+        log.watch_panics();
+    }
+    tracing::info!(version = VERSION, system = std::env::consts::OS);
     let file = std::env::args_os().nth(1).map(PathBuf::from);
     let viewport = ViewportBuilder::default()
         .with_app_id("argio")
         .with_inner_size([1100.0, 720.0])
         .with_min_inner_size([720.0, 480.0]);
-    eframe::run_native(
+    let result = eframe::run_native(
         "ArgIO",
         eframe::NativeOptions { viewport, ..Default::default() },
-        Box::new(|creation| Ok(Box::new(App::new(&creation.egui_ctx, file)))),
-    )
+        Box::new(|creation| Ok(Box::new(App::new(&creation.egui_ctx, file, started)))),
+    );
+    if let Some(log) = &log {
+        log.flush();
+    }
+    result
 }
