@@ -42,6 +42,7 @@ impl Held {
 
 /// A simulação em execução, sempre em um estado estável. As listas saem em ordem de identificador.
 pub struct Simulation {
+    number: u64,
     session: Session,
     warnings: Vec<Warning>,
     held: Held,
@@ -49,10 +50,10 @@ pub struct Simulation {
 }
 
 impl Simulation {
-    pub(crate) fn start(circuit: Circuit) -> Result<Self, Halt> {
+    pub(crate) fn start(number: u64, circuit: Circuit) -> Result<Self, Halt> {
         let warnings = circuit.warnings().to_vec();
         let session = Session::start(circuit)?;
-        Ok(Self { session, warnings, held: Held::default(), pressed: BTreeSet::new() })
+        Ok(Self { number, session, warnings, held: Held::default(), pressed: BTreeSet::new() })
     }
 
     /// Muda o que mantém os botões pressionados. Só gera um evento se o conjunto deles mudar.
@@ -64,6 +65,11 @@ impl Simulation {
             self.pressed = pressed;
         }
         Ok(self)
+    }
+
+    /// Distingue esta simulação das anteriores do mesmo projeto.
+    pub fn number(&self) -> u64 {
+        self.number
     }
 
     /// Bobinas energizadas e lâmpadas acesas.

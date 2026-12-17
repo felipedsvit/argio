@@ -51,6 +51,7 @@ deny = [
         "egui-wgpu",
         "egui-winit",
     ], reason = "ADR-010: interface só no desktop" },
+    { crate = "rmcp", wrappers = ["argio-cli"], reason = "ADR-014: protocolo só na linha de comando" },
 ]
 
 [sources]

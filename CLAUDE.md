@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-ArgIO é um editor e simulador desktop de esquemas elétricos de comando, em Rust. Ser operável por IA (servidor MCP próprio) e por linha de comando são características principais do produto (ADR-014). O núcleo sem interface existe e está testado. `argio-app` já tem edição com histórico e simulação, mas ainda não salvamento. `argio-desktop` ainda é só uma janela vazia, e `argio-cli` ainda não existe.
+ArgIO é um editor e simulador desktop de esquemas elétricos de comando, em Rust. Ser operável por IA (servidor MCP próprio) e por linha de comando são características principais do produto (ADR-014). O núcleo sem interface, a linha de comando e o servidor MCP sobre arquivos existem e estão testados. `argio-desktop` ainda é só uma janela vazia.
 
 ## Comandos
 
@@ -14,6 +14,7 @@ cargo test --locked
 cargo test --locked -p argio-app --test acceptance ca_17   # um cenário de aceite
 cargo test --locked -p argio-domain --lib                  # testes de unidade de um crate
 cargo run -p argio-desktop
+cargo run -p argio-cli -- simulate docs/exemplos/selo.aio S1 - S0
 ```
 
 - **A integração contínua só roda em tags `v*`**, por causa do custo. Os outros gatilhos de `.github/workflows/ci.yml` estão comentados de propósito. Enviar uma tag inicia uma execução paga em três sistemas.
@@ -25,7 +26,7 @@ cargo run -p argio-desktop
   ```
 
 - `.cargo/config.toml` faz o Cargo ignorar versões publicadas há menos de 7 dias. `too new` é essa regra, não uma falha. Não contornar: a exceção é só para correção de segurança (ADR-011).
-- `eframe` tem versão exata, e a troca segue a ADR-013. `deny.toml` impede o uso de `egui` e `eframe` fora de `argio-desktop`.
+- `eframe` tem versão exata, e a troca segue a ADR-013. `deny.toml` impede o uso de `egui` e `eframe` fora de `argio-desktop` e de `rmcp` fora de `argio-cli`.
 
 ## Documentos que mandam no código
 
@@ -42,9 +43,10 @@ Ler a parte relevante antes de mudar comportamento, e atualizá-la na mesma muda
 ```
 argio-domain  <-  argio-catalog  <-  argio-simulation
       ^---------  argio-storage
-argio-app: casos de uso; vai coordenar os quatro (ainda não usa storage)
+argio-app: casos de uso; coordena os quatro
+argio-tools: ferramentas em JSON para assistentes e linha de comando; só por argio-app
 argio-desktop: egui; vai usar o núcleo somente por argio-app (hoje só depende de eframe)
-argio-cli: futuro executável `argio`, com o servidor MCP; também só por argio-app
+argio-cli: executável `argio`, com o servidor MCP; usa argio-tools e argio-app
 ```
 
 Um projeto passa por estas etapas, e cada tipo prova que a anterior ocorreu:
@@ -63,6 +65,8 @@ Pontos que não se percebem lendo um arquivo só:
 - **`Session::press` recebe o conjunto completo de botões pressionados, em um único evento.** Soltar dois botões juntos ou em sequência dá resultados diferentes (CA-17).
 - **`Session::press` consome a sessão.** Um `Halt` (curto, série, oscilação) não deixa estado parcial para consultar.
 - **Resultados não dependem da ordem de inserção.** Coleções são `BTreeMap` por ID, e diagnósticos saem sempre na mesma ordem (ADR-004). No desenho automático (`editor/layout.rs`, `router.rs` e `arrange.rs`), o desempate é por rótulo, porque IDs novos são aleatórios.
+- **Os códigos de `argio_tools::Problem` e os campos do JSON são contrato público.** Renomear um quebra automações. Texto vindo do projeto só sai em campos de dados, nunca em mensagens, porque pode conter instruções para enganar um assistente.
+- **Uma `Version` identifica projeto e revisão.** Um pedido feito sobre outra versão é recusado, e isso impede que um assistente sobrescreva o que a pessoa acabou de mudar.
 - **Domínio, catálogo e simulação não acessam relógio, disco nem gerador de IDs.** Esses valores entram como argumento.
 
 ### Gravação (`argio-storage`)

@@ -321,6 +321,16 @@ impl<F: FnMut() -> Uuid> Draft<'_, F> {
         Ok(())
     }
 
+    pub(super) fn connections(&self) -> Vec<Vec<(ComponentId, TerminalKey)>> {
+        let mut groups: BTreeMap<usize, Vec<_>> = BTreeMap::new();
+        for (end, net) in self.nets() {
+            if let Endpoint::Terminal(id, terminal) = end {
+                groups.entry(net).or_default().push((id, terminal));
+            }
+        }
+        groups.into_values().collect()
+    }
+
     fn nets(&self) -> Nets {
         let mut nets = Nets::new();
         for (id, component) in self.components.iter() {

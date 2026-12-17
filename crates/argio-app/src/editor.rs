@@ -296,6 +296,12 @@ pub fn suggest_label(document: &Document, kind: &TypeKey) -> Option<Label> {
     free.into_iter().find(|label| !used.contains(label.as_str()))?.as_str().try_into().ok()
 }
 
+/// Grupos de terminais ligados entre si. Um terminal sem fios forma um grupo só dele.
+#[must_use]
+pub fn connections(document: &Document) -> Vec<Vec<(ComponentId, TerminalKey)>> {
+    Draft::new(document, &mut Uuid::nil).connections()
+}
+
 fn plan(
     document: &CheckedDocument,
     edit: &Edit,

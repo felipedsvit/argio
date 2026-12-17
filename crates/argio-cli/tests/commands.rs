@@ -1,0 +1,166 @@
+//! Os comandos, pelo executável real.
+
+#![expect(clippy::unwrap_used, reason = "funções auxiliares de teste ficam fora de `#[test]`")]
+
+use serde_json::{Value, json};
+use std::fs;
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::{Command, Output, Stdio};
+use uuid::Uuid;
+
+const SEAL: &str = include_str!("../../../docs/exemplos/selo.aio");
+
+/// Pasta temporária com o circuito de selo, apagada ao fim do teste.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new() -> Self {
+        let path = std::env::temp_dir().join(format!("argio-cli-{}", Uuid::new_v4()));
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("selo.aio"), SEAL).unwrap();
+        Self(path)
+    }
+
+    fn run(&self, arguments: &[&str], input: &str) -> Output {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_argio"))
+            .args(arguments)
+            .current_dir(&self.0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // O comando pode recusar o pedido antes de ler a entrada.
+        drop(child.stdin.take().unwrap().write_all(input.as_bytes()));
+        child.wait_with_output().unwrap()
+    }
+
+    /// Código de saída e JSON.
+    fn json(&self, arguments: &[&str], input: &str) -> (i32, Value) {
+        let output = self.run(&[arguments, &["--json"]].concat(), input);
+        let text = String::from_utf8_lossy(&output.stdout);
+        let value = serde_json::from_str(&text).unwrap_or_else(|_| json!(text));
+        (output.status.code().unwrap(), value)
+    }
+
+    fn names(&self) -> Vec<String> {
+        let entries = fs::read_dir(&self.0).unwrap();
+        let mut names: Vec<_> =
+            entries.map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort_unstable();
+        names
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        drop(fs::remove_dir_all(&self.0));
+    }
+}
+
+#[test]
+fn ca_30_simulation_should_be_repeatable_in_json() {
+    let folder = Folder::new();
+    let arguments = ["simulate", "selo.aio", "S1", "-", "S0", "--json"];
+    let first = folder.run(&arguments, "");
+    assert_eq!(first.status.code(), Some(0));
+    let result: Value = serde_json::from_slice(&first.stdout).unwrap();
+    let states = result["states"].as_array().unwrap();
+    let seen: Vec<_> = states.iter().map(|s| (&s["energized"], &s["lit"])).collect();
+    let (on, off) = ((&json!(["K1"]), &json!(["H1"])), (&json!([]), &json!([])));
+    assert_eq!(seen, [off, on, on, off]);
+    assert_eq!(folder.run(&arguments, "").stdout, first.stdout);
+    assert_eq!(folder.names(), ["selo.aio"]);
+}
+
+#[test]
+fn ca_31_exit_code_should_separate_circuit_problems_from_failures() {
+    let folder = Folder::new();
+    let operations = json!([{ "op": "remove", "component": "K1" }]).to_string();
+    fs::copy(folder.0.join("selo.aio"), folder.0.join("sem-k1.aio")).unwrap();
+    let (code, changed) = folder.json(&["edit", "sem-k1.aio", "--ops", "-"], &operations);
+    assert_eq!((code, &changed["ready"]), (0, &json!(false)));
+    // S1 em paralelo com a fonte: o curto só aparece ao pressioná-lo.
+    let short = json!([
+        { "op": "insert", "type": "source.dc2", "label": "G1" },
+        { "op": "insert", "type": "button.momentary.no", "label": "S1" },
+        { "op": "connect", "from": "G1.+", "to": "S1.1" },
+        { "op": "connect", "from": "S1.2", "to": "G1.-" },
+    ]);
+    let (code, _) =
+        folder.json(&["edit", "curto.aio", "--create", "--ops", "-"], &short.to_string());
+    assert_eq!(code, 0);
+    fs::write(folder.0.join("ruim.aio"), &SEAL[..SEAL.len() / 2]).unwrap();
+    let contents = || -> Vec<_> {
+        folder.names().iter().map(|name| fs::read(folder.0.join(name)).unwrap()).collect()
+    };
+    let before = contents();
+
+    let (code, report) = folder.json(&["check", "sem-k1.aio"], "");
+    assert_eq!((code, &report["ready"]), (1, &json!(false)));
+    let problems = report["problems"].as_array().unwrap();
+    let unlinked: Vec<_> = problems
+        .iter()
+        .filter(|problem| problem["code"] == "unlinked_contact")
+        .map(|problem| problem["elements"][0]["label"].as_str().unwrap())
+        .collect();
+    assert_eq!(unlinked, ["K1.1", "K1.2"]);
+
+    let (code, result) = folder.json(&["simulate", "curto.aio", "S1", "-"], "");
+    assert_eq!((code, result["states"].as_array().unwrap().len()), (1, 1));
+    assert_eq!(result["problems"][0]["code"], "short_circuit");
+    assert_eq!(result["problems"][0]["elements"][0]["label"], "S1");
+
+    let (code, result) = folder.json(&["check", "ruim.aio"], "");
+    assert_eq!((code, &result["error"]["code"]), (2, &json!("damaged_file")));
+    let (code, result) = folder.json(&["check", "nada.aio"], "");
+    assert_eq!((code, &result["error"]["code"]), (2, &json!("unreadable_file")));
+    assert_eq!(contents(), before);
+}
+
+#[test]
+fn refused_edit_should_leave_the_file_unchanged() {
+    let folder = Folder::new();
+    for (operations, code) in [
+        (
+            r#"[{"op":"rename","component":"H1","label":"H2"},{"op":"remove","component":"X"}]"#,
+            "unknown_component",
+        ),
+        (r#"[{"op":"rename"}]"#, "invalid_arguments"),
+        ("{", "invalid_arguments"),
+    ] {
+        let (exit, result) = folder.json(&["edit", "selo.aio", "--ops", "-"], operations);
+        assert_eq!((exit, &result["error"]["code"]), (2, &json!(code)));
+    }
+    let (exit, result) = folder.json(&["edit", "selo.aio", "--create", "--ops", "-"], "[]");
+    assert_eq!((exit, &result["error"]["code"]), (2, &json!("file_exists")));
+    assert_eq!(fs::read_to_string(folder.0.join("selo.aio")).unwrap(), SEAL);
+    assert_eq!(folder.names(), ["selo.aio"]);
+}
+
+#[test]
+fn edit_should_save_and_keep_the_previous_version() {
+    let folder = Folder::new();
+    fs::write(folder.0.join("ops.json"), r#"[{"op":"rename","component":"H1","label":"H7"}]"#)
+        .unwrap();
+    let output = folder.run(&["edit", "selo.aio", "--ops", "ops.json"], "");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "Saved. Ready to simulate\n");
+    let (_, described) = folder.json(&["describe", "selo.aio"], "");
+    assert!(described["unconnected"].as_array().unwrap().is_empty());
+    assert!(described.to_string().contains("H7.X1"), "{described}");
+    assert_eq!(fs::read_to_string(folder.0.join("selo.aio.bak")).unwrap(), SEAL);
+}
+
+#[test]
+fn text_should_explain_problems_and_usage_errors() {
+    let folder = Folder::new();
+    let output = folder.run(&["simulate", "selo.aio", "K1"], "");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    let text = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(text, "not_a_button: only buttons can be pressed [K1]\n");
+    assert_eq!(folder.run(&["explode"], "").status.code(), Some(2));
+    let catalog = folder.run(&["catalog"], "");
+    assert!(String::from_utf8(catalog.stdout).unwrap().contains("coil.relay"));
+}

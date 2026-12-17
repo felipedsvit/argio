@@ -1,0 +1,134 @@
+//! Saída em texto, para ler no terminal. Quem automatiza usa o JSON.
+
+use argio_tools::{Changed, Description, Kind, Problem, Report, Simulated};
+
+/// Resultado que pode ser mostrado no terminal.
+pub trait Text {
+    /// Linhas completas, com quebra no fim.
+    fn text(&self) -> String;
+}
+
+impl Text for Vec<Kind> {
+    fn text(&self) -> String {
+        let mut out = String::new();
+        for Kind { key, role, terminals: [a, b], rest } in self {
+            let rest = rest.map(|rest| format!("  {rest} at rest")).unwrap_or_default();
+            line(&mut out, format_args!("{key:<22} {role:<8} {a}, {b}{rest}"));
+        }
+        out
+    }
+}
+
+impl Text for Description {
+    fn text(&self) -> String {
+        let mut out = String::new();
+        title(&mut out, "Components", self.components.len());
+        for component in &self.components {
+            let coil = component.coil.as_ref().map(|coil| format!("  coil {coil}"));
+            let at = component.at.map(|[x, y]| format!("  at {x},{y}"));
+            let rotation = component.rotation.map(|degrees| format!("  rotated {degrees}"));
+            let extra = [coil, at, rotation].map(Option::unwrap_or_default).concat();
+            line(&mut out, format_args!("  {:<8} {}{extra}", component.label, component.kind));
+        }
+        title(&mut out, "Connections", self.nets.len());
+        for net in &self.nets {
+            line(&mut out, format_args!("  {}", net.join(" - ")));
+        }
+        if !self.unconnected.is_empty() {
+            title(&mut out, "Unconnected", self.unconnected.len());
+            line(&mut out, format_args!("  {}", self.unconnected.join(", ")));
+        }
+        out
+    }
+}
+
+impl Text for Report {
+    fn text(&self) -> String {
+        let mut out = String::new();
+        line(&mut out, format_args!("{}", if self.ready { "Ready" } else { "Not ready" }));
+        problems(&mut out, "error", &self.problems);
+        problems(&mut out, "warning", &self.warnings);
+        out
+    }
+}
+
+impl Text for Simulated {
+    fn text(&self) -> String {
+        let mut out = String::new();
+        for (step, state) in self.states.iter().enumerate() {
+            let pressed = match (step, state.pressed.is_empty()) {
+                (0, _) => "rest".to_owned(),
+                (_, true) => "no button".to_owned(),
+                (_, false) => state.pressed.join(", "),
+            };
+            line(&mut out, format_args!("{step}: {pressed}"));
+            for (name, list) in
+                [("energized", &state.energized), ("lit", &state.lit), ("closed", &state.closed)]
+            {
+                let list = if list.is_empty() { "-".to_owned() } else { list.join(", ") };
+                line(&mut out, format_args!("   {name:<10} {list}"));
+            }
+        }
+        problems(&mut out, "error", &self.problems);
+        problems(&mut out, "warning", &self.warnings);
+        out
+    }
+}
+
+impl Text for Changed {
+    fn text(&self) -> String {
+        let mut out = String::new();
+        let created: Vec<_> =
+            self.created.iter().filter_map(|element| element.label.as_deref()).collect();
+        if !created.is_empty() {
+            line(&mut out, format_args!("Created: {}", created.join(", ")));
+        }
+        match self.remaining_problems {
+            0 => line(&mut out, format_args!("Saved. Ready to simulate")),
+            count => line(&mut out, format_args!("Saved. Problems left: {count}")),
+        }
+        out
+    }
+}
+
+/// Um problema em uma linha: código, explicação e onde.
+pub fn problem(problem: &Problem) -> String {
+    let mut out = format!("{}: {}", problem.code, problem.message);
+    if let Some(operation) = problem.operation {
+        out.push_str(&format!(" [operation {operation}]"));
+    }
+    if let Some(detail) = &problem.detail {
+        // O detalhe repete texto do pedido, que pode conter sequências de controle do terminal.
+        out.push_str(&format!(" [{}]", detail.escape_debug()));
+    }
+    let elements: Vec<_> = problem
+        .elements
+        .iter()
+        .map(|element| {
+            let name = element.label.as_deref().unwrap_or(&element.id);
+            match &element.terminal {
+                Some(terminal) => format!("{name}.{terminal}"),
+                None => name.to_owned(),
+            }
+        })
+        .collect();
+    if !elements.is_empty() {
+        out.push_str(&format!(" [{}]", elements.join(", ")));
+    }
+    out
+}
+
+fn problems(out: &mut String, kind: &str, problems: &[Problem]) {
+    for found in problems {
+        line(out, format_args!("{kind} {}", problem(found)));
+    }
+}
+
+fn title(out: &mut String, name: &str, count: usize) {
+    line(out, format_args!("{name} ({count})"));
+}
+
+fn line(out: &mut String, text: std::fmt::Arguments<'_>) {
+    out.push_str(&text.to_string());
+    out.push('\n');
+}

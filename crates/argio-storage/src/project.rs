@@ -33,6 +33,10 @@ pub enum SaveError {
     /// O arquivo sumiu. Perguntar antes de repetir com [`Expected::Anything`].
     #[error("the file no longer exists")]
     Missing,
+    /// Já existe um arquivo onde se esperava criar um. Perguntar antes de repetir com
+    /// [`Expected::Anything`].
+    #[error("the file already exists")]
+    Exists,
     /// A versão anterior não pôde ser guardada, e por isso o arquivo não foi substituído.
     #[error("could not keep the previous version")]
     Backup(#[source] io::Error),
@@ -46,6 +50,8 @@ pub enum SaveError {
 pub enum Expected {
     /// O conteúdo que o aplicativo leu ou gravou por último.
     Content(Fingerprint),
+    /// Nada: o arquivo será criado.
+    Absent,
     /// Qualquer conteúdo, ou nenhum: o usuário escolheu o destino ou confirmou a substituição.
     Anything,
 }
@@ -92,14 +98,15 @@ pub fn save<D: Disk>(
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
         Err(error) => return Err(error.into()),
     };
-    if let Expected::Content(expected) = expected {
-        match &previous {
-            None => return Err(SaveError::Missing),
-            Some(previous) if Fingerprint::of(previous) != expected => {
-                return Err(SaveError::Changed);
-            }
-            Some(_) => {}
+    match (expected, &previous) {
+        (Expected::Content(_), None) => return Err(SaveError::Missing),
+        (Expected::Content(expected), Some(previous)) if Fingerprint::of(previous) != expected => {
+            return Err(SaveError::Changed);
         }
+        (Expected::Absent, Some(_)) => return Err(SaveError::Exists),
+        (Expected::Content(_), Some(_))
+        | (Expected::Absent, None)
+        | (Expected::Anything, None | Some(_)) => {}
     }
     let mut unconfirmed = None;
     // Um destino corrompido não pode tomar o lugar da última cópia boa.

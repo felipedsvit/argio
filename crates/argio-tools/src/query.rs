@@ -1,0 +1,239 @@
+use crate::Problem;
+use crate::reference::{self, Names};
+use argio_app::editor::connections;
+use argio_app::model::{
+    CheckedDocument, ComponentId, ContactState, ElectricalRole, definitions, find,
+};
+use argio_app::{Action, ActionError, Project, Simulation};
+use serde::Serialize;
+use std::collections::BTreeSet;
+use uuid::Uuid;
+
+/// Um tipo de componente.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Kind {
+    /// Chave usada ao inserir.
+    #[serde(rename = "type")]
+    pub key: &'static str,
+    /// `source`, `contact`, `button`, `coil` ou `lamp`.
+    pub role: &'static str,
+    /// Terminais. Todos precisam estar ligados para simular.
+    pub terminals: [&'static str; 2],
+    /// Posição sem acionamento, para contatos e botões: `open` ou `closed`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rest: Option<&'static str>,
+}
+
+/// Os tipos de componente disponíveis.
+#[must_use]
+pub fn catalog() -> Vec<Kind> {
+    let kind = |role: ElectricalRole| match role {
+        ElectricalRole::Source { .. } => ("source", None),
+        ElectricalRole::Contact { rest, .. } => ("contact", Some(rest)),
+        ElectricalRole::Button { rest, .. } => ("button", Some(rest)),
+        ElectricalRole::Coil { .. } => ("coil", None),
+        ElectricalRole::Lamp { .. } => ("lamp", None),
+    };
+    definitions()
+        .iter()
+        .map(|definition| {
+            let (role, rest) = kind(definition.role);
+            let rest = rest.map(|rest| match rest {
+                ContactState::Open => "open",
+                ContactState::Closed => "closed",
+            });
+            Kind { key: definition.key, role, terminals: definition.role.terminals(), rest }
+        })
+        .collect()
+}
+
+/// Um componente do esquema.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Component {
+    /// Rótulo.
+    pub label: String,
+    /// Identificador, que não muda quando o rótulo é trocado.
+    pub id: String,
+    /// Tipo.
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// Bobina que comanda o contato.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub coil: Option<String>,
+    /// Posição da origem, se pedida.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub at: Option<[i32; 2]>,
+    /// Rotação em graus, se pedida.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rotation: Option<u16>,
+}
+
+/// Terminais ligados entre si, cada um como `K1.A1`.
+pub type Net = Vec<String>;
+
+/// O esquema, sem o traçado dos fios.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Description {
+    /// Componentes, em ordem de rótulo.
+    pub components: Vec<Component>,
+    /// Ligações, com dois terminais ou mais.
+    pub nets: Vec<Net>,
+    /// Terminais sem nenhuma ligação.
+    pub unconnected: Vec<String>,
+}
+
+/// Descreve os componentes e as ligações. `layout` acrescenta as posições.
+#[must_use]
+pub fn describe(document: &CheckedDocument, layout: bool) -> Description {
+    let document = document.document();
+    let names = Names::new(document);
+    let mut components: Vec<_> = document
+        .components()
+        .iter()
+        .map(|(id, component)| Component {
+            label: component.label.as_str().to_owned(),
+            id: id.as_str().to_owned(),
+            kind: component.kind.as_str().to_owned(),
+            coil: component.coil.as_ref().map(|coil| names.of(coil)),
+            at: layout.then(|| [component.at.x(), component.at.y()]),
+            rotation: layout.then(|| component.rotation.degrees()),
+        })
+        .collect();
+    components.sort_by(|a, b| (&a.label, &a.id).cmp(&(&b.label, &b.id)));
+    let mut nets: Vec<Net> = connections(document)
+        .into_iter()
+        .map(|ends| {
+            let name = |(id, terminal): &(ComponentId, _)| format!("{}.{terminal}", names.of(id));
+            let mut net: Net = ends.iter().map(name).collect();
+            net.sort_unstable();
+            net
+        })
+        .collect();
+    nets.sort_unstable();
+    let (nets, loose): (Vec<_>, Vec<_>) = nets.into_iter().partition(|net| net.len() > 1);
+    Description { components, nets, unconnected: loose.into_iter().flatten().collect() }
+}
+
+/// Resultado da verificação.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Report {
+    /// Se o esquema pode ser simulado.
+    pub ready: bool,
+    /// O que impede a simulação.
+    pub problems: Vec<Problem>,
+    /// O que parece errado, mas não impede.
+    pub warnings: Vec<Problem>,
+}
+
+/// Verifica a estrutura e o estado de repouso, como ao iniciar a simulação.
+#[must_use]
+pub fn check(document: &CheckedDocument) -> Report {
+    let simulated = run(document, &[]);
+    Report {
+        ready: simulated.problems.is_empty(),
+        problems: simulated.problems,
+        warnings: simulated.warnings,
+    }
+}
+
+/// Estado estável após um evento. As listas trazem rótulos.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct State {
+    /// Botões pressionados.
+    pub pressed: Vec<String>,
+    /// Bobinas energizadas.
+    pub energized: Vec<String>,
+    /// Lâmpadas acesas.
+    pub lit: Vec<String>,
+    /// Contatos e botões fechados.
+    pub closed: Vec<String>,
+}
+
+impl State {
+    pub(crate) fn of(document: &CheckedDocument, simulation: &Simulation) -> Self {
+        let names = Names::new(document.document());
+        let list = |ids: &mut dyn Iterator<Item = &ComponentId>| {
+            let mut list: Vec<_> = ids.map(|id| names.of(id)).collect();
+            list.sort_unstable();
+            list
+        };
+        let components = document.document().components();
+        let is_coil = |id: &&ComponentId| {
+            let role = components.get(*id).and_then(|c| find(&c.kind)).map(|found| found.role);
+            matches!(role, Some(ElectricalRole::Coil { .. }))
+        };
+        Self {
+            pressed: list(&mut simulation.pressed().iter()),
+            energized: list(&mut simulation.active().filter(is_coil)),
+            lit: list(&mut simulation.active().filter(|id| !is_coil(id))),
+            closed: list(&mut simulation.closed()),
+        }
+    }
+}
+
+/// Resultado de uma simulação.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Simulated {
+    /// O repouso e o estado após cada evento que estabilizou.
+    pub states: Vec<State>,
+    /// O que impediu ou encerrou a simulação.
+    pub problems: Vec<Problem>,
+    /// O que parece errado, mas não impede.
+    pub warnings: Vec<Problem>,
+}
+
+/// Simula a partir do repouso. Cada evento lista todos os botões pressionados naquele momento.
+///
+/// # Errors
+///
+/// [`Problem`] se um evento citar algo que não existe ou não é um botão.
+pub fn simulate(document: &CheckedDocument, events: &[Vec<String>]) -> Result<Simulated, Problem> {
+    let events =
+        events.iter().map(|event| buttons(document, event)).collect::<Result<Vec<_>, _>>()?;
+    Ok(run(document, &events))
+}
+
+/// Converte rótulos em botões do documento.
+pub(crate) fn buttons(
+    document: &CheckedDocument,
+    labels: &[String],
+) -> Result<BTreeSet<ComponentId>, Problem> {
+    let document = document.document();
+    let button = |text: &String| {
+        let id = reference::component(document, text)?;
+        let found = document.components().get(&id).and_then(|c| find(&c.kind));
+        match found.map(|found| found.role) {
+            Some(ElectricalRole::Button { .. }) => Ok(id),
+            _ => Err(Problem::action(document, &ActionError::NotAButton(id))),
+        }
+    };
+    labels.iter().map(button).collect()
+}
+
+/// Executa em um projeto à parte, para não afetar a simulação que o usuário estiver vendo.
+fn run(document: &CheckedDocument, events: &[BTreeSet<ComponentId>]) -> Simulated {
+    let mut project = Project::new(document.clone(), Uuid::nil);
+    let mut result = Simulated { states: vec![], problems: vec![], warnings: vec![] };
+    let holds = events.iter().map(|buttons| Action::Hold(buttons.clone()));
+    for action in std::iter::once(Action::Start).chain(holds) {
+        if let Err(error) = project.perform(&action) {
+            result.problems = problems(document, &error);
+            break;
+        }
+        if let Some(simulation) = project.simulation() {
+            result.states.push(State::of(document, simulation));
+            result.warnings = simulation.warnings().iter().map(Problem::warning).collect();
+        }
+    }
+    result
+}
+
+/// Um impedimento por item, ou o próprio erro.
+pub(crate) fn problems(document: &CheckedDocument, error: &ActionError) -> Vec<Problem> {
+    let document = document.document();
+    if let ActionError::Blocked(blockers) = error {
+        blockers.iter().map(|blocker| Problem::blocker(document, blocker)).collect()
+    } else {
+        vec![Problem::action(document, error)]
+    }
+}

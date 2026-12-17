@@ -2,6 +2,7 @@
 
 use argio_domain::Change;
 use std::collections::VecDeque;
+use std::fmt;
 
 /// Maior quantidade de edições que podem ser desfeitas.
 pub(crate) const MAX_STEPS: usize = 200;
@@ -12,6 +13,12 @@ pub(crate) const MAX_STEPS: usize = 200;
 /// nunca usado. Há alterações pendentes quando a revisão atual difere da última gravada (ADR-008).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Revision(u64);
+
+impl fmt::Display for Revision {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
 
 /// Um passo possível: a mudança a aplicar e a revisão a que ela leva.
 #[derive(Debug)]

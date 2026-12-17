@@ -237,3 +237,14 @@ mod windows {
         assert_eq!(fs::read_to_string(&to).unwrap(), "antigo");
     }
 }
+
+#[test]
+fn new_file_should_not_replace_an_existing_one() {
+    let folder = Folder::new();
+    let path = folder.join("selo.aio");
+    let _ = save(&RealDisk, &path, &seal(), Expected::Absent).unwrap();
+    let before = fs::read(&path).unwrap();
+    let error = save(&RealDisk, &path, &seal_without_wires(1), Expected::Absent).unwrap_err();
+    assert!(matches!(error, SaveError::Exists), "{error}");
+    assert_eq!(fs::read(&path).unwrap(), before);
+}

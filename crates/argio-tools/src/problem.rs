@@ -1,0 +1,286 @@
+use argio_app::editor::EditError;
+use argio_app::files::{OpenError, ReadError, SaveError};
+use argio_app::model::{CatalogError, ChangeError, ComponentId, Document, DomainError, JunctionId};
+use argio_app::{ActionError, Blocker, Halt, Warning};
+use serde::Serialize;
+
+/// Um elemento do desenho citado em um problema.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Element {
+    /// `component` ou `junction`.
+    pub kind: &'static str,
+    /// Identificador.
+    pub id: String,
+    /// Rótulo, se for um componente.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// Terminal, se o problema for em um deles.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<String>,
+}
+
+impl Element {
+    pub(crate) fn component(document: &Document, id: &ComponentId) -> Self {
+        let label = document.components().get(id).map(|c| c.label.as_str().to_owned());
+        Self { kind: "component", id: id.as_str().to_owned(), label, terminal: None }
+    }
+
+    fn junction(id: &JunctionId) -> Self {
+        Self { kind: "junction", id: id.as_str().to_owned(), label: None, terminal: None }
+    }
+}
+
+/// Um problema do circuito ou um pedido recusado.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Problem {
+    /// Código estável. Não muda com a versão nem com o idioma.
+    pub code: &'static str,
+    /// Explicação e, quando possível, como corrigir.
+    pub message: &'static str,
+    /// O que está envolvido.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub elements: Vec<Element>,
+    /// Trecho do pedido que causou a recusa.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    /// Posição da operação recusada no lote, a partir de zero.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub operation: Option<usize>,
+}
+
+impl Problem {
+    /// Problema sem elementos nem detalhe.
+    #[must_use]
+    pub fn new(code: &'static str, message: &'static str) -> Self {
+        Self { code, message, elements: vec![], detail: None, operation: None }
+    }
+
+    /// Acrescenta o trecho do pedido ou a causa.
+    #[must_use]
+    pub fn detail(self, detail: impl Into<String>) -> Self {
+        Self { detail: Some(detail.into()), ..self }
+    }
+
+    pub(crate) fn about<'a>(
+        self,
+        document: &Document,
+        ids: impl IntoIterator<Item = &'a ComponentId>,
+    ) -> Self {
+        let elements = ids.into_iter().map(|id| Element::component(document, id)).collect();
+        Self { elements, ..self }
+    }
+
+    pub(crate) fn blocker(document: &Document, blocker: &Blocker) -> Self {
+        match blocker {
+            Blocker::MissingSource => Self::new(
+                "missing_source",
+                "the schematic has no source; insert one of type source.dc2",
+            ),
+            Blocker::MultipleSources(ids) => {
+                Self::new("multiple_sources", "the schematic must have exactly one source")
+                    .about(document, ids)
+            }
+            Blocker::DuplicateLabel(_, ids) => {
+                Self::new("duplicate_label", "these components have the same label; rename them")
+                    .about(document, ids)
+            }
+            Blocker::LooseTerminal(id, terminal) => {
+                let mut problem = Self::new("loose_terminal", "this terminal must be connected")
+                    .about(document, [id]);
+                let terminal = Some((*terminal).to_owned());
+                problem
+                    .elements
+                    .iter_mut()
+                    .for_each(|element| element.terminal.clone_from(&terminal));
+                problem
+            }
+            Blocker::UnlinkedContact(id) => {
+                Self::new("unlinked_contact", "this contact has no coil; link it to one")
+                    .about(document, [id])
+            }
+        }
+    }
+
+    pub(crate) fn warning(warning: &Warning) -> Self {
+        match warning {
+            Warning::LooseJunction(id) => Self {
+                elements: vec![Element::junction(id)],
+                ..Self::new("loose_junction", "this junction joins fewer than two wires")
+            },
+        }
+    }
+
+    pub(crate) fn halt(document: &Document, halt: &Halt) -> Self {
+        match halt {
+            Halt::Short(ids) => Self::new(
+                "short_circuit",
+                "the poles of the source are connected through these closed contacts and buttons, \
+                 or only by wires if none is listed",
+            )
+            .about(document, ids),
+            Halt::Series(ids) => Self::new(
+                "loads_in_series",
+                "these loads are in series, which the model does not support; each coil or lamp \
+                 must be connected to both poles on its own",
+            )
+            .about(document, ids),
+            Halt::Oscillation(ids) => Self::new(
+                "oscillation",
+                "no stable state: these coils keep switching; a real circuit could settle by a \
+                 race between relays",
+            )
+            .about(document, ids),
+            Halt::LimitReached(_) => {
+                Self::new("limit_reached", "stability was not confirmed within the step limit")
+            }
+        }
+    }
+
+    pub(crate) fn action(document: &Document, error: &ActionError) -> Self {
+        match error {
+            ActionError::Edit(error) => Self::edit(document, error),
+            ActionError::Running => Self::new(
+                "simulation_running",
+                "the drawing cannot change while the simulation is running",
+            ),
+            ActionError::NotRunning => {
+                Self::new("simulation_not_running", "the simulation is not running")
+            }
+            ActionError::NotAButton(id) => {
+                Self::new("not_a_button", "only buttons can be pressed").about(document, [id])
+            }
+            ActionError::Blocked(_) => Self::new(
+                "not_ready",
+                "the schematic is not ready to be simulated; use check to see why",
+            ),
+            ActionError::Halted(halt) => Self::halt(document, halt),
+            _ => Self::refused(),
+        }
+    }
+
+    pub(crate) fn edit(document: &Document, error: &EditError) -> Self {
+        match error {
+            EditError::Refused(ChangeError::Domain(error)) => Self::domain(document, error),
+            EditError::Refused(ChangeError::Catalog(error)) => Self::catalog(document, error),
+            EditError::LabelInUse(id) => {
+                Self::new("label_in_use", "another component already has this label")
+                    .about(document, [id])
+            }
+            EditError::SameEnd => Self::new("same_end", "a wire needs two different ends"),
+            EditError::OnTerminal(id) => {
+                Self::new("on_terminal", "there is a terminal at this point").about(document, [id])
+            }
+            EditError::UnknownWire(_) | EditError::NothingToJoin | _ => Self::refused(),
+        }
+    }
+
+    pub(crate) fn domain(document: &Document, error: &DomainError) -> Self {
+        match error {
+            DomainError::InvalidLabel => Self::new(
+                "invalid_label",
+                "a label has 1 to 64 characters, with no control characters and no spaces at the \
+                 ends",
+            ),
+            DomainError::InvalidRotation(_) => {
+                Self::new("invalid_rotation", "the rotation must be 0, 90, 180 or 270")
+            }
+            DomainError::OutOfRange => {
+                Self::new("out_of_range", "the position is outside the drawing area")
+            }
+            DomainError::LimitExceeded { what, max } => {
+                Self::new("limit_exceeded", "the project would exceed its maximum size")
+                    .detail(format!("{what}: {max}"))
+            }
+            DomainError::UnknownComponent(id) => {
+                Self::new("unknown_component", "there is no such component").about(document, [id])
+            }
+            DomainError::InvalidId
+            | DomainError::InvalidTerminal
+            | DomainError::DuplicateComponent(_)
+            | DomainError::DuplicateJunction(_)
+            | DomainError::DuplicateWire(_)
+            | DomainError::UnknownJunction(_)
+            | DomainError::StaleChange
+            | DomainError::RepeatedEntity
+            | _ => Self::refused(),
+        }
+    }
+
+    pub(crate) fn catalog(document: &Document, error: &CatalogError) -> Self {
+        match error {
+            CatalogError::UnknownType { .. } => Self::new(
+                "unknown_type",
+                "there is no such component type; use catalog to see them",
+            ),
+            CatalogError::UnknownTerminal { id, terminal } => {
+                Self::new("unknown_terminal", "this component has no such terminal")
+                    .about(document, [id])
+                    .detail(terminal.as_str())
+            }
+            CatalogError::NotAContact(id) => {
+                Self::new("not_a_contact", "only auxiliary contacts can be linked to a coil")
+                    .about(document, [id])
+            }
+            CatalogError::NotACoil { contact, target } => {
+                Self::new("not_a_coil", "the contact must be linked to a coil")
+                    .about(document, [contact, target])
+            }
+            _ => Self::refused(),
+        }
+    }
+
+    /// Falha ao abrir um arquivo.
+    #[must_use]
+    pub fn open(error: &OpenError) -> Self {
+        const UNREADABLE: &str = "the file could not be read";
+        match error {
+            OpenError::Catalog(_) => Self::new(
+                "invalid_project",
+                "the file uses component types, terminals or links that are not valid",
+            ),
+            OpenError::File(argio_app::files::FileError::Content(error)) => match error {
+                ReadError::TooLarge(_) => Self::new("too_large", "the file is too large"),
+                ReadError::NotAProject => Self::new("not_a_project", "not an ArgIO project"),
+                ReadError::FutureVersion(_) => {
+                    Self::new("newer_version", "the file was saved by a newer version of ArgIO")
+                }
+                ReadError::Malformed(_) | ReadError::Domain(_) | _ => {
+                    Self::new("damaged_file", "the file is damaged or is not an ArgIO project")
+                }
+            },
+            OpenError::File(argio_app::files::FileError::Io(error)) => {
+                Self::new("unreadable_file", UNREADABLE).detail(error.kind().to_string())
+            }
+            OpenError::File(_) | _ => Self::new("unreadable_file", UNREADABLE),
+        }
+    }
+
+    /// Falha ao salvar um arquivo. O conteúdo dele continua como estava.
+    #[must_use]
+    pub fn save(error: &SaveError) -> Self {
+        const UNWRITABLE: &str = "the file could not be written and was not changed";
+        match error {
+            SaveError::Changed => Self::new(
+                "changed_outside",
+                "another program changed the file since it was opened; open it again or confirm \
+                 the replacement",
+            ),
+            SaveError::Missing => Self::new(
+                "file_missing",
+                "the file no longer exists; confirm the replacement to create it again",
+            ),
+            SaveError::Exists => Self::new(
+                "file_exists",
+                "there is already a file with this name; confirm the replacement",
+            ),
+            SaveError::Backup(error) | SaveError::Io(error) => {
+                Self::new("unwritable_file", UNWRITABLE).detail(error.kind().to_string())
+            }
+            SaveError::Encode(_) | _ => Self::new("unwritable_file", UNWRITABLE),
+        }
+    }
+
+    fn refused() -> Self {
+        Self::new("refused", "the change is not valid for the current drawing")
+    }
+}

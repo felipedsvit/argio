@@ -5,12 +5,25 @@
 
 mod actions;
 pub mod editor;
+pub mod files;
 mod history;
 mod project;
 mod simulation;
 
+/// Tipos do documento e do catálogo usados pelas interfaces.
+pub mod model {
+    pub use argio_catalog::{
+        CatalogError, ChangeError, CheckedDocument, ContactState, Definition, ElectricalRole,
+        check, definitions, find, terminals,
+    };
+    pub use argio_domain::{
+        Change, Component, ComponentId, Document, DomainError, Endpoint, Junction, JunctionId,
+        Label, MAX_COORDINATE, Point, Replace, Rotation, TerminalKey, TypeKey, Wire, WireId,
+    };
+}
+
 pub use actions::{Action, ActionError, Origin};
 pub use argio_simulation::{Blocker, Halt, Warning};
 pub use history::Revision;
-pub use project::Project;
+pub use project::{Project, Version};
 pub use simulation::Simulation;

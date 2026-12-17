@@ -1,23 +1,87 @@
 use crate::actions::{Action, ActionError};
 use crate::editor::{Batch, Edit, EditError, Editor, Selection};
+use crate::files::{ProjectFile, Saved};
+use crate::history::Revision;
 use crate::simulation::{Held, Simulation};
 use argio_catalog::{CheckedDocument, ElectricalRole, find};
 use argio_domain::{Change, ComponentId};
 use argio_simulation::{Halt, compile};
+use std::fmt;
+use std::path::PathBuf;
 use uuid::Uuid;
 
-/// O projeto aberto: documento, histórico e simulação.
+/// Identifica um estado de um projeto, inclusive entre projetos abertos um após o outro.
+///
+/// Quem guarda uma versão e depois pede uma mudança consegue saber se o desenho ainda é o mesmo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Version {
+    project: u32,
+    revision: Revision,
+}
+
+impl fmt::Display for Version {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:08x}-{}", self.project, self.revision)
+    }
+}
+
+/// O projeto aberto: documento, histórico, simulação e arquivo.
 ///
 /// `F` gera os identificadores das entidades novas, como em [`Editor`].
 pub struct Project<F> {
+    id: u32,
     editor: Editor<F>,
     simulation: Option<Simulation>,
+    simulations: u64,
+    file: Option<ProjectFile>,
+    saved: Option<Revision>,
 }
 
 impl<F: FnMut() -> Uuid> Project<F> {
-    /// Abre um documento, sem histórico e sem simulação.
-    pub fn new(document: CheckedDocument, new_id: F) -> Self {
-        Self { editor: Editor::new(document, new_id), simulation: None }
+    /// Projeto novo, sem arquivo e sem alterações pendentes.
+    pub fn new(document: CheckedDocument, mut new_id: F) -> Self {
+        let id = new_id().as_fields().0;
+        let editor = Editor::new(document, new_id);
+        let saved = Some(editor.revision());
+        Self { id, editor, simulation: None, simulations: 0, file: None, saved }
+    }
+
+    /// Projeto lido de um arquivo.
+    pub fn from_file(document: CheckedDocument, file: ProjectFile, new_id: F) -> Self {
+        Self { file: Some(file), ..Self::new(document, new_id) }
+    }
+
+    /// Projeto de uma cópia de recuperação. Fica pendente até ser salvo.
+    pub fn recovered(document: CheckedDocument, file: Option<ProjectFile>, new_id: F) -> Self {
+        Self { file, saved: None, ..Self::new(document, new_id) }
+    }
+
+    /// Identifica o estado atual.
+    pub fn version(&self) -> Version {
+        Version { project: self.id, revision: self.editor.revision() }
+    }
+
+    /// O arquivo do projeto, se já foi aberto de um ou salvo.
+    pub fn file(&self) -> Option<&ProjectFile> {
+        self.file.as_ref()
+    }
+
+    /// Se o estado atual ainda não está no arquivo.
+    pub fn has_unsaved_changes(&self) -> bool {
+        self.saved != Some(self.editor.revision())
+    }
+
+    /// Registra que um estado foi gravado em um arquivo, mesmo que já não seja o atual.
+    ///
+    /// Não tem efeito se a versão for de outro projeto. Uma gravação que o sistema não confirmou
+    /// atualiza o arquivo, mas mantém o projeto pendente.
+    pub fn record_save(&mut self, version: Version, path: PathBuf, result: &Saved) {
+        if version.project == self.id {
+            self.file = Some(ProjectFile { path, fingerprint: result.fingerprint });
+            if result.unconfirmed.is_none() {
+                self.saved = Some(version.revision);
+            }
+        }
     }
 
     /// O documento e o histórico, para consulta.
@@ -75,7 +139,8 @@ impl<F: FnMut() -> Uuid> Project<F> {
             Action::Start => {
                 self.require_stopped()?;
                 let circuit = compile(self.editor.document()).map_err(ActionError::Blocked)?;
-                self.simulation = Some(Simulation::start(circuit)?);
+                self.simulations += 1;
+                self.simulation = Some(Simulation::start(self.simulations, circuit)?);
             }
             Action::Stop => self.simulation = None,
             Action::Press(id, by) => {

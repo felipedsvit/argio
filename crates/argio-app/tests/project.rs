@@ -3,6 +3,7 @@
 #![expect(clippy::unwrap_used, reason = "funções auxiliares de teste ficam fora de `#[test]`")]
 
 use argio_app::editor::{Edit, EditError, Selection};
+use argio_app::files::{self, Expected, OpenError};
 use argio_app::{Action, ActionError, Blocker, Halt, Origin, Project, Simulation};
 use argio_catalog::{CheckedDocument, check};
 use argio_domain::{ComponentId, Document};
@@ -165,4 +166,89 @@ fn refused_edit_should_report_the_reason() {
     let rename = Edit::Rename { id: cid("k1"), label: "H1".try_into().unwrap() };
     let refused = project.perform(&Action::Edit(rename));
     assert_eq!(refused, Err(ActionError::Edit(EditError::LabelInUse(cid("h1")))));
+}
+
+/// Pasta temporária apagada ao fim do teste.
+struct Folder(std::path::PathBuf);
+
+impl Folder {
+    fn new() -> Self {
+        let path = std::env::temp_dir().join(format!("argio-app-{}", Uuid::new_v4()));
+        std::fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        drop(std::fs::remove_dir_all(&self.0));
+    }
+}
+
+fn rename(label: &str) -> Action {
+    Action::Edit(Edit::Rename { id: cid("k1"), label: label.try_into().unwrap() })
+}
+
+#[test]
+fn changes_made_while_saving_should_stay_pending() {
+    let folder = Folder::new();
+    let path = folder.0.join("selo.aio");
+    let mut project = open(seal());
+    assert!(!project.has_unsaved_changes());
+    project.perform(&rename("K2")).unwrap();
+    assert!(project.has_unsaved_changes());
+    let (saving, version) = (project.editor().document().clone(), project.version());
+    project.perform(&rename("K3")).unwrap();
+    let saved = files::save(&path, &saving, Expected::Anything).unwrap();
+    project.record_save(version, path.clone(), &saved);
+    assert!(project.has_unsaved_changes(), "K3 não está no arquivo");
+    project.perform(&Action::Undo).unwrap();
+    assert!(!project.has_unsaved_changes(), "desfazer volta ao que foi gravado");
+    let (document, file) = files::open(&path).unwrap();
+    assert_eq!((&document, Some(&file)), (&*saving, project.file()));
+    let reopened: Project<fn() -> Uuid> = Project::from_file(document, file, Uuid::new_v4);
+    assert!(!reopened.has_unsaved_changes());
+}
+
+#[test]
+fn save_of_another_project_should_be_ignored() {
+    let folder = Folder::new();
+    let path = folder.0.join("selo.aio");
+    let (first, mut second) = (open(seal()), open(seal()));
+    assert_ne!(first.version(), second.version());
+    second.perform(&rename("K2")).unwrap();
+    let saved = files::save(&path, &seal(), Expected::Anything).unwrap();
+    second.record_save(first.version(), path, &saved);
+    assert!(second.has_unsaved_changes());
+    assert_eq!(second.file(), None);
+}
+
+#[test]
+fn file_refused_by_the_catalog_should_not_open() {
+    let folder = Folder::new();
+    let path = folder.0.join("selo.aio");
+    std::fs::write(&path, SEAL.replacen("coil.relay", "coil.unknown", 1)).unwrap();
+    let error = files::open(&path).unwrap_err();
+    assert!(matches!(error, OpenError::Catalog(_)), "{error}");
+    assert!(matches!(files::open(&folder.0.join("nada.aio")), Err(OpenError::File(_))));
+}
+
+#[test]
+fn recovered_project_should_be_pending_until_saved() {
+    let project: Project<fn() -> Uuid> = Project::recovered(seal(), None, Uuid::new_v4);
+    assert!(project.has_unsaved_changes());
+}
+
+#[test]
+fn unconfirmed_save_should_keep_the_project_pending() {
+    let mut project = open(seal());
+    project.perform(&rename("K2")).unwrap();
+    let folder = Folder::new();
+    let path = folder.0.join("selo.aio");
+    let mut saved = files::save(&path, project.editor().document(), Expected::Absent).unwrap();
+    saved.unconfirmed = Some(std::io::ErrorKind::Other.into());
+    let version = project.version();
+    project.record_save(version, path, &saved);
+    assert!(project.has_unsaved_changes());
+    assert_eq!(project.file().map(|file| file.fingerprint), Some(saved.fingerprint));
 }

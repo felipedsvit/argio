@@ -1,0 +1,312 @@
+use crate::query::check;
+use crate::reference::{component, terminal};
+use crate::{Element, Problem};
+use argio_app::editor::{Anchor, Batch, Edit, EditError, Selection, suggest_label};
+use argio_app::model::{
+    ComponentId, Document, Endpoint, Label, Point, Rotation, TypeKey, terminals,
+};
+use argio_app::{ActionError, Project};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+/// Maior quantidade de operações em um pedido.
+pub const MAX_OPERATIONS: usize = 1_000;
+
+/// Uma operação do lote. Componentes são citados pelo rótulo, inclusive os inseridos antes no
+/// mesmo lote.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Operation {
+    /// Insert a component. Without a position, it goes to a free place next to what it is
+    /// connected to, so connect it in the same request.
+    Insert {
+        /// Type from the catalog, such as `coil.relay`.
+        #[serde(rename = "type")]
+        kind: String,
+        /// Unique label, such as `K1`. Without it, the first free label is used.
+        label: Option<String>,
+        /// Label of the coil that operates this contact.
+        coil: Option<String>,
+        /// Position in grid units, as `[x, y]`, with y growing downwards.
+        at: Option<[i32; 2]>,
+        /// Clockwise rotation: 0, 90, 180 or 270. Only used with a position.
+        rotation: Option<u16>,
+    },
+    /// Connect two terminals, such as `K1.A1` and `S1.2`. The wire is routed automatically.
+    Connect {
+        /// First terminal.
+        from: String,
+        /// Second terminal.
+        to: String,
+    },
+    /// Disconnect a terminal. The other terminals of its net stay connected.
+    Disconnect {
+        /// Terminal, such as `K1.A1`.
+        terminal: String,
+    },
+    /// Remove a component. What was connected through its terminals stays connected.
+    Remove {
+        /// Label.
+        component: String,
+    },
+    /// Change a label. Links between contacts and coils are kept.
+    Rename {
+        /// Current label.
+        component: String,
+        /// New label.
+        label: String,
+    },
+    /// Choose the coil that operates a contact.
+    Link {
+        /// Label of the contact.
+        contact: String,
+        /// Label of the coil, or null to remove the link.
+        coil: Option<String>,
+    },
+    /// Move a component and redraw its wires.
+    Move {
+        /// Label.
+        component: String,
+        /// New position, as `[x, y]`.
+        at: [i32; 2],
+    },
+    /// Rotate a component 90 degrees clockwise and redraw its wires.
+    Rotate {
+        /// Label.
+        component: String,
+    },
+    /// Place components again and redraw their wires. Without a list, arranges the whole drawing,
+    /// which moves what the person has placed: do that only if asked.
+    Arrange {
+        /// Labels.
+        components: Option<Vec<String>>,
+    },
+}
+
+/// Resultado de uma edição.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Changed {
+    /// Versão do desenho depois da mudança.
+    pub version: String,
+    /// Componentes criados.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub created: Vec<Element>,
+    /// Se o esquema já pode ser simulado.
+    pub ready: bool,
+    /// Quantos impedimentos restam. A verificação mostra quais.
+    pub remaining_problems: usize,
+}
+
+impl Changed {
+    pub(crate) fn of<F: FnMut() -> Uuid>(project: &Project<F>, created: Vec<Element>) -> Self {
+        let report = check(project.editor().document());
+        Self {
+            version: project.version().to_string(),
+            created,
+            ready: report.ready,
+            remaining_problems: report.problems.len(),
+        }
+    }
+}
+
+/// Aplica todas as operações em uma única etapa do histórico, ou nenhuma.
+///
+/// # Errors
+///
+/// O [`Problem`] da primeira operação recusada, com a posição dela no lote.
+pub fn edit<F: FnMut() -> Uuid>(
+    project: &mut Project<F>,
+    operations: &[Operation],
+) -> Result<Changed, Problem> {
+    if operations.len() > MAX_OPERATIONS {
+        return Err(Problem::new("too_many_operations", "send fewer operations per request"));
+    }
+    let created = project.batch(|batch| -> Result<_, Refused> {
+        let mut work = Work { batch, redraw: Selection::default(), created: vec![] };
+        for (position, operation) in operations.iter().enumerate() {
+            work.apply(operation)
+                .map_err(|problem| Problem { operation: Some(position), ..problem })?;
+        }
+        Ok(work.finish()?)
+    });
+    match created {
+        Ok(created) => {
+            let document = project.editor().document().document();
+            let created = created.iter().map(|id| Element::component(document, id)).collect();
+            Ok(Changed::of(project, created))
+        }
+        Err(Refused::Problem(problem)) => Err(problem),
+        Err(Refused::Action(error)) => {
+            Err(Problem::action(project.editor().document().document(), &error))
+        }
+    }
+}
+
+enum Refused {
+    Problem(Problem),
+    Action(ActionError),
+}
+
+impl From<Problem> for Refused {
+    fn from(problem: Problem) -> Self {
+        Self::Problem(problem)
+    }
+}
+
+impl From<ActionError> for Refused {
+    fn from(error: ActionError) -> Self {
+        Self::Action(error)
+    }
+}
+
+/// Um lote em andamento. O traçado fica para o fim, quando todas as ligações são conhecidas.
+struct Work<'a, 'b, F> {
+    batch: &'a mut Batch<'b, F>,
+    redraw: Selection,
+    created: Vec<ComponentId>,
+}
+
+impl<F: FnMut() -> Uuid> Work<'_, '_, F> {
+    fn document(&self) -> &Document {
+        self.batch.document().document()
+    }
+
+    fn component(&self, text: &str) -> Result<ComponentId, Problem> {
+        component(self.document(), text)
+    }
+
+    fn edit(&mut self, edit: &Edit) -> Result<Selection, Problem> {
+        let result = self.batch.edit(edit);
+        result
+            .inspect(|created| self.redraw.wires.extend(created.wires.iter().cloned()))
+            .map_err(|error: EditError| Problem::edit(self.document(), &error))
+    }
+
+    fn apply(&mut self, operation: &Operation) -> Result<(), Problem> {
+        match operation {
+            Operation::Insert { kind, label, coil, at, rotation } => {
+                self.insert(kind, label.as_deref(), coil.as_deref(), *at, *rotation)?;
+            }
+            Operation::Connect { from, to } => {
+                let [from, to] = [from, to].map(|text| terminal(self.document(), text));
+                let (from, to) = (Anchor::Existing(from?), Anchor::Existing(to?));
+                self.edit(&Edit::Connect { from, to, points: vec![] })?;
+            }
+            Operation::Disconnect { terminal: text } => {
+                if let Endpoint::Terminal(id, name) = terminal(self.document(), text)? {
+                    self.edit(&Edit::Disconnect(id, name))?;
+                }
+            }
+            Operation::Remove { component } => {
+                let id = self.component(component)?;
+                let names = terminals(&self.document().components()[&id]).map(|(name, _)| name);
+                for name in names.filter_map(|name| name.try_into().ok()).collect::<Vec<_>>() {
+                    self.edit(&Edit::Disconnect(id.clone(), name))?;
+                }
+                let components = [id].into();
+                self.edit(&Edit::Remove(Selection { components, ..Selection::default() }))?;
+            }
+            Operation::Rename { component, label } => {
+                let id = self.component(component)?;
+                let label = self.label(label)?;
+                self.edit(&Edit::Rename { id, label })?;
+            }
+            Operation::Link { contact, coil } => {
+                let contact = self.component(contact)?;
+                let coil = coil.as_ref().map(|coil| self.component(coil)).transpose()?;
+                self.edit(&Edit::Link { contact, coil })?;
+            }
+            Operation::Move { component, at } => {
+                let id = self.component(component)?;
+                let to = self.point(*at)?;
+                let from = self.document().components()[&id].at;
+                self.redraw_around(&id);
+                let (dx, dy) = (to.x() - from.x(), to.y() - from.y());
+                let selection = Selection { components: [id].into(), ..Selection::default() };
+                self.edit(&Edit::Move { selection, dx, dy })?;
+            }
+            Operation::Rotate { component } => {
+                let id = self.component(component)?;
+                self.redraw_around(&id);
+                self.edit(&Edit::Rotate([id].into()))?;
+            }
+            Operation::Arrange { components: Some(labels) } => {
+                for label in labels {
+                    let id = self.component(label)?;
+                    self.redraw.components.insert(id);
+                }
+            }
+            Operation::Arrange { components: None } => {
+                let all: Vec<_> = self.document().components().keys().cloned().collect();
+                self.redraw.components.extend(all);
+            }
+        }
+        Ok(())
+    }
+
+    fn insert(
+        &mut self,
+        kind: &str,
+        label: Option<&str>,
+        coil: Option<&str>,
+        at: Option<[i32; 2]>,
+        rotation: Option<u16>,
+    ) -> Result<(), Problem> {
+        let kind = TypeKey::from(kind);
+        let label = match label {
+            Some(label) => self.label(label)?,
+            None => suggest_label(self.document(), &kind).ok_or_else(|| {
+                Problem::new("unknown_type", "there is no such component type; see the catalog")
+                    .detail(kind.as_str())
+            })?,
+        };
+        let coil = coil.map(|coil| self.component(coil)).transpose()?;
+        let place = self.point(at.unwrap_or_default())?;
+        let rotation = Rotation::try_from(rotation.unwrap_or_default())
+            .map_err(|error| Problem::domain(self.document(), &error))?;
+        let insert = Edit::Insert { kind, label, at: place, rotation };
+        for id in self.edit(&insert)?.components {
+            if at.is_none() {
+                self.redraw.components.insert(id.clone());
+            }
+            self.created.push(id.clone());
+            if coil.is_some() {
+                self.edit(&Edit::Link { contact: id, coil: coil.clone() })?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Marca os fios de um componente para serem retraçados no fim.
+    fn redraw_around(&mut self, id: &ComponentId) {
+        let touches = |end: &&Endpoint| matches!(end, Endpoint::Terminal(owner, _) if owner == id);
+        let wires = self.document().wires().iter();
+        let around = wires.filter(|(_, wire)| wire.ends().iter().any(touches));
+        let around: Vec<_> = around.map(|(id, _)| id.clone()).collect();
+        self.redraw.wires.extend(around);
+    }
+
+    fn label(&self, text: &str) -> Result<Label, Problem> {
+        Label::try_from(text).map_err(|error| Problem::domain(self.document(), &error).detail(text))
+    }
+
+    fn point(&self, [x, y]: [i32; 2]) -> Result<Point, Problem> {
+        Point::new(x, y).map_err(|error| Problem::domain(self.document(), &error))
+    }
+
+    /// Posiciona o que não tem lugar e traça os fios novos. Devolve os componentes criados que
+    /// ainda existem.
+    fn finish(mut self) -> Result<Vec<ComponentId>, Problem> {
+        let mut redraw = std::mem::take(&mut self.redraw);
+        let mut created = std::mem::take(&mut self.created);
+        let document = self.document();
+        redraw.components.retain(|id| document.components().contains_key(id));
+        redraw.wires.retain(|id| document.wires().contains_key(id));
+        created.retain(|id| document.components().contains_key(id));
+        if redraw != Selection::default() {
+            self.edit(&Edit::Arrange(redraw))?;
+        }
+        Ok(created)
+    }
+}

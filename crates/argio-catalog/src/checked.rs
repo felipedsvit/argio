@@ -47,11 +47,11 @@ pub enum ChangeError {
     Catalog(#[from] CatalogError),
 }
 
-/// Documento que passou pelo catálogo. Só [`check`] o constrói.
+/// Documento que passou pelo catálogo. Só [`check`] o constrói, exceto um documento vazio.
 ///
 /// Garante tipos, terminais e vínculos corretos. Pendências que só impedem a simulação, como um
 /// contato sem bobina, continuam permitidas.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CheckedDocument(Document);
 
 impl CheckedDocument {
