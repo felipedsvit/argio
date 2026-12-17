@@ -69,16 +69,18 @@ Temporizadores, motores, proteções, eletrônica de potência, lógica program�
 | RF-13 | Autorizar um assistente de IA a montar, verificar, simular e salvar esquemas por MCP | O assistente parte de um projeto vazio e chega a um circuito que funciona, corrigindo-o pelos diagnósticos. Só alcança a pasta autorizada, e só grava com permissão. |
 | RF-14 | Organizar o desenho automaticamente | Os componentes escolhidos vão para lugares livres, e os fios são retraçados com trechos retos, sem passar sobre símbolos nem sobre fios de outra rede. As ligações não mudam, e o que não foi escolhido fica no lugar. |
 | RF-15 | Manter o desenho legível em toda edição | Os fios só têm trechos horizontais e verticais. Nenhum passa sobre um componente nem parece ligado a outra rede. Vale para o mouse, a linha de comando e o assistente. Um componente não pode ser colocado sobre outro. |
+| RF-16 | Autorizar um assistente de IA a trabalhar no projeto aberto na janela | Com a permissão da pessoa, cada mudança aparece na hora e entra no mesmo histórico. O assistente não sobrescreve nem interrompe o que ela está fazendo, e pode ser desconectado a qualquer momento. |
 
 ## Linha de comando e assistentes de IA
 
-A [ADR-014](ADR.md#adr-014--linha-de-comando-e-servidor-mcp) define os comandos, as ferramentas e os limites de acesso. As regras abaixo valem para as duas formas de uso.
+A [ADR-014](ADR.md#adr-014--linha-de-comando-e-servidor-mcp) define os comandos, as ferramentas e os limites de acesso, e a [ADR-015](ADR.md#adr-015--assistente-no-projeto-aberto-na-janela), o uso do projeto aberto na janela. As regras abaixo valem para todas as formas de uso.
 
 - **Mesmas regras** — Uma edição recusada na janela também é recusada aqui, pelo mesmo motivo. Um arquivo alterado por outro programa não é sobrescrito sem confirmação.
 - **Referência por rótulo** — Componentes podem ser indicados pelo rótulo, como `K1`, ou pelo identificador. Um rótulo repetido é recusado com a lista de candidatos.
 - **Diagnóstico que permite corrigir** — Cada problema traz um código estável, os elementos envolvidos e seus rótulos. O código não muda com o idioma.
 - **Evento completo** — Um acionamento informa todos os botões pressionados naquele momento. Soltar dois botões juntos é diferente de soltá-los em sequência, como mostra o CA-17.
 - **Edição em lote** — Um conjunto de operações é aplicado por inteiro ou não muda nada.
+- **Arquivos ou janela** — O assistente trabalha nos arquivos de uma pasta autorizada ou no projeto aberto na janela. Na janela, a pessoa permite cada conexão, vê quem está conectado e pode encerrá-la.
 - **Sem internet** — O ArgIO não abre conexão nem porta de rede. O conteúdo do projeto é entregue ao assistente que o usuário configurou, que pode enviá-lo ao próprio provedor.
 
 ## Internacionalização (i18n)
@@ -188,6 +190,10 @@ Medir em um computador com 4 núcleos, 8 GB de RAM e vídeo integrado, com um pr
 | CA-33 | Por MCP, abrir um arquivo fora da pasta autorizada, diretamente, com `..` e por link simbólico. Salvar sem permissão de gravação. Enviar um lote de edições com uma operação inválida. | Todos os pedidos são recusados com o motivo. O projeto ativo e os arquivos permanecem iguais. |
 | CA-34 | Inserir, sem informar posições, os componentes e as ligações de um circuito com dois relés intertravados. Acrescentar depois um botão ligado a terminais existentes. Desfazer. | O desenho mostra exatamente as ligações pedidas, sem sobreposição. O botão fica perto dos terminais, e nada mais sai do lugar. Cada pedido ocupa uma etapa do histórico. |
 | CA-35 | No circuito de selo, levar cada componente a muitos lugares, inclusive sobre fios e junções, e girá-lo. Soltar um componente sobre outro. Ligar dois terminais que têm um componente entre eles. Desfazer. | Nenhum fio fica inclinado, sobre um componente ou sobre outra rede, e as ligações não mudam. A sobreposição é recusada com o motivo, sem alterar o projeto. O fio novo contorna o componente. Cada gesto ocupa uma etapa do histórico. |
+| CA-36 | Com um projeto vazio aberto na janela e o assistente permitido, montar por MCP o circuito de selo, acionar S1, soltar, acionar S0 e parar. Na janela, desfazer e refazer. | Cada mudança aparece na janela sem reabrir nada, e os estados são os do CA-02. Um comando de desfazer retira o lote inteiro, e refazer o devolve. |
+| CA-37 | Fazer um pedido antes da permissão. Permitir, recusar e desconectar, em execuções separadas. Clicar no lugar do botão no instante em que o pedido aparece. | Nada muda antes da permissão, e o clique em trânsito não a concede. Depois de recusar ou desconectar, os pedidos são recusados com o motivo até a pessoa voltar a aceitar. |
+| CA-38 | Com o assistente conectado, mudar o desenho pela janela e enviar uma edição feita sobre a versão anterior. Enviar outra durante um arraste, com um fio começado, com um texto sendo digitado e com um diálogo aberto. Pedir para desfazer uma alteração da pessoa e para parar uma simulação dela. | Todos são recusados com o motivo, sem mudar o projeto nem interromper o gesto. Ler o desenho continua permitido. |
+| CA-39 | Pedir para salvar sem a permissão de gravação, com outro caminho, em um projeto nunca salvo, no arquivo do projeto e depois de outro programa alterar esse arquivo. | Só o arquivo do projeto é gravado, e o assistente é informado quando termina. Os demais pedidos são recusados com o motivo, e nenhum arquivo muda. |
 
 ### Rastreabilidade
 
@@ -208,12 +214,13 @@ Medir em um computador com 4 núcleos, 8 GB de RAM e vídeo integrado, com um pr
 | RF-13 | CA-32, CA-33 |
 | RF-14 | CA-34 |
 | RF-15 | CA-35 |
+| RF-16 | CA-36, CA-37, CA-38, CA-39 |
 | Desempenho | CA-13, CA-20 |
 | Distribuição | CA-29 |
 
 Todo requisito novo entra nesta tabela com ao menos um cenário, conforme a [ADR-011](ADR.md#adr-011--auditoria-e-cadeia-de-suprimentos).
 
-O aceite da primeira versão exige que os cenários CA-01 a CA-35 passem e que cada entrega tenha um registro do sistema, arquitetura, versão testada, idiomas verificados e resultado do exercício de referência.
+O aceite da primeira versão exige que os cenários CA-01 a CA-39 passem e que cada entrega tenha um registro do sistema, arquitetura, versão testada, idiomas verificados e resultado do exercício de referência.
 
 ## Pontos a confirmar
 

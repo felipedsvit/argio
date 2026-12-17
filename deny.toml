@@ -25,6 +25,8 @@ ignore = [
 [licenses]
 # Somente licenças permissivas. Uma nova exige revisão.
 allow = [
+    # Mais livre que a MIT: não pede nem o aviso. Vem com o `interprocess` (ADR-015).
+    "0BSD",
     "Apache-2.0",
     "BSD-2-Clause",
     "BSD-3-Clause",
@@ -52,6 +54,7 @@ deny = [
         "egui_kittest",
     ], reason = "ADR-010: interface só no desktop" },
     { crate = "egui_kittest", wrappers = ["argio-desktop"], reason = "ADR-010: só nos testes da janela" },
+    { crate = "interprocess", wrappers = ["argio-tools"], reason = "ADR-015: comunicação local em um só lugar" },
     { crate = "rmcp", wrappers = ["argio-cli"], reason = "ADR-014: protocolo só na linha de comando" },
 ]
 

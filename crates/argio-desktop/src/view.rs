@@ -89,6 +89,15 @@ impl View {
         self.center = bounds.center().to_vec2();
     }
 
+    /// Se o desenho inteiro, com os símbolos das pontas, está na área visível.
+    pub fn shows(&self, document: &Document) -> bool {
+        bounds(document).is_none_or(|bounds| {
+            let bounds = bounds.expand(2.0);
+            let corners = [bounds.min, bounds.max].map(|at| self.to_screen(at.to_vec2()));
+            corners.iter().all(|at| self.area.contains(*at))
+        })
+    }
+
     /// Traz um ponto para o centro, se ele não estiver visível.
     pub fn reveal(&mut self, at: Xy) {
         let margin = (self.scale * 3.0).min(self.area.size().min_elem() / 4.0);

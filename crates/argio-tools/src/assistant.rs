@@ -412,6 +412,13 @@ fn require<F: FnMut() -> Uuid>(project: &Project<F>, version: &str) -> Result<()
     Err(Problem::new("stale_version", message).detail(current))
 }
 
+/// Resposta a um salvamento que deu certo. `confirmed` diz se o sistema confirmou que o conteúdo
+/// chegou ao dispositivo.
+#[must_use]
+pub fn saved(name: &str, confirmed: bool) -> Value {
+    json!({ "saved": name, "confirmed_by_the_system": confirmed })
+}
+
 pub(crate) fn value(result: &impl Serialize) -> Result<Value, Problem> {
     serde_json::to_value(result)
         .map_err(|_| Problem::new("internal_error", "the result could not be written"))

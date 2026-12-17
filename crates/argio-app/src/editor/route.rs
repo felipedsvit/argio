@@ -95,8 +95,8 @@ pub(super) fn conflict(line: &[Xy], other: &[Xy]) -> bool {
             if x.0 > x.1 || y.0 > y.1 {
                 return false;
             }
-            let crossing = (x.0, y.0);
-            (x.1, y.1) != crossing || [a, b, c, d].contains(&crossing)
+            // Um trecho em comum sempre começa na ponta de um dos dois. Um cruzamento, não.
+            [a, b, c, d].contains(&(x.0, y.0))
         })
     })
 }

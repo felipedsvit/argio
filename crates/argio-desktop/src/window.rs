@@ -1,5 +1,7 @@
 //! A janela: menus, painéis, diálogos e o andamento dos pedidos.
 
+mod assistant;
+
 use crate::canvas::{Canvas, Tool};
 use crate::symbol::{self, Ink, State};
 use crate::text;
@@ -12,10 +14,13 @@ use argio_app::model::{
 };
 use argio_app::workspace::{ActiveProject, Event, Workspace};
 use argio_app::{Action, ActionError, Version};
+use argio_tools::live::Host;
 use argio_tools::{Element, Problem, Report, check, problems};
+use assistant::Live;
 use eframe::egui::{
-    Align, Button, CentralPanel, ComboBox, Frame, Id, Key, KeyboardShortcut, Layout, MenuBar,
-    Modal, Modifiers, Panel, RichText, ScrollArea, Sense, TextEdit, Ui, ViewportCommand, vec2,
+    Align, Button, CentralPanel, ComboBox, Context, Frame, Id, Key, KeyboardShortcut, Layout,
+    MenuBar, Modal, Modifiers, Panel, RichText, ScrollArea, Sense, TextEdit, Ui, ViewportCommand,
+    vec2,
 };
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -60,12 +65,16 @@ struct Renaming {
 /// Estado da janela.
 pub struct Window {
     workspace: Workspace,
+    /// `None` se não for possível esperar por assistentes.
+    live: Option<Live>,
     canvas: Canvas,
     dialog: Option<Dialog>,
     /// Pedido de escolha de arquivo, atendido por quem tem acesso ao sistema.
     pub ask: Option<Ask>,
     /// O que fazer quando o salvamento terminar.
     after_save: Option<Next>,
+    /// A versão que pode ser descartada quando o usuário escolher o arquivo a abrir.
+    discardable: Option<Version>,
     /// A verificação da versão atual do desenho.
     report: Option<(Version, Report)>,
     /// O que encerrou a simulação ou recusou a última ação.
@@ -95,13 +104,15 @@ const STOP: KeyboardShortcut = shortcut(Modifiers::SHIFT, Key::F5);
 
 impl Window {
     /// `failure` é o motivo de não haver cópias de recuperação, se for o caso.
-    pub fn new(workspace: Workspace, failure: Option<std::io::Error>) -> Self {
+    pub fn new(workspace: Workspace, host: Option<Host>, failure: Option<std::io::Error>) -> Self {
         Self {
             workspace,
+            live: host.map(Live::new),
             canvas: Canvas::default(),
             dialog: None,
             ask: None,
             after_save: None,
+            discardable: None,
             report: None,
             refused: vec![],
             show_problems: false,
@@ -137,7 +148,10 @@ impl Window {
                 self.workspace.new_project();
                 self.changed_project();
             }
-            Next::Open => self.ask = Some(Ask::Open),
+            Next::Open => {
+                self.discardable = Some(self.project().version());
+                self.ask = Some(Ask::Open);
+            }
             Next::OpenFile(path) => self.workspace.open(path),
             Next::Recover(index) => match self.workspace.recover(index) {
                 Ok(()) => self.changed_project(),
@@ -188,7 +202,11 @@ impl Window {
             return;
         };
         match ask {
-            Ask::Open => self.workspace.open(path),
+            // O projeto pode ter mudado enquanto o diálogo estava aberto.
+            Ask::Open if self.discardable == Some(self.project().version()) => {
+                self.workspace.open(path);
+            }
+            Ask::Open => self.request(Next::OpenFile(path)),
             Ask::Save(_) => {
                 // Nem todo sistema acrescenta a extensão. O nome mudado não foi confirmado.
                 let complete = path.extension().is_some_and(|extension| extension == EXTENSION);
@@ -247,12 +265,14 @@ impl Window {
                     self.status = Some("Abertura cancelada: o projeto mudou.".to_owned());
                 }
                 Event::Saved(confirmed) => {
+                    self.report_save(Ok(confirmed));
                     self.status = Some(if confirmed { "Salvo." } else { UNCONFIRMED }.to_owned());
                     if let Some(next) = self.after_save.take() {
                         self.request(next);
                     }
                 }
                 Event::SaveFailed(path, error) => {
+                    self.report_save(Err(Some(&error)));
                     self.after_save = None;
                     let reason = text::save_error(&error);
                     if matches!(error, SaveError::Changed | SaveError::Missing | SaveError::Exists)
@@ -263,6 +283,7 @@ impl Window {
                     }
                 }
                 Event::Interrupted => {
+                    self.report_save(Err(None));
                     self.after_save = None;
                     let message = "A gravação parou de forma inesperada. Salve de novo.";
                     self.dialog = Some(Dialog::Failure(message.to_owned()));
@@ -277,18 +298,25 @@ impl Window {
         self.dialog = Some(Dialog::Failure(format!("{reason}\n\n{}", path.display())));
     }
 
-    /// Desenha um quadro.
-    pub fn show(&mut self, ui: &mut Ui) {
+    /// Trata o que chegou de outras threads. Precisa ser chamada antes de cada quadro e também com a
+    /// janela oculta, quando não há quadros.
+    pub fn advance(&mut self, context: &Context) {
         self.poll();
         if let Some(wait) = self.workspace.next_copy_in(Instant::now()) {
-            ui.request_repaint_after(wait);
+            context.request_repaint_after(wait);
         }
+        self.attend(context);
+    }
+
+    /// Desenha um quadro.
+    pub fn show(&mut self, ui: &mut Ui) {
         self.close_if_asked(ui);
         if self.dialog.is_none() && self.workspace.recoverable().is_empty() && !self.closing {
             self.shortcuts(ui);
         }
         self.update_report();
         Panel::top("menus").show(ui, |ui| self.menus(ui));
+        self.permission(ui);
         Panel::bottom("estado").show(ui, |ui| self.status_bar(ui));
         if self.show_problems {
             Panel::bottom("problemas")
@@ -428,6 +456,7 @@ impl Window {
                     self.arrange();
                 }
             });
+            self.assistant_menu(ui);
             if ui.button("Ver tudo").clicked() {
                 self.canvas.fit();
             }
@@ -440,6 +469,7 @@ impl Window {
             } else if ui.button("Simular").on_hover_text("F5").clicked() {
                 self.start();
             }
+            self.connected(ui);
         });
     }
 
@@ -772,6 +802,10 @@ const UNCONFIRMED: &str = "Salvo, mas o sistema não confirmou a gravação no d
 impl Window {
     pub fn canvas(&self) -> &Canvas {
         &self.canvas
+    }
+
+    pub fn welcome(&mut self, host: Host) {
+        self.live = Some(Live::new(host));
     }
 
     pub fn is_idle(&self) -> bool {

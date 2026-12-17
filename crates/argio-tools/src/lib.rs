@@ -8,11 +8,12 @@
 mod assistant;
 mod edit;
 mod folder;
+pub mod live;
 mod problem;
 mod query;
 mod reference;
 
-pub use assistant::{Assistant, Request, Scope, Tool, tools};
+pub use assistant::{Assistant, Request, Save, Scope, Tool, saved, tools};
 pub use edit::{Changed, MAX_OPERATIONS, Operation, edit};
 pub use folder::Desk;
 pub use problem::{Element, Problem};

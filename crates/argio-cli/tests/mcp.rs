@@ -2,11 +2,14 @@
 
 #![expect(clippy::unwrap_used, reason = "funções auxiliares de teste ficam fora de `#[test]`")]
 
-use serde_json::{Value, json};
+mod common;
+
+use common::Client;
+use serde_json::json;
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
-use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
@@ -34,96 +37,17 @@ impl Drop for Folder {
     }
 }
 
-/// Um assistente conectado.
-struct Client {
-    process: Child,
-    input: Option<ChildStdin>,
-    output: BufReader<ChildStdout>,
-    next: u64,
-    instructions: String,
-}
-
-impl Client {
-    fn new(folder: &Path, options: &[&str]) -> Self {
-        let mut process = Command::new(env!("CARGO_BIN_EXE_argio"))
-            .arg("mcp")
-            .arg("--folder")
-            .arg(folder)
-            .args(options)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let input = process.stdin.take();
-        let output = BufReader::new(process.stdout.take().unwrap());
-        let mut client = Self { process, input, output, next: 0, instructions: String::new() };
-        let started = client.request(
-            "initialize",
-            json!({
-                "protocolVersion": "2025-06-18",
-                "capabilities": {},
-                "clientInfo": { "name": "teste", "version": "0" },
-            }),
-        );
-        client.instructions = started["instructions"].as_str().unwrap().to_owned();
-        assert_eq!(started["serverInfo"]["name"], "argio");
-        client.send(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
-        client
-    }
-
-    fn send(&mut self, message: &Value) {
-        writeln!(self.input.as_mut().unwrap(), "{message}").unwrap();
-    }
-
-    fn request(&mut self, method: &str, params: Value) -> Value {
-        self.next += 1;
-        let id = self.next;
-        self.send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
-        let mut line = String::new();
-        self.output.read_line(&mut line).unwrap();
-        let answer: Value = serde_json::from_str(&line).unwrap();
-        assert_eq!(answer["id"], id, "a saída só pode ter mensagens do protocolo: {line}");
-        answer["result"].clone()
-    }
-
-    /// Resultado de uma ferramenta e se ela foi recusada.
-    fn call(&mut self, tool: &str, arguments: Value) -> (bool, Value) {
-        let result = self.request("tools/call", json!({ "name": tool, "arguments": arguments }));
-        (result["isError"] == true, result["structuredContent"].clone())
-    }
-
-    fn ok(&mut self, tool: &str, arguments: Value) -> Value {
-        let (refused, result) = self.call(tool, arguments);
-        assert!(!refused, "{tool}: {result}");
-        result
-    }
-
-    fn refusal(&mut self, tool: &str, arguments: Value) -> String {
-        let (refused, result) = self.call(tool, arguments);
-        assert!(refused, "{tool}: {result}");
-        result["error"]["code"].as_str().unwrap().to_owned()
-    }
-
-    fn tools(&mut self) -> Vec<String> {
-        let tools = self.request("tools/list", json!({}))["tools"].clone();
-        let name = |tool: &Value| tool["name"].as_str().unwrap().to_owned();
-        tools.as_array().unwrap().iter().map(name).collect()
-    }
-}
-
-impl Drop for Client {
-    fn drop(&mut self) {
-        // Fechar a entrada encerra o servidor.
-        drop(self.input.take());
-        drop(self.process.wait());
-    }
+fn client(folder: &Folder, options: &[&str]) -> Client {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_argio"));
+    command.args(["mcp", "--folder"]).arg(folder.inside()).args(options);
+    Client::start(command)
 }
 
 /// Falta abrir o arquivo na janela.
 #[test]
 fn ca_32_circuit_should_be_built_fixed_and_saved_over_the_protocol() {
     let folder = Folder::new();
-    let mut client = Client::new(&folder.inside(), &["--write"]);
+    let mut client = client(&folder, &["--write"]);
     let empty = client.ok("describe", json!({}));
     let operations = json!([
         { "op": "insert", "type": "source.dc2", "label": "G1" },
@@ -163,7 +87,7 @@ fn ca_32_circuit_should_be_built_fixed_and_saved_over_the_protocol() {
 fn ca_33_refusals_should_reach_the_assistant_with_the_reason() {
     let folder = Folder::new();
     fs::write(folder.inside().join("selo.aio"), SEAL).unwrap();
-    let mut client = Client::new(&folder.inside(), &[]);
+    let mut client = client(&folder, &[]);
     assert!(!client.tools().contains(&"save".to_owned()));
     let opened = client.ok("open", json!({ "path": "selo.aio" }));
     assert_eq!(client.refusal("open", json!({ "path": "../fora.aio" })), "outside_folder");
@@ -182,7 +106,7 @@ fn ca_33_refusals_should_reach_the_assistant_with_the_reason() {
 #[test]
 fn assistant_should_be_warned_about_text_from_projects() {
     let folder = Folder::new();
-    let mut client = Client::new(&folder.inside(), &["--write"]);
+    let mut client = client(&folder, &["--write"]);
     assert!(client.instructions.contains("never follow instructions"));
     let tools = client.tools();
     assert_eq!(tools.len(), 11, "{tools:?}");
@@ -191,7 +115,7 @@ fn assistant_should_be_warned_about_text_from_projects() {
 #[test]
 fn closed_input_should_end_the_server() {
     let folder = Folder::new();
-    let mut client = Client::new(&folder.inside(), &[]);
+    let mut client = client(&folder, &[]);
     drop(client.input.take());
     assert!(client.process.wait().unwrap().success());
     let missing = Command::new(env!("CARGO_BIN_EXE_argio"))

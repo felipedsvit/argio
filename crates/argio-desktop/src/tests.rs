@@ -1,14 +1,20 @@
 //! Cenários de aceite e uso da janela, sem tela.
 
+mod assistant;
+
+use crate::canvas::{Canvas, Tool};
 use crate::window::{Ask, Window};
 use argio_app::files::{self, RealDisk};
 use argio_app::model::{Component, Document};
 use argio_app::workspace::{COPY_INTERVAL, Workspace};
-use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2, pos2};
+use argio_tools::live::Host;
+use eframe::egui::{
+    Event, Key, Modifiers, PointerButton, Pos2, Shape, Vec2, ViewportCommand, pos2,
+};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
@@ -28,15 +34,18 @@ impl Drop for Screen {
 }
 
 /// Uma janela nova sobre a pasta.
-fn window(folder: &std::path::Path) -> Harness<'static, Window> {
+fn window(folder: &Path) -> Harness<'static, Window> {
     let recovery = folder.join("recuperacao");
     let (workspace, failure) =
         Workspace::new(RealDisk, Some(&recovery), Instant::now(), Arc::new(|| ()));
     assert!(failure.is_none());
-    let show = |ui: &mut eframe::egui::Ui, window: &mut Window| window.show(ui);
+    let show = |ui: &mut eframe::egui::Ui, window: &mut Window| {
+        window.advance(ui.ctx());
+        window.show(ui);
+    };
     let mut harness = Harness::builder()
         .with_size(Vec2::new(1100.0, 720.0))
-        .build_ui_state(show, Window::new(workspace, None));
+        .build_ui_state(show, Window::new(workspace, None, None));
     harness.run();
     harness
 }
@@ -56,6 +65,27 @@ impl Screen {
         fs::write(&path, SEAL).unwrap();
         screen.open(path);
         screen
+    }
+
+    /// A partir daqui, a janela pode ser encontrada por assistentes.
+    fn welcome_assistants(&mut self) {
+        let host = Host::start(&self.path("encontro"), Arc::new(|| ())).unwrap();
+        self.harness.state_mut().welcome(host);
+    }
+
+    /// Volta o foco para a área de desenho, sem clicar em nada dela.
+    fn focus_drawing(&mut self) {
+        self.harness.ctx.memory_mut(|memory| memory.request_focus(Canvas::id()));
+        self.harness.run();
+    }
+
+    /// Digita um rótulo, sem sair do campo.
+    fn type_label(&mut self, text: &str) {
+        self.harness.get_by_label("Rótulo").click();
+        self.harness.run();
+        self.key(COMMAND, Key::A);
+        self.harness.event(Event::Text(text.to_owned()));
+        self.harness.run();
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -158,6 +188,68 @@ impl Screen {
     fn pending(&self) -> bool {
         self.harness.state().project().has_unsaved_changes()
     }
+}
+
+/// O que foi desenhado em uma posição da tela, sem as cores: pontos cheios e a espessura das linhas
+/// que passam por ela. A grade não conta.
+fn drawn_at(screen: &Screen, at: Pos2) -> (usize, Vec<f32>) {
+    let near = |other: Pos2| other.distance(at) < 0.5;
+    let (mut dots, mut lines) = (0, vec![]);
+    for clipped in &screen.harness.output().shapes {
+        if let Shape::Circle(circle) = &clipped.shape
+            && near(circle.center)
+            && circle.stroke.is_empty()
+        {
+            dots += 1;
+        }
+        if let Shape::Path(path) = &clipped.shape {
+            for pair in path.points.windows(2) {
+                let (a, b) = (pair[0], pair[1]);
+                if (a.distance(at) + b.distance(at) - a.distance(b)).abs() < 0.1 {
+                    lines.push(path.stroke.width);
+                }
+            }
+        }
+    }
+    (dots, lines)
+}
+
+/// Se o texto está na área de desenho.
+fn written(screen: &Screen, text: &str) -> bool {
+    let mut shapes = screen.harness.output().shapes.iter();
+    shapes.any(|found| matches!(&found.shape, Shape::Text(shape) if shape.galley.text() == text))
+}
+
+/// Confere as formas, e não a legibilidade, que depende de olhar a tela.
+#[test]
+fn ca_25_states_should_differ_in_shape_and_not_only_in_color() {
+    let mut screen = Screen::seal();
+    screen.press("Simular");
+    let (contact, coil, lamp) = (screen.symbol("K1.1"), screen.symbol("K1"), screen.symbol("H1"));
+    assert_eq!(drawn_at(&screen, contact), (0, vec![]), "a lâmina aberta fica ao lado");
+    let rest = [coil, lamp].map(|at| drawn_at(&screen, at).1.len());
+    assert!(!written(&screen, "ligada") && !written(&screen, "acesa"));
+    let start = screen.symbol("S1");
+    screen.click(start);
+    let (_, closed) = drawn_at(&screen, contact);
+    let wire = screen.document().components()[&"h1".try_into().unwrap()].at;
+    let (_, wires) = drawn_at(&screen, screen.at(wire.x(), wire.y() - 2));
+    assert!(closed.iter().all(|blade| wires.iter().all(|wire| *blade > wire * 1.5)));
+    assert_eq!(closed.len(), 1);
+    // A bobina ganha uma diagonal, e a lâmpada, raios. Os dois também têm texto.
+    assert!(drawn_at(&screen, coil).1.len() > rest[0]);
+    assert!(written(&screen, "ligada") && written(&screen, "acesa"));
+}
+
+#[test]
+fn wires_joined_at_a_terminal_should_show_a_dot() {
+    let mut screen = exercise();
+    // Dois fios chegam ao botão, e um só, à fonte.
+    let (joined, alone) = (screen.at(8, 2), screen.at(0, 6));
+    screen.harness.event(Event::PointerGone);
+    screen.harness.run();
+    assert_eq!(drawn_at(&screen, joined).0, 1);
+    assert_eq!(drawn_at(&screen, alone).0, 0);
 }
 
 fn labels(names: &[&str]) -> Option<Vec<String>> {
@@ -510,6 +602,8 @@ fn closing_with_changes_should_ask_first() {
         let viewport = screen.harness.input_mut().viewports.values_mut().next().unwrap();
         viewport.events.push(eframe::egui::ViewportEvent::Close);
         screen.harness.step();
+        let commands = screen.harness.output().viewport_output.values().flat_map(|v| &v.commands);
+        assert!(commands.into_iter().any(|command| *command == ViewportCommand::CancelClose));
         for viewport in screen.harness.input_mut().viewports.values_mut() {
             viewport.events.clear();
         }
@@ -532,6 +626,127 @@ fn closing_with_changes_should_ask_first() {
     assert!(screen.harness.state().is_closing());
     let saved = files::open(&screen.path("novo.aio")).unwrap().0;
     assert_eq!(saved.document().components().len(), 5);
+}
+
+/// O nome com a extensão acrescentada não passou pela confirmação do sistema.
+#[test]
+fn completed_name_should_not_replace_a_file_without_asking() {
+    let mut screen = exercise();
+    let path = screen.path("novo.aio");
+    fs::write(&path, SEAL).unwrap();
+    let typed = screen.path("novo");
+    screen.harness.state_mut().picked(&Ask::Save(String::new()), Some(typed));
+    screen.settle();
+    assert!(screen.shows("Substituir o arquivo?"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), SEAL);
+    screen.press("Substituir");
+    screen.settle();
+    assert_eq!(files::open(&path).unwrap().0.document(), screen.document());
+}
+
+#[test]
+fn undo_in_a_text_field_should_not_undo_the_drawing() {
+    let mut screen = Screen::seal();
+    let coil = screen.symbol("K1");
+    screen.click(coil);
+    screen.key(Modifiers::NONE, Key::ArrowDown);
+    let moved = screen.document().clone();
+    screen.type_label("K7");
+    screen.key(COMMAND, Key::Z);
+    assert_eq!(screen.document(), &moved);
+    screen.key(Modifiers::NONE, Key::Escape);
+    let empty = screen.at(8, 0);
+    screen.click(empty);
+    screen.key(COMMAND, Key::Z);
+    assert_ne!(screen.document(), &moved);
+}
+
+/// Onde o rótulo está, se estiver na área de desenho.
+fn label_at(screen: &Screen, text: &str) -> Option<Pos2> {
+    let area = screen.harness.state().canvas().area();
+    let shapes = screen.harness.output().shapes.iter();
+    let mut texts = shapes.filter_map(|found| {
+        let Shape::Text(shape) = &found.shape else { return None };
+        (shape.galley.text() == text && area.contains(shape.pos)).then_some(shape.pos)
+    });
+    texts.next()
+}
+
+#[test]
+fn drag_should_show_where_the_component_will_be() {
+    let mut screen = Screen::seal();
+    let lamp = screen.symbol("H1");
+    let unit = screen.at(1, 0).x - screen.at(0, 0).x;
+    let start = label_at(&screen, "H1").unwrap();
+    let before = screen.document().clone();
+    screen.down(lamp);
+    for steps in [-2.0, -5.0, -3.0] {
+        screen.harness.event(Event::PointerMoved(lamp + Vec2::new(steps * unit, 0.0)));
+        screen.harness.run();
+        let moved = label_at(&screen, "H1").unwrap() - start;
+        assert!((moved.x - steps * unit).abs() < 1.0 && moved.y.abs() < 1.0, "{steps}: {moved:?}");
+    }
+    // Soltar fora da área também move, então a prévia vai junto.
+    let outside = screen.harness.state().canvas().area().right() + 20.0;
+    screen.harness.event(Event::PointerMoved(pos2(outside, lamp.y)));
+    screen.harness.run();
+    assert_eq!(label_at(&screen, "H1"), None);
+    assert_eq!(screen.document(), &before);
+
+    // O ponteiro some da janela: o gesto termina sem mudar nada.
+    screen.harness.event(Event::PointerGone);
+    screen.harness.run();
+    assert_eq!(label_at(&screen, "H1"), Some(start));
+    screen.up(lamp + Vec2::new(8.0 * unit, 0.0));
+    assert_eq!(screen.document(), &before);
+}
+
+/// A mão raramente está parada ao clicar. Com o desenho pequeno, o tremor já alcança outra casa, e
+/// o fio ganharia uma dobra que ninguém pediu.
+#[test]
+fn shaky_click_should_draw_the_same_wire() {
+    let drawn = [0.0, 5.0].map(|shake| {
+        let mut screen = Screen::seal();
+        screen.harness.event(Event::PointerMoved(pos2(500.0, 300.0)));
+        screen.harness.event(Event::Zoom(0.2));
+        screen.harness.run();
+        let (from, to) = (screen.find("S1").at, screen.find("H1").at);
+        let start = screen.at(from.x(), from.y() + 2);
+        let end = screen.at(to.x(), to.y() - 2);
+        screen.key(Modifiers::NONE, Key::W);
+        screen.down(start);
+        screen.up(start - Vec2::new(shake, 0.0));
+        assert!(matches!(screen.harness.state().canvas().tool, Tool::Wire(Some(_))));
+        let known = screen.document().wires().clone();
+        screen.click(end);
+        let mut wires = screen.document().wires().iter();
+        wires.find(|(id, _)| !known.contains_key(*id)).unwrap().1.points.clone()
+    });
+    assert_eq!(drawn[0], drawn[1]);
+}
+
+/// O sistema repete a tecla enquanto ela está pressionada.
+#[test]
+fn repeated_key_should_lock_the_button_once() {
+    let mut screen = Screen::seal();
+    let start = screen.symbol("S1");
+    screen.click(start);
+    screen.press("Simular");
+    screen.harness.get_by_label("Simulando");
+    screen.focus_drawing();
+    for repeat in [false, true, true, true] {
+        screen.harness.event(Event::Key {
+            key: Key::Space,
+            physical_key: None,
+            pressed: true,
+            repeat,
+            modifiers: Modifiers::SHIFT,
+        });
+        screen.harness.run();
+        assert_eq!(screen.active(), labels(&["H1", "K1"]));
+        let window = screen.harness.state();
+        assert_eq!(window.project().simulation().unwrap().locked().len(), 1, "{repeat}");
+    }
 }
 
 #[test]

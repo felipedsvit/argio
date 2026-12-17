@@ -8,7 +8,7 @@
 
 O ArgIO deve editar e simular esquemas de comando em Windows, Linux e macOS. O catálogo prevê 19 categorias com necessidades distintas de desenho e simulação. A primeira versão precisa executar circuitos com relés, inclusive um circuito de selo, e preservar o esquema ao trocar de plataforma.
 
-Os registros abaixo propõem uma arquitetura para essa primeira versão. O repositório já contém o núcleo sem interface (domínio, catálogo, motor, formato, gravação atômica, cópias de recuperação, edição com histórico, controle da simulação e salvamento em outra thread), a linha de comando com o servidor MCP e uma janela mínima. Interface e empacotamento ainda não foram implementados.
+Os registros abaixo propõem uma arquitetura para essa primeira versão. O repositório já contém o núcleo sem interface (domínio, catálogo, motor, formato, gravação atômica, cópias de recuperação, edição com histórico, controle da simulação e salvamento em outra thread), a linha de comando com o servidor MCP e uma janela que edita, simula, abre, salva e atende um assistente de IA. Os três idiomas, o uso completo pelo teclado, o leitor de tela e o empacotamento ainda não foram implementados.
 
 | ADR | Decisão | Estado |
 | --- | --- | --- |
@@ -26,6 +26,7 @@ Os registros abaixo propõem uma arquitetura para essa primeira versão. O repos
 | [012](#adr-012--assinatura-e-publicação-dos-pacotes) | Assinatura dos pacotes | Proposta, com pendências |
 | [013](#adr-013--egui-0380-até-22122026) | `egui` 0.38.0 até 22/12/2026 | Aceita em 16/12/2026 |
 | [014](#adr-014--linha-de-comando-e-servidor-mcp) | Linha de comando e servidor MCP | Proposta, com pendências |
+| [015](#adr-015--assistente-no-projeto-aberto-na-janela) | Assistente na janela aberta | Proposta, com pendências |
 
 Uma ADR aceita não muda de conteúdo: uma nova a substitui e as duas passam a se referenciar. Correções de texto são permitidas.
 
@@ -65,7 +66,7 @@ Cada crate fica em `crates/<nome>`. A tabela indica como agrupar o código confo
 | `argio-storage` | Converte arquivos versionados, mede a saída, protege a gravação e gerencia arquivos de recuperação e preferências locais. | `format`, `project`, `recovery`, `atomic_write`, `disk`, `fingerprint`, `migration`, `preferences` |
 | `argio-app` | Controla o documento ativo, recebe ações e coordena edições, histórico, sessão de simulação e pedidos de gravação. | `editor`, `actions`, `history`, `project`, `simulation`, `files`, `workspace`, `worker` |
 | `argio-desktop` | Interpreta gestos e atalhos, desenha o esquema, integra janelas e diálogos, fornece acessibilidade e traduz os textos. | `window`, `canvas`, `view`, `symbol`, `text`. Previstos: `accessibility` e `i18n` |
-| `argio-tools` | Define as ferramentas para quem opera sem ponteiro: pedidos e resultados em JSON, referência por rótulo, códigos de problema e limite à pasta autorizada. | `assistant`, `edit`, `query`, `problem`, `reference`, `folder` |
+| `argio-tools` | Define as ferramentas para quem opera sem ponteiro: pedidos e resultados em JSON, referência por rótulo, códigos de problema, limite à pasta autorizada e conversa com a janela aberta ([ADR-015](#adr-015--assistente-no-projeto-aberto-na-janela)). | `assistant`, `edit`, `query`, `problem`, `reference`, `folder`, `live` |
 | `argio-cli` | Interpreta argumentos, atende o protocolo MCP e apresenta resultados em texto ou JSON. Gera o executável `argio`. | `main`, `text`, `mcp` |
 
 ### Contratos entre os crates
@@ -293,6 +294,7 @@ O [formato `.aio` v1](formato/aio-v1.schema.json) e as cópias de recuperação 
 - O projeto ativo é um `Arc<CheckedDocument>`. Enviar uma cópia à gravação é um `Arc::clone`. A edição usa `Arc::make_mut`, que só copia o documento se uma gravação ainda o estiver usando. Essa cópia levou 0,2 ms no projeto de referência e 8 ms no grande.
 - `argio-app` coordena uma thread de E/S que recebe pedidos por canal, em fila, com esse `Arc` e sua revisão. Abertura, recuperação e cálculo de hash também ocorrem nela, para que um disco lento não congele a janela. A thread chama `argio-storage` e devolve o resultado por outro canal. Não usar runtime assíncrono, exceto em `argio-cli` para o servidor MCP ([ADR-014](#adr-014--linha-de-comando-e-servidor-mcp)).
 - Ao iniciar a aplicação, `argio-desktop` fornece uma função de notificação que a thread de E/S pode chamar. Primeiro a thread enfileira o resultado, inclusive em caso de erro. Depois chama a função para acordar a interface. O aviso não contém dados do projeto. No próximo quadro, a aplicação processa os resultados disponíveis na thread da interface.
+- Os pedidos de um assistente conectado à janela chegam por threads próprias e usam o mesmo aviso. Só a thread da interface os aplica ao projeto ([ADR-015](#adr-015--assistente-no-projeto-aberto-na-janela)).
 - Cada estado do histórico tem um número de revisão. Desfazer e refazer restauram o número correspondente, e uma edição nova cria um número nunca usado. Há alterações pendentes quando a revisão atual difere da última revisão gravada.
 - Ao terminar um salvamento, registrar como gravada a revisão da cópia, não a atual.
 - Havendo gravação em andamento, ou se a revisão atual já estiver na recuperação, pular o ciclo do salvamento automático.
@@ -516,11 +518,11 @@ Se aparecer um aviso de segurança ou a versão for retirada antes da data, perm
 | `argio check <arquivo>` | Informa os impedimentos e os avisos. |
 | `argio simulate <arquivo> <evento>...` | Aplica os eventos e mostra o estado estável após cada um. Um evento lista os botões pressionados: `S1`, `S0,S1` ou `-` para nenhum. |
 | `argio edit <arquivo> --ops <arquivo>` | Aplica um lote de operações em JSON e salva. `-` lê da entrada padrão, e `--create` começa um projeto novo. |
-| `argio mcp --folder <pasta> [--write]` | Inicia o servidor MCP. |
+| `argio mcp [--folder <pasta>] [--write]` | Inicia o servidor MCP sobre os arquivos da pasta. Sem `--folder`, sobre o projeto aberto na janela ([ADR-015](#adr-015--assistente-no-projeto-aberto-na-janela)). |
 
 - **Saída** — Texto por padrão e JSON com `--json`. Códigos de saída: 0 para sucesso, 1 para problema no circuito e 2 para falha de uso, leitura ou gravação. O JSON usa tipos próprios de `argio-tools`, para que uma mudança interna não altere o contrato. Com `--json`, uma falha também sai em JSON, no campo `error`. Um erro de digitação do comando sai sempre em texto.
 - **Diagnósticos** — Cada variante de `Blocker`, `Warning`, `Halt` e dos erros de edição tem um código fixo em texto, como `unlinked_contact`, acompanhado dos identificadores e rótulos. O código não é traduzido.
-- **Ferramentas MCP** — `catalog`, `list`, `new`, `open`, `describe`, `edit`, `undo`, `redo`, `check`, `simulate` e `save`. São as mesmas funções dos comandos, sobre um projeto ativo mantido em memória. Elas ficam em `argio-tools`, sem depender do protocolo, e o esquema de cada uma é gerado a partir dos tipos.
+- **Ferramentas MCP** — Com `--folder`, são `catalog`, `list`, `new`, `open`, `describe`, `edit`, `undo`, `redo`, `check`, `simulate` e `save`: as mesmas funções dos comandos, sobre um projeto ativo mantido em memória. Elas ficam em `argio-tools`, sem depender do protocolo, e o esquema de cada uma é gerado a partir dos tipos.
 - **Edição** — Um pedido leva uma lista de até 1.000 operações (`insert`, `connect`, `disconnect`, `remove`, `rename`, `link`, `move`, `rotate` e `arrange`), aplicadas como uma única etapa do histórico ou recusadas em conjunto, com a posição da operação inválida. Um terminal é escrito como `K1.A1`. Sem posição informada, o componente é colocado e os fios são traçados automaticamente no fim do lote. Remover um componente mantém ligado entre si o que passava pelos terminais dele.
 - **Versão** — `describe` e cada mudança devolvem a versão do desenho. `edit`, `undo` e `redo` precisam recebê-la de volta e são recusados com `stale_version` se o desenho já mudou. Um projeto aberto de novo tem outra versão, mesmo com o conteúdo igual.
 - **Transporte** — Somente entrada e saída padrão. O programa do assistente inicia o processo, e nenhuma porta é aberta.
@@ -528,21 +530,63 @@ Se aparecer um aviso de segurança ou a versão for retirada antes da data, perm
 
 **Limites de acesso**
 
-- O servidor só abre e grava arquivos `.aio` dentro da pasta de `--folder`. O caminho é conferido depois de resolver `..` e links simbólicos.
+- Com `--folder`, o servidor só abre e grava arquivos `.aio` dentro da pasta indicada. O caminho é conferido depois de resolver `..` e links simbólicos.
 - Um nome que termina em `.aio` e é um link para um arquivo de outro tipo também é recusado.
 - Abrir ou criar um projeto com alterações não salvas é recusado, a menos que o pedido as descarte explicitamente. Substituir um arquivo existente também exige confirmação no pedido.
 - Sem `--write`, a ferramenta `save` não é oferecida. Com ela, valem a gravação atômica, o `.bak` e a conferência de alteração externa da [ADR-005](#adr-005--projetos-locais-com-formato-versionado).
 - Não há ferramenta que execute comandos, acesse a rede ou liste arquivos de outro tipo.
 - Rótulos e demais textos do projeto podem conter instruções escritas por terceiros para enganar o assistente. Eles saem somente em campos de dados, nunca nas descrições das ferramentas nem misturados às mensagens. Isso reduz o risco, mas não o elimina: a permissão de gravação é a proteção do usuário.
-- O assistente pode enviar o conteúdo do projeto ao provedor dele. O [aviso](../LICENSES/AVISOS.md) trata hoje apenas do que o ArgIO envia ao licenciante e precisa de uma cláusula sobre isso antes da primeira entrega.
+- O assistente pode enviar o conteúdo do projeto ao provedor dele. O [aviso](../LICENSES/AVISOS.md) trata disso nas cláusulas 5.4 a 5.6, que ainda precisam de revisão antes da primeira entrega.
 
 **Alternativas e consequências** — Implementar o protocolo à mão evitaria dependências, mas exigiria acompanhar cada revisão dele. O `rmcp` 3.13.0 traz 70 pacotes em Linux, dos quais 26 ainda não estavam no projeto, e ganha versões quase toda semana. A espera de 7 dias da [ADR-011](#adr-011--auditoria-e-cadeia-de-suprimentos) vale para elas. Servir por HTTP permitiria acesso remoto, mas abriria uma porta e exigiria autenticação. Um servidor em outra linguagem duplicaria as regras do núcleo.
 
 **Pendências**
 
-- **Projeto aberto na janela** — Nesta proposta, o assistente trabalha no arquivo, em processo próprio. Se o projeto também estiver aberto na janela, a conferência de alteração externa evita a perda, mas o desenho não se atualiza sozinho. Operar a janela ao vivo exige comunicação entre processos, com autorização própria, e outra ADR.
+- **Mesmo arquivo na janela** — Com `--folder`, o assistente trabalha no arquivo. Se ele também estiver aberto na janela, a conferência de alteração externa evita a perda, mas o desenho não se atualiza sozinho.
 - **Idioma do texto** — O texto da linha de comando deve usar as traduções da [ADR-007](#adr-007--internacionalização-da-interface-i18n), previstas hoje dentro do desktop. Enquanto não forem extraídas, sai em inglês.
 
 **Leitor de argumentos** — `clap`, sem cores nem sugestões. Traz 10 pacotes, mas gera a ajuda e as mensagens de uso. `lexopt` traria 1 e exigiria escrevê-las.
 
-**Verificação** — Os cenários [CA-30 a CA-33](PRD.md#cenários-de-aceite) são executados com o executável real em `crates/argio-cli/tests`, inclusive o servidor, por entrada e saída padrão. Os caminhos proibidos são testados em `crates/argio-tools/tests`. Falta abrir na janela o arquivo do CA-32. A contagem de pacotes vem de `cargo tree` em um projeto descartável, com a espera de 7 dias ativa.
+**Verificação** — Os cenários [CA-30 a CA-33](PRD.md#cenários-de-aceite) são executados com o executável real em `crates/argio-cli/tests`, inclusive o servidor, por entrada e saída padrão. Os caminhos proibidos são testados em `crates/argio-tools/tests`. A abertura na janela do arquivo do CA-32 é testada em `crates/argio-desktop`. A contagem de pacotes vem de `cargo tree` em um projeto descartável, com a espera de 7 dias ativa.
+
+## ADR-015 — Assistente no projeto aberto na janela
+
+**Contexto** — Pela [ADR-014](#adr-014--linha-de-comando-e-servidor-mcp), o assistente trabalha em arquivos e a pessoa só vê o resultado ao reabri-los. O [RF-16](PRD.md#requisitos-funcionais) pede que ele altere o desenho que está na tela, com cada mudança visível na hora e no mesmo histórico. O programa do assistente inicia o `argio mcp` em um processo próprio, então os dois processos precisam conversar.
+
+**Decisão proposta**
+
+- **Conversa** — Um socket local em Linux e macOS e um pipe nomeado em Windows, pelo crate `interprocess`, só em `argio-tools` (módulo `live`). Cada mensagem é um JSON em uma linha, de até 64 MiB. A primeira traz a versão da conversa, e versões diferentes são recusadas com `incompatible_window`. Nenhuma porta de rede é aberta.
+- **Somente o mesmo usuário** — Em Linux e macOS, o socket fica em uma pasta com permissão 0700. Em Windows, o pipe tem uma regra de acesso que só admite o dono.
+- **Endereço** — Cada janela sorteia o seu. Um arquivo na pasta de dados do usuário guarda o da última janela usada, e é nela que o assistente entra. Em Windows, qualquer programa pode criar antes um pipe de nome conhecido, e por isso o nome não é fixo.
+- **Permissão** — A janela começa a pedir no primeiro pedido do assistente e a cada conexão nova. O pedido é uma faixa abaixo dos menus, que não interrompe a pessoa, com o nome do assistente, o que ele poderá fazer e o aviso de que o desenho pode sair do computador. Os botões só funcionam depois de 0,8 s, porque a faixa aparece sem aviso e poderia receber um clique destinado a outro lugar. Antes da permissão, nenhum pedido chega ao projeto.
+- **Recusar ou desconectar** — Encerra a conexão e impede novos pedidos até a pessoa marcar de novo *Aceitar assistentes*, no menu *Assistente*. Assim, o assistente não insiste. O menu também permite desligar a conexão antes de qualquer pedido.
+- **Um por vez** — Enquanto um está conectado, outro é recusado. A janela mostra o nome dele e o botão *Desconectar*.
+- **Execução** — As threads da conversa só entregam o pedido e acordam a interface. Ela o executa no quadro seguinte, inclusive com a janela minimizada, por `Project::perform` ou `Project::batch`, como um gesto da pessoa.
+- **Ferramentas** — `catalog`, `describe`, `edit`, `undo`, `redo`, `check`, `press` e `stop`, e `save` com `--write`. Criar e abrir projetos continua sendo da pessoa.
+
+**Para não atrapalhar a pessoa**
+
+| Situação | Resposta |
+| --- | --- |
+| O desenho mudou depois da última leitura do assistente | `stale_version`, sem mudar nada |
+| Há um gesto, um fio começado, um texto sendo digitado, um diálogo ou uma abertura em andamento | `user_busy`, só para pedidos que mudam algo |
+| A última alteração ou a simulação em andamento é da pessoa | O assistente não a desfaz nem a encerra |
+| A janela não atende em 10 s | `window_not_responding`. O pedido é retirado e não será executado depois. |
+| A pessoa não responde à permissão em 30 s | `waiting_for_permission`. O pedido continua na tela, e o assistente pode tentar de novo. |
+
+- **Salvar** — Só no arquivo em que o projeto já está. Um projeto nunca salvo é recusado com `no_path`, e outro caminho, com `path_not_allowed`. Escolher o lugar continua sendo da pessoa. A gravação segue a [ADR-005](#adr-005--projetos-locais-com-formato-versionado), e a resposta sai depois que ela termina.
+- **Vista** — Se o desenho inteiro estava visível, ele continua inteiro depois de uma mudança do assistente. Se a pessoa olhava um detalhe, a vista não se move.
+
+**Limites**
+
+- O nome é informado pelo programa que se conecta. A janela o mostra sem caracteres invisíveis nem de inversão de texto e em até 40 caracteres, mas não confirma que é verdadeiro.
+- Um programa do mesmo usuário já pode ler e alterar os arquivos dele. A regra de acesso protege contra outros usuários do computador, e a permissão, contra um uso que a pessoa não percebeu. Nenhuma das duas protege contra um programa malicioso na mesma conta.
+
+**Alternativas e consequências** — Uma porta em `localhost` funcionaria igual nos três sistemas, mas ficaria ao alcance de outros usuários e de páginas abertas no navegador, e exigiria uma senha. Observar o arquivo e recarregar a janela dispensaria a conversa, mas só mostraria mudanças salvas e perderia o histórico. Colocar o servidor MCP dentro da janela impediria o assistente de iniciá-lo, como a maioria faz. `interprocess` acrescenta uma dependência com código próprio para cada sistema, e a biblioteca padrão não oferece pipes nomeados em Windows. Dois pacotes que vêm com ele usam a licença 0BSD, acrescentada à lista de `deny.toml`: ela permite qualquer uso e não exige aviso.
+
+**Verificação** — Os cenários [CA-36 a CA-39](PRD.md#cenários-de-aceite) são testados com a janela inteira sem tela em `crates/argio-desktop/src/tests/assistant.rs`, e com o executável `argio` em `crates/argio-cli/tests/live.rs`. Os testes de `argio-tools` usam o socket real. Em Linux, o conjunto foi usado com a janela real: uma edição levou 18 ms, e com a janela minimizada, 0,1 s em X11 e 0,25 s em Wayland.
+
+**Pendências**
+
+- **Windows e macOS** — O código passa pela análise para os dois, mas nunca foi executado neles. Em Windows, falta confirmar que outro usuário não consegue abrir o pipe e que a janela minimizada responde.
+- **Idioma e acessibilidade** — A faixa de permissão está só em português e ainda não foi conferida com leitor de tela.

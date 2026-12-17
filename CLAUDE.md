@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-ArgIO é um editor e simulador desktop de esquemas elétricos de comando, em Rust. Ser operável por IA (servidor MCP próprio) e por linha de comando são características principais do produto (ADR-014). O núcleo sem interface, a linha de comando e o servidor MCP sobre arquivos existem e estão testados. A janela (`argio-desktop`) edita, simula, abre e salva, em português e só conferida em Linux. Faltam os três idiomas, o uso completo pelo teclado e o leitor de tela.
+ArgIO é um editor e simulador desktop de esquemas elétricos de comando, em Rust. Ser operável por IA (servidor MCP próprio) e por linha de comando são características principais do produto (ADR-014). O núcleo sem interface, a linha de comando e o servidor MCP sobre arquivos existem e estão testados. A janela (`argio-desktop`) edita, simula, abre, salva e atende um assistente ao vivo (ADR-015), em português e só conferida em Linux. Faltam os três idiomas, o uso completo pelo teclado e o leitor de tela.
 
 ## Comandos
 
@@ -15,6 +15,8 @@ cargo test --locked -p argio-app --test acceptance ca_17   # um cenário de acei
 cargo test --locked -p argio-domain --lib                  # testes de unidade de um crate
 cargo run -p argio-desktop
 cargo run -p argio-cli -- simulate docs/exemplos/selo.aio S1 - S0
+cargo run -p argio-cli -- mcp --folder docs/exemplos   # servidor MCP sobre arquivos
+cargo run -p argio-cli -- mcp                          # sobre a janela aberta
 ```
 
 - **A integração contínua só roda em tags `v*`**, por causa do custo. Os outros gatilhos de `.github/workflows/ci.yml` estão comentados de propósito. Enviar uma tag inicia uma execução paga em três sistemas.
@@ -26,7 +28,7 @@ cargo run -p argio-cli -- simulate docs/exemplos/selo.aio S1 - S0
   ```
 
 - `.cargo/config.toml` faz o Cargo ignorar versões publicadas há menos de 7 dias. `too new` é essa regra, não uma falha. Não contornar: a exceção é só para correção de segurança (ADR-011).
-- `eframe` tem versão exata, e a troca segue a ADR-013. `deny.toml` impede o uso de `egui` e `eframe` fora de `argio-desktop` e de `rmcp` fora de `argio-cli`.
+- `eframe` tem versão exata, e a troca segue a ADR-013. `deny.toml` impede o uso de `egui` e `eframe` fora de `argio-desktop` de `rmcp` fora de `argio-cli` e de `interprocess` fora de `argio-tools`.
 
 ## Documentos que mandam no código
 
@@ -44,7 +46,7 @@ Ler a parte relevante antes de mudar comportamento, e atualizá-la na mesma muda
 argio-domain  <-  argio-catalog  <-  argio-simulation
       ^---------  argio-storage
 argio-app: casos de uso; coordena os quatro
-argio-tools: ferramentas em JSON para assistentes e linha de comando; só por argio-app
+argio-tools: ferramentas em JSON para assistentes e linha de comando, e a conversa com a janela aberta; só por argio-app
 argio-desktop: egui; usa o núcleo por argio-app, e os códigos de problema por argio-tools
 argio-cli: executável `argio`, com o servidor MCP; usa argio-tools e argio-app
 ```
@@ -84,6 +86,19 @@ Pontos que não se percebem lendo um arquivo só:
 - Os testes (`src/tests.rs`) usam a janela inteira sem tela, com cliques e teclas. Esperar a thread de E/S com `settle`.
 - Um quadro não pode pedir outro sem motivo: `send_viewport_cmd` sempre pede, então título e fechamento só são enviados quando mudam.
 - As fontes do `egui` não têm vários símbolos gráficos. Usar palavras.
+
+### Assistente na janela (ADR-015)
+
+```
+assistente -> argio mcp -> live::Guest -> socket ou pipe local -> live::Host -> Window::attend -> Project
+```
+
+- `argio_tools::live` tem os dois lados da conversa. `Host` só entrega pedidos e acorda a janela. Quem os executa é `window/assistant.rs`, na thread da interface, com o mesmo `argio_tools::Assistant` que atende arquivos.
+- Nada chega ao projeto antes de a pessoa permitir. Um pedido de que o assistente desistiu precisa ser retirado, para não ser executado depois da resposta de falha.
+- Uma interação nova que deixe algo pela metade na janela (gesto, diálogo, texto) precisa entrar em `Window::is_busy`.
+- `Window::advance` roda também com a janela minimizada, quando não há quadro para desenhar. O que o assistente precisa fica nele, não em `show`.
+- Mudar as mensagens trocadas incrementa `PROTOCOL`.
+- Os testes de `argio-desktop/src/tests/assistant.rs` usam o socket real. Para um teste que espera a pessoa, usar `call_while`, que mantém a janela funcionando durante o pedido.
 
 ## Branches
 

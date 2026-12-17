@@ -1,0 +1,391 @@
+//! Um assistente de IA no projeto aberto, pelo mesmo caminho que o `argio mcp` usa.
+
+use super::{COMMAND, Screen, labels};
+use argio_tools::Desk;
+use argio_tools::live::Guest;
+use eframe::egui::{Event, Key, Modifiers, pos2};
+use serde_json::{Value, json};
+use std::fs;
+use std::thread;
+use std::time::{Duration, Instant};
+
+type Answer = Result<Value, Value>;
+
+/// O assistente, do lado de fora da janela.
+struct Outside {
+    /// `None` enquanto um pedido está em andamento.
+    guest: Option<Guest>,
+}
+
+impl Outside {
+    fn new(screen: &Screen, write: bool) -> Self {
+        Self { guest: Some(Guest::new(&screen.path("encontro"), write)) }
+    }
+
+    /// Faz um pedido enquanto a janela continua funcionando. `meanwhile` é chamada a cada quadro.
+    fn call_while(
+        &mut self,
+        screen: &mut Screen,
+        tool: &'static str,
+        arguments: Value,
+        mut meanwhile: impl FnMut(&mut Screen),
+    ) -> Answer {
+        let mut guest = self.guest.take().unwrap();
+        let asked = thread::spawn(move || {
+            let answer = guest.call("claude-code", tool, arguments);
+            (guest, answer)
+        });
+        let limit = Instant::now() + Duration::from_secs(20);
+        while !asked.is_finished() {
+            assert!(Instant::now() < limit, "o pedido não foi respondido");
+            screen.harness.run();
+            meanwhile(screen);
+            thread::sleep(Duration::from_millis(1));
+        }
+        screen.harness.run();
+        let (guest, answer) = asked.join().unwrap();
+        self.guest = Some(guest);
+        answer
+    }
+
+    fn call(&mut self, screen: &mut Screen, tool: &'static str, arguments: Value) -> Answer {
+        self.call_while(screen, tool, arguments, |_| ())
+    }
+
+    fn refusal(&mut self, screen: &mut Screen, tool: &'static str, arguments: Value) -> String {
+        let problem = self.call(screen, tool, arguments).unwrap_err();
+        problem["code"].as_str().unwrap().to_owned()
+    }
+
+    fn version(&mut self, screen: &mut Screen) -> Value {
+        self.call(screen, "describe", json!({})).unwrap()["version"].clone()
+    }
+
+    fn edit(&mut self, screen: &mut Screen, operations: &Value) -> Answer {
+        let version = self.version(screen);
+        self.call(screen, "edit", json!({ "version": version, "operations": operations }))
+    }
+}
+
+/// Responde ao pedido de permissão quando ele aparecer.
+fn choose(name: &'static str) -> impl FnMut(&mut Screen) {
+    let mut chosen = false;
+    move |screen| {
+        if !chosen && screen.shows("claude-code") {
+            // Os botões só valem depois de um instante.
+            screen.harness.run_steps(8);
+            screen.press(name);
+            chosen = true;
+        }
+    }
+}
+
+/// Uma janela com um assistente já permitido.
+fn connected(mut screen: Screen, write: bool) -> (Screen, Outside) {
+    screen.welcome_assistants();
+    let mut outside = Outside::new(&screen, write);
+    let answer = outside.call_while(&mut screen, "check", json!({}), choose("Permitir"));
+    assert!(answer.is_ok(), "{answer:?}");
+    (screen, outside)
+}
+
+fn circuit() -> Value {
+    json!([
+        { "op": "insert", "type": "source.dc2", "label": "G1" },
+        { "op": "insert", "type": "button.momentary.no", "label": "S1" },
+        { "op": "insert", "type": "button.momentary.nc", "label": "S0" },
+        { "op": "insert", "type": "coil.relay", "label": "K1" },
+        { "op": "insert", "type": "contact.aux.no", "label": "K1.1" },
+        { "op": "insert", "type": "lamp.pilot", "label": "H1" },
+        { "op": "link", "contact": "K1.1", "coil": "K1" },
+        { "op": "connect", "from": "G1.+", "to": "S0.1" },
+        { "op": "connect", "from": "S0.2", "to": "S1.1" },
+        { "op": "connect", "from": "S0.2", "to": "K1.1.1" },
+        { "op": "connect", "from": "S1.2", "to": "K1.A1" },
+        { "op": "connect", "from": "K1.1.2", "to": "K1.A1" },
+        { "op": "connect", "from": "K1.A1", "to": "H1.X1" },
+        { "op": "connect", "from": "K1.A2", "to": "G1.-" },
+        { "op": "connect", "from": "H1.X2", "to": "G1.-" },
+    ])
+}
+
+/// O que falta ao teste de mesmo número de `argio-cli`: abrir na janela o arquivo do assistente.
+#[test]
+fn ca_32_file_saved_by_an_assistant_should_open_and_run_in_the_window() {
+    let mut screen = Screen::empty();
+    let mut desk = Desk::new(&screen.folder, true).unwrap();
+    let version = desk.call("describe", json!({})).unwrap()["version"].clone();
+    desk.call("edit", json!({ "version": version, "operations": circuit() })).unwrap();
+    desk.call("save", json!({ "path": "referencia.aio" })).unwrap();
+
+    let path = screen.path("referencia.aio");
+    screen.open(path);
+    assert!(!screen.pending() && screen.shows("Pronto para simular"));
+    screen.press("Simular");
+    let start = screen.symbol("S1");
+    screen.down(start);
+    assert_eq!(screen.active(), labels(&["H1", "K1"]));
+    screen.up(start);
+    assert_eq!(screen.active(), labels(&["H1", "K1"]));
+    let stop = screen.symbol("S0");
+    screen.down(stop);
+    assert_eq!(screen.active(), labels(&[]));
+}
+
+#[test]
+fn ca_36_assistant_should_build_and_operate_the_circuit_in_the_open_window() {
+    let (mut screen, mut outside) = connected(Screen::empty(), false);
+    assert!(screen.shows("Assistente conectado: claude-code"));
+    outside.edit(&mut screen, &circuit()).unwrap();
+    assert_eq!(screen.document().components().len(), 6);
+    assert!(screen.pending() && screen.shows("Pronto para simular"));
+    // O que foi desenhado está visível.
+    for label in ["G1", "S1", "S0", "K1", "K1.1", "H1"] {
+        assert!(screen.harness.state().canvas().area().contains(screen.symbol(label)), "{label}");
+    }
+
+    let hold = |buttons: &[&str]| json!({ "buttons": buttons });
+    outside.call(&mut screen, "press", hold(&["S1"])).unwrap();
+    assert_eq!(screen.active(), labels(&["H1", "K1"]));
+    outside.call(&mut screen, "press", hold(&[])).unwrap();
+    assert_eq!(screen.active(), labels(&["H1", "K1"]));
+    outside.call(&mut screen, "press", hold(&["S0"])).unwrap();
+    assert_eq!(screen.active(), labels(&[]));
+    outside.call(&mut screen, "stop", json!({})).unwrap();
+    assert_eq!(screen.active(), None);
+
+    // O pedido inteiro é uma etapa do histórico da pessoa.
+    screen.key(COMMAND, Key::Z);
+    assert!(screen.document().components().is_empty());
+    screen.key(COMMAND.plus(Modifiers::SHIFT), Key::Z);
+    assert_eq!(screen.document().components().len(), 6);
+}
+
+#[test]
+fn ca_37_nothing_should_happen_without_permission() {
+    let mut screen = Screen::seal();
+    screen.welcome_assistants();
+    let before = screen.document().clone();
+    let mut outside = Outside::new(&screen, true);
+    let answer = outside.call_while(&mut screen, "describe", json!({}), |screen| {
+        if screen.shows("claude-code") {
+            assert!(screen.shows("ver, alterar e salvar"));
+        }
+        choose("Recusar")(screen);
+    });
+    assert_eq!(answer.unwrap_err()["code"], "disconnected");
+    assert!(!screen.shows("claude-code"));
+    assert_eq!(outside.refusal(&mut screen, "describe", json!({})), "not_accepting");
+    assert!(!screen.shows("claude-code"));
+    assert_eq!(screen.document(), &before);
+
+    // Só a pessoa volta a aceitar.
+    screen.press("Assistente");
+    screen.press("Aceitar assistentes");
+    screen.key(Modifiers::NONE, Key::Escape);
+    let answer = outside.call_while(&mut screen, "describe", json!({}), choose("Permitir"));
+    assert!(answer.is_ok(), "{answer:?}");
+}
+
+/// Um clique que já estava a caminho quando o pedido apareceu não autoriza ninguém.
+#[test]
+fn ca_37_permission_should_not_be_given_by_a_click_in_transit() {
+    let mut screen = Screen::empty();
+    screen.welcome_assistants();
+    let mut outside = Outside::new(&screen, false);
+    let mut clicked = false;
+    let mut later = choose("Permitir");
+    let answer = outside.call_while(&mut screen, "check", json!({}), |screen| {
+        if clicked {
+            later(screen);
+        } else if screen.shows("claude-code") {
+            clicked = true;
+            screen.press("Permitir");
+            assert!(!screen.shows("Assistente conectado"));
+        }
+    });
+    assert!(clicked && answer.is_ok(), "{answer:?}");
+}
+
+#[test]
+fn ca_37_disconnected_assistant_should_stop_at_once() {
+    let (mut screen, mut outside) = connected(Screen::seal(), false);
+    let version = outside.version(&mut screen);
+    let before = screen.document().clone();
+    screen.press("Desconectar");
+    assert!(!screen.shows("Assistente conectado"));
+    let remove =
+        json!({ "version": version, "operations": [{ "op": "remove", "component": "H1" }] });
+    assert_eq!(outside.refusal(&mut screen, "edit", remove), "disconnected");
+    assert_eq!(outside.refusal(&mut screen, "describe", json!({})), "not_accepting");
+    assert_eq!(screen.document(), &before);
+}
+
+#[test]
+fn ca_38_assistant_should_not_overwrite_what_the_person_did() {
+    let (mut screen, mut outside) = connected(Screen::seal(), false);
+    let version = outside.version(&mut screen);
+    let lamp = screen.symbol("H1");
+    screen.click(lamp);
+    screen.key(Modifiers::NONE, Key::ArrowRight);
+    let mine = screen.document().clone();
+    let operations = json!([{ "op": "rename", "component": "H1", "label": "H9" }]);
+    let old = json!({ "version": version, "operations": operations });
+    assert_eq!(outside.refusal(&mut screen, "edit", old), "stale_version");
+    let version = outside.version(&mut screen);
+    assert_eq!(outside.refusal(&mut screen, "undo", json!({ "version": version })), "not_yours");
+    assert_eq!(screen.document(), &mine);
+    // Depois de ler de novo, o pedido é aceito, e a mudança da pessoa continua lá.
+    outside.edit(&mut screen, &operations).unwrap();
+    assert_eq!(screen.find("H9").at, mine.components()[&"h1".try_into().unwrap()].at);
+}
+
+#[test]
+fn ca_38_assistant_should_wait_while_the_person_is_in_the_middle_of_something() {
+    let (mut screen, mut outside) = connected(Screen::seal(), false);
+    let operations = json!([{ "op": "rename", "component": "H1", "label": "H9" }]);
+    let version = outside.version(&mut screen);
+    let edit = json!({ "version": version, "operations": operations });
+    let before = screen.document().clone();
+
+    // Arraste.
+    let coil = screen.symbol("K1");
+    screen.down(coil);
+    screen.harness.event(Event::PointerMoved(coil + eframe::egui::vec2(60.0, 0.0)));
+    screen.harness.run();
+    assert_eq!(outside.refusal(&mut screen, "edit", edit.clone()), "user_busy");
+    assert!(outside.call(&mut screen, "describe", json!({})).is_ok());
+    screen.key(Modifiers::NONE, Key::Escape);
+    screen.up(coil);
+
+    // Fio começado.
+    screen.key(Modifiers::NONE, Key::W);
+    let lamp = screen.find("H1").at;
+    let start = screen.at(lamp.x(), lamp.y() - 2);
+    screen.click(start);
+    assert_eq!(outside.refusal(&mut screen, "edit", edit.clone()), "user_busy");
+    screen.key(Modifiers::NONE, Key::Escape);
+
+    // Rótulo pela metade.
+    screen.click(coil);
+    screen.type_label("K7");
+    assert_eq!(outside.refusal(&mut screen, "edit", edit.clone()), "user_busy");
+    screen.key(Modifiers::NONE, Key::Escape);
+
+    assert_eq!(screen.document(), &before);
+    outside.call(&mut screen, "edit", edit.clone()).unwrap();
+    screen.key(COMMAND, Key::N);
+    assert!(screen.shows("Salvar as alterações?"));
+    let version = outside.version(&mut screen);
+    let again = json!({ "version": version, "operations": operations });
+    assert_eq!(outside.refusal(&mut screen, "edit", again), "user_busy");
+}
+
+#[test]
+fn ca_38_simulation_of_the_person_should_not_be_touched() {
+    let (mut screen, mut outside) = connected(Screen::seal(), false);
+    screen.press("Simular");
+    let press = json!({ "buttons": ["S1"] });
+    assert_eq!(outside.refusal(&mut screen, "press", press.clone()), "simulation_in_use");
+    assert_eq!(outside.refusal(&mut screen, "stop", json!({})), "simulation_in_use");
+    let edit = outside.edit(&mut screen, &json!([{ "op": "remove", "component": "H1" }]));
+    assert_eq!(edit.unwrap_err()["code"], "simulation_running");
+    assert_eq!(screen.active(), labels(&[]));
+    screen.press("Parar");
+    // A que o assistente iniciou pode ser parada pela pessoa.
+    outside.call(&mut screen, "press", press).unwrap();
+    assert_eq!(screen.active(), labels(&["H1", "K1"]));
+    screen.press("Parar");
+    assert_eq!(screen.active(), None);
+    assert_eq!(outside.refusal(&mut screen, "stop", json!({})), "simulation_not_running");
+}
+
+#[test]
+fn ca_39_assistant_should_save_only_with_permission_and_only_the_open_file() {
+    let (mut screen, mut outside) = connected(Screen::seal(), true);
+    let path = screen.path("selo.aio");
+    outside
+        .edit(&mut screen, &json!([{ "op": "rename", "component": "H1", "label": "H9" }]))
+        .unwrap();
+    let elsewhere = json!({ "path": "outro.aio" });
+    assert_eq!(outside.refusal(&mut screen, "save", elsewhere), "path_not_allowed");
+    assert_eq!(super::SEAL, fs::read_to_string(&path).unwrap());
+    let saved = outside.call(&mut screen, "save", json!({})).unwrap();
+    assert_eq!(saved["saved"], "selo.aio");
+    assert!(!screen.pending());
+    assert!(fs::read_to_string(&path).unwrap().contains("H9"));
+
+    // Outro programa mudou o arquivo: o assistente recebe o motivo, e a pessoa decide.
+    fs::write(&path, super::SEAL).unwrap();
+    outside
+        .edit(&mut screen, &json!([{ "op": "rename", "component": "H9", "label": "H2" }]))
+        .unwrap();
+    let refused = outside.refusal(&mut screen, "save", json!({}));
+    assert_eq!(refused, "changed_outside");
+    assert!(screen.shows("Substituir o arquivo?") && screen.pending());
+    assert_eq!(fs::read_to_string(&path).unwrap(), super::SEAL);
+}
+
+#[test]
+fn ca_39_project_never_saved_should_need_the_person() {
+    let (mut screen, mut outside) = connected(Screen::empty(), true);
+    outside.edit(&mut screen, &circuit()).unwrap();
+    assert_eq!(outside.refusal(&mut screen, "save", json!({})), "no_path");
+    assert!(screen.pending());
+    let mut reader = connected(Screen::empty(), false);
+    assert_eq!(reader.1.refusal(&mut reader.0, "save", json!({})), "unknown_tool");
+}
+
+/// Cada assistente só desfaz o que ele mesmo fez.
+#[test]
+fn next_assistant_should_not_inherit_the_changes_of_the_previous() {
+    let (mut screen, mut first) = connected(Screen::seal(), false);
+    let rename = json!([{ "op": "rename", "component": "H1", "label": "H9" }]);
+    let version = first.edit(&mut screen, &rename).unwrap()["version"].clone();
+    drop(first);
+    let limit = Instant::now() + Duration::from_secs(20);
+    while screen.shows("Assistente conectado") {
+        assert!(Instant::now() < limit, "a saída não foi percebida");
+        screen.harness.run();
+    }
+    let mut second = Outside::new(&screen, false);
+    let answer =
+        second.call_while(&mut screen, "undo", json!({ "version": version }), choose("Permitir"));
+    assert_eq!(answer.unwrap_err()["code"], "not_yours");
+}
+
+/// A pessoa pediu para abrir outro arquivo, e o desenho mudou antes de ela escolher qual.
+#[test]
+fn change_made_while_choosing_a_file_should_not_be_lost() {
+    let (mut screen, mut outside) = connected(Screen::seal(), false);
+    let other = screen.path("outro.aio");
+    fs::write(&other, super::SEAL).unwrap();
+    screen.key(COMMAND, Key::O);
+    let rename = json!([{ "op": "rename", "component": "H1", "label": "H9" }]);
+    outside.edit(&mut screen, &rename).unwrap();
+    screen.open(other.clone());
+    assert!(screen.shows("Salvar as alterações?"));
+    screen.press("Não salvar");
+    screen.settle();
+    assert_eq!(screen.harness.state().project().file().unwrap().path, other);
+}
+
+/// Quem está olhando um detalhe não perde o lugar.
+#[test]
+fn view_should_only_follow_who_was_seeing_everything() {
+    let (mut screen, mut outside) = connected(Screen::seal(), false);
+    let far = json!([{ "op": "insert", "type": "lamp.pilot", "label": "H2", "at": [200, 10] }]);
+    let place = screen.symbol("K1");
+    screen.harness.event(Event::PointerMoved(pos2(500.0, 300.0)));
+    screen.harness.event(Event::Zoom(3.0));
+    screen.harness.run();
+    let zoomed = screen.symbol("K1");
+    assert_ne!(zoomed, place);
+    let version = outside.edit(&mut screen, &far).unwrap()["version"].clone();
+    assert_eq!(screen.symbol("K1"), zoomed);
+    outside.call(&mut screen, "undo", json!({ "version": version })).unwrap();
+    screen.press("Ver tudo");
+    outside.edit(&mut screen, &far).unwrap();
+    assert!(screen.harness.state().canvas().area().contains(screen.symbol("H2")));
+    assert!(screen.harness.state().canvas().area().contains(screen.symbol("K1")));
+}

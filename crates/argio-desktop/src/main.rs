@@ -11,8 +11,10 @@ mod text;
 mod view;
 mod window;
 
+use argio_app::Notify;
 use argio_app::files::{self, EXTENSION, RealDisk};
 use argio_app::workspace::Workspace;
+use argio_tools::live::{self, Host};
 use eframe::egui::{Context, Ui, ViewportBuilder};
 use rfd::AsyncFileDialog;
 use std::path::PathBuf;
@@ -33,14 +35,17 @@ struct App {
 
 impl App {
     fn new(context: &Context, file: Option<PathBuf>) -> Self {
-        let notify = {
+        let notify: Notify = {
             let context = context.clone();
             Arc::new(move || context.request_repaint())
         };
+        // Sem isto a janela funciona igual, apenas não é encontrada por assistentes.
+        let host =
+            live::meeting_place().and_then(|folder| Host::start(&folder, Arc::clone(&notify)).ok());
         let folder = files::data_folder().map(|folder| folder.join("recuperacao"));
         let (workspace, failure) =
             Workspace::new(RealDisk, folder.as_deref(), Instant::now(), notify);
-        let mut window = Window::new(workspace, failure);
+        let mut window = Window::new(workspace, host, failure);
         if let Some(file) = file {
             window.request(Next::OpenFile(file));
         }
@@ -75,6 +80,10 @@ impl App {
 }
 
 impl eframe::App for App {
+    fn logic(&mut self, context: &Context, _frame: &mut eframe::Frame) {
+        self.window.advance(context);
+    }
+
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         while let Ok((ask, path)) = self.picked.try_recv() {
             self.choosing = false;

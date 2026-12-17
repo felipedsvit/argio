@@ -72,10 +72,13 @@ enum Command {
         create: bool,
     },
     /// Serve an AI assistant through the Model Context Protocol, over standard input and output.
+    ///
+    /// Without a folder, the assistant works on the drawing open in the ArgIO window, live, after
+    /// the person allows it there.
     Mcp {
-        /// Only projects in this folder can be read or written.
+        /// Work on the projects of this folder, and only on them, without a window.
         #[arg(long)]
-        folder: PathBuf,
+        folder: Option<PathBuf>,
         /// Allow the assistant to save projects.
         #[arg(long)]
         write: bool,
@@ -100,7 +103,9 @@ fn main() -> ExitCode {
         Command::Edit { file, ops, create } => {
             change(&file, &ops, create).and_then(|changed| Output { json }.show(&changed, true))
         }
-        Command::Mcp { folder, write } => mcp::serve(&folder, write).map(|()| ExitCode::SUCCESS),
+        Command::Mcp { folder, write } => {
+            mcp::serve(folder.as_deref(), write).map(|()| ExitCode::SUCCESS)
+        }
     };
     result.unwrap_or_else(|problem| {
         if json {

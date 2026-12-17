@@ -130,7 +130,7 @@ impl Desk {
             files::save(&path, &document, expected).map_err(|error| Problem::save(&error))?;
         let name = path.strip_prefix(&self.folder).unwrap_or(&path).to_string_lossy().into_owned();
         self.project.record_save(version, path, &saved);
-        Ok(json!({ "saved": name, "confirmed_by_the_system": saved.unconfirmed.is_none() }))
+        Ok(crate::assistant::saved(&name, saved.unconfirmed.is_none()))
     }
 
     /// Caminho real de um projeto que já existe dentro da pasta.

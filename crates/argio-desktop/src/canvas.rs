@@ -148,6 +148,16 @@ impl Canvas {
         self.fitted = false;
     }
 
+    /// Se o desenho inteiro está na área visível.
+    pub fn shows_all(&self, document: &Document) -> bool {
+        self.view.shows(document)
+    }
+
+    /// Se há um arraste ou um fio começado.
+    pub fn is_busy(&self) -> bool {
+        self.gesture.is_some() || matches!(self.tool, Tool::Wire(Some(_)))
+    }
+
     /// Seleciona e destaca componentes, e traz o primeiro para a área visível.
     pub fn point_out(&mut self, document: &Document, components: BTreeSet<ComponentId>) {
         let first = components.iter().find_map(|id| document.components().get(id));
@@ -527,7 +537,9 @@ impl Canvas {
             }
         } else {
             let pointer = ui.input(|input| input.pointer.latest_pos());
-            let pointer = pointer.filter(|at| self.view.area().contains(*at));
+            // Um gesto que sai da área continua valendo ao soltar, então a prévia também.
+            let follows = |at: &Pos2| self.gesture.is_some() || self.view.area().contains(*at);
+            let pointer = pointer.filter(follows);
             let base = Arc::clone(project.editor().document());
             let planned = pointer.and_then(|at| self.planned(base.document(), at));
             let live = self.selection.components.len() <= LIVE
@@ -610,12 +622,18 @@ impl Canvas {
                 view::line(document, wire).into_iter().map(|at| self.view.to_screen(vec(at)));
             painter.line(line.collect(), stroke);
         }
+        let radius = (self.view.scale() * 0.22).clamp(2.0, 7.0);
+        // Dois fios em um terminal estão ligados entre si, como em uma junção.
+        for (end, _) in degree.iter().filter(|(_, wires)| **wires > 1) {
+            if let (Endpoint::Terminal(..), Some(at)) = (end, view::position(document, end)) {
+                painter.circle_filled(self.view.to_screen(vec(at)), radius, palette.line);
+            }
+        }
         for (id, junction) in document.junctions() {
             let wires = degree.get(&Endpoint::Junction(id.clone())).copied().unwrap_or_default();
             let at = self.view.to_screen(vec((junction.at.x(), junction.at.y())));
             let selected = self.selection.junctions.contains(id);
             let color = if selected { palette.accent } else { palette.line };
-            let radius = (self.view.scale() * 0.22).clamp(2.0, 7.0);
             match wires {
                 // Ponta solta, que a verificação informa como aviso.
                 0 | 1 => painter.circle_stroke(at, radius, Stroke::new(width, palette.problem)),
@@ -741,6 +759,11 @@ impl Canvas {
                 }
             }
         }
+    }
+
+    #[cfg(test)]
+    pub fn area(&self) -> Rect {
+        self.view.area()
     }
 
     /// Posição na tela, para os testes.

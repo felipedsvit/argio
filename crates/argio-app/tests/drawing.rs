@@ -8,7 +8,8 @@ use argio_app::editor::{Anchor, Edit, EditError, Editor, Selection};
 use argio_catalog::check;
 use argio_domain::{ComponentId, Document, Endpoint, Point, Rotation};
 use argio_storage::read;
-use common::{assert_readable, line, nets};
+use common::{assert_readable, groups, line, nets};
+use std::collections::BTreeSet;
 use uuid::Uuid;
 
 const SEAL: &str = include_str!("../../../docs/exemplos/selo.aio");
@@ -43,6 +44,23 @@ fn insert(kind: &str, label: &str, x: i32, y: i32) -> Edit {
 
 fn document(editor: &Open) -> &Document {
     editor.document().document()
+}
+
+/// Insere uma lâmpada e devolve um terminal dela.
+fn place(editor: &mut Open, label: &str, x: i32, y: i32, name: &str) -> Anchor {
+    editor.edit(&insert("lamp.pilot", label, x, y)).unwrap();
+    let mut components = document(editor).components().iter();
+    let (id, _) = components.find(|(_, found)| found.label.as_str() == label).unwrap();
+    terminal(id.as_str(), name)
+}
+
+/// Liga os dois, sem escolher o caminho, e devolve a linha desenhada.
+fn connect(editor: &mut Open, from: &Anchor, to: &Anchor) -> Vec<(i32, i32)> {
+    let before = document(editor).clone();
+    editor.edit(&Edit::Connect { from: from.clone(), to: to.clone(), points: vec![] }).unwrap();
+    let mut wires = document(editor).wires().iter();
+    let (_, wire) = wires.find(|(id, _)| !before.wires().contains_key(*id)).unwrap();
+    line(document(editor), wire)
 }
 
 #[test]
@@ -189,4 +207,153 @@ fn junction_should_not_be_left_over_another_net() {
         assert_eq!(nets(document(&editor)), before, "{id}");
         editor.undo().unwrap();
     }
+}
+
+/// Uma dobra sobre o fio de outra rede pareceria uma ligação.
+#[test]
+fn corner_on_a_wire_of_another_net_should_be_redrawn() {
+    let original = open(SEAL);
+    let groups = groups(document(&original));
+    let mut tried = 0;
+    for (id, wire) in document(&original).wires() {
+        let mine = line(document(&original), wire);
+        let (start, end) = (mine[0], mine[mine.len() - 1]);
+        for other in document(&original).wires().values() {
+            if groups[&other.from] == groups[&wire.from] {
+                continue;
+            }
+            for pair in line(document(&original), other).windows(2) {
+                let corner =
+                    (i32::midpoint(pair[0].0, pair[1].0), i32::midpoint(pair[0].1, pair[1].1));
+                let bends = [(corner.0, start.1), corner, (end.0, corner.1)];
+                let points = bends.iter().map(|(x, y)| point(*x, *y)).collect();
+                let mut editor = open(SEAL);
+                editor.edit(&Edit::Reshape { wire: id.clone(), points }).unwrap();
+                assert_readable(document(&editor));
+                tried += 1;
+            }
+        }
+    }
+    assert!(tried > 100, "{tried}");
+}
+
+/// O rótulo fica à direita do símbolo. Entre caminhos iguais, vale o que não passa sobre ele.
+#[test]
+fn redrawn_wire_should_leave_labels_readable() {
+    for (above, below) in [(4, 6), (6, 4)] {
+        let mut editor = open(SEAL);
+        place(&mut editor, "H7", 80, 0, "X1");
+        let from = place(&mut editor, "H8", 80 + above, -10, "X2");
+        let to = place(&mut editor, "H9", 80 + below, 10, "X1");
+        let line = connect(&mut editor, &from, &to);
+        let over = line.windows(2).any(|pair| {
+            let (x, low, high) = (pair[0].0, pair[0].1.min(pair[1].1), pair[0].1.max(pair[1].1));
+            x == 84 && low <= 1 && high >= -1
+        });
+        assert!(!over, "{above}, {below}: {line:?}");
+    }
+}
+
+/// Uma parede de componentes chega à beira da área em que o caminho é procurado primeiro. O último
+/// só tem um terminal dentro dela.
+#[test]
+fn component_at_the_edge_of_the_search_should_not_be_crossed() {
+    let mut editor = open(SEAL);
+    let (from, to) =
+        (place(&mut editor, "H7", 80, 0, "X1"), place(&mut editor, "H8", 100, 0, "X1"));
+    for (number, y) in [9, 4, -1, -6, -11, -16].into_iter().enumerate() {
+        place(&mut editor, &format!("W{number}"), 90, y, "X1");
+    }
+    connect(&mut editor, &from, &to);
+    assert_readable(document(&editor));
+}
+
+/// Uma parede longa com uma só passagem, e nela a junção que une os dois lados.
+#[test]
+fn covering_the_only_way_through_should_be_refused() {
+    let mut editor = open(SEAL);
+    let (from, to) =
+        (place(&mut editor, "H7", 80, 0, "X1"), place(&mut editor, "H8", 100, 0, "X1"));
+    for number in (-12..=12).filter(|number| *number != 0) {
+        place(&mut editor, &format!("W{}", number + 12), 90, number * 5 - 1, "X1");
+    }
+    assert_eq!(connect(&mut editor, &from, &to), [(80, -2), (100, -2)]);
+    editor.edit(&Edit::Join(point(90, -2))).unwrap();
+    let before = editor.document().clone();
+    let refused = editor.edit(&insert("lamp.pilot", "H9", 90, -1));
+    assert!(matches!(refused, Err(EditError::NoRoute(..))), "{refused:?}");
+    assert_eq!(editor.document(), &before);
+}
+
+/// Pouco espaço, muitos componentes: o fio passa rente aos símbolos ou não tem por onde passar. Os
+/// identificadores são aleatórios, e o mesmo pedido precisa dar o mesmo desenho.
+#[test]
+fn crowded_drawing_should_stay_readable_and_not_depend_on_identifiers() {
+    let mut hidden = 0;
+    for seed in 1..=60 {
+        let lines = crowd(seed);
+        assert_eq!(lines, crowd(seed), "{seed}");
+        hidden += shared(&lines);
+    }
+    // Dois fios da mesma rede podem correr juntos, mas não se vê que são dois. O traçado evita isso
+    // quando pode. Sem esse cuidado, seriam mais de 200 casas por desenho.
+    assert!(hidden < 60 * 120, "{hidden}");
+}
+
+/// Quantas casas têm mais de um fio na mesma direção.
+fn shared(lines: &[Vec<(i32, i32)>]) -> usize {
+    let (mut seen, mut shared) = (BTreeSet::new(), 0);
+    for pair in lines.iter().flat_map(|line| line.windows(2)) {
+        let (a, b) = (pair[0], pair[1]);
+        for x in a.0.min(b.0)..=a.0.max(b.0) {
+            for y in a.1.min(b.1)..=a.1.max(b.1) {
+                shared += usize::from(!seen.insert((x, y, a.0 == b.0)));
+            }
+        }
+    }
+    shared
+}
+
+/// Sessenta edições ao acaso. Devolve os fios.
+fn crowd(seed: u64) -> Vec<Vec<(i32, i32)>> {
+    let mut random = seed.wrapping_mul(88_172_645_463_325_252);
+    let mut below = |limit: i32| {
+        random ^= random << 13;
+        random ^= random >> 7;
+        random ^= random << 17;
+        i32::try_from(random % u64::try_from(limit).unwrap()).unwrap()
+    };
+    let mut editor = Editor::new(check(Document::default()).unwrap(), Uuid::new_v4 as fn() -> Uuid);
+    for step in 0..60 {
+        let components = document(&editor).components().iter();
+        let mut known: Vec<_> = components
+            .map(|(id, c)| (c.label.as_str().to_owned(), id.as_str().to_owned()))
+            .collect();
+        known.sort();
+        let count = i32::try_from(known.len()).unwrap();
+        let mut pick = || known[usize::try_from(below(count)).unwrap()].1.clone();
+        let edit = if count < 2 {
+            insert("lamp.pilot", &format!("H{}", 10 + step), below(26), below(18))
+        } else {
+            let (one, other) = (pick(), pick());
+            match below(5) {
+                0 | 1 => {
+                    let mut end = || if below(2) == 0 { "X1" } else { "X2" };
+                    let (from, to) = (terminal(&one, end()), terminal(&other, end()));
+                    Edit::Connect { from, to, points: vec![] }
+                }
+                2 | 3 => shift(&one, below(13) - 6, below(13) - 6),
+                _ => insert("lamp.pilot", &format!("H{}", 10 + step), below(26), below(18)),
+            }
+        };
+        let before = editor.document().clone();
+        if editor.edit(&edit).is_err() {
+            assert_eq!(editor.document(), &before);
+        }
+        assert_readable(document(&editor));
+    }
+    let mut lines: Vec<_> =
+        document(&editor).wires().values().map(|wire| line(document(&editor), wire)).collect();
+    lines.sort();
+    lines
 }

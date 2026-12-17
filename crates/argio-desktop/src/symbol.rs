@@ -64,6 +64,11 @@ impl Pen<'_> {
         self.painter.line(points.iter().map(|at| self.place(*at)).collect(), self.stroke);
     }
 
+    fn thick(&self, points: &[(f32, f32)]) {
+        let stroke = Stroke::new(self.stroke.width * 2.2, self.stroke.color);
+        Self { stroke, ..*self }.line(points);
+    }
+
     fn dashed(&self, from: (f32, f32), to: (f32, f32)) {
         let dash = (self.view.scale() * 0.2).max(2.0);
         let path = [self.place(from), self.place(to)];
@@ -99,15 +104,15 @@ fn source(pen: &Pen<'_>) {
     pen.line(&[(0.0, -2.0), (0.0, -0.25)]);
     pen.line(&[(0.0, 2.0), (0.0, 0.25)]);
     pen.line(&[(-1.0, -0.25), (1.0, -0.25)]);
-    let thick = Pen { stroke: Stroke::new(pen.stroke.width * 2.2, pen.stroke.color), ..*pen };
-    thick.line(&[(-0.5, 0.25), (0.5, 0.25)]);
+    pen.thick(&[(-0.5, 0.25), (0.5, 0.25)]);
     pen.line(&[(0.4, -1.1), (1.0, -1.1)]);
     pen.line(&[(0.7, -1.4), (0.7, -0.8)]);
     pen.line(&[(0.4, 1.1), (1.0, 1.1)]);
 }
 
 /// O contato aberto tem a lâmina afastada. O normalmente fechado tem um batente, que a lâmina toca
-/// em repouso.
+/// em repouso. Fechada por acionamento, a lâmina do normalmente aberto ficaria igual a um fio, e por
+/// isso é mais grossa.
 fn contact(pen: &Pen<'_>, rest: ContactState, closed: bool) {
     pen.line(&[(0.0, 2.0), (0.0, 0.8)]);
     let tip = match (rest, closed) {
@@ -116,7 +121,12 @@ fn contact(pen: &Pen<'_>, rest: ContactState, closed: bool) {
         (ContactState::Closed, true) => (0.62, -1.0),
         (ContactState::Closed, false) => (1.15, -0.45),
     };
-    pen.line(&[(0.0, 0.8), tip]);
+    let blade = [(0.0, 0.8), tip];
+    if rest == ContactState::Open && closed {
+        pen.thick(&blade)
+    } else {
+        pen.line(&blade)
+    }
     match rest {
         ContactState::Open => pen.line(&[(0.0, -2.0), (0.0, -0.8)]),
         ContactState::Closed => pen.line(&[(0.0, -2.0), (0.0, -0.8), (0.7, -0.8)]),
