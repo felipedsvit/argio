@@ -1,12 +1,13 @@
 use crate::Halt;
-use crate::compiler::{Circuit, Driver};
+use crate::compiler::{Circuit, Driver, Switch};
 use crate::network::{Nets, edges_between};
 use argio_catalog::ContactState;
 use argio_domain::ComponentId;
 use std::collections::BTreeSet;
 
-/// Cargas ativas e o próximo estado das bobinas para uma configuração de contatos.
+/// Chaves fechadas, cargas ativas e o próximo estado das bobinas para uma configuração.
 pub(crate) struct Evaluation {
+    pub(crate) switches: Vec<bool>,
     pub(crate) loads: Vec<bool>,
     pub(crate) coils: Vec<bool>,
 }
@@ -17,18 +18,18 @@ pub(crate) fn evaluate(
     pressed: &BTreeSet<ComponentId>,
     coils: &[bool],
 ) -> Result<Evaluation, Halt> {
-    let closed = || {
-        circuit.switches.iter().filter(|s| {
-            let acted = match s.driver {
-                Driver::Button => pressed.contains(&s.id),
-                Driver::Coil(coil) => coils[coil],
-            };
-            match s.rest {
-                ContactState::Open => acted,
-                ContactState::Closed => !acted,
-            }
-        })
+    let is_closed = |switch: &Switch| {
+        let acted = match switch.driver {
+            Driver::Button => pressed.contains(&switch.id),
+            Driver::Coil(coil) => coils[coil],
+        };
+        match switch.rest {
+            ContactState::Open => acted,
+            ContactState::Closed => !acted,
+        }
     };
+    let switches: Vec<_> = circuit.switches.iter().map(is_closed).collect();
+    let closed = || circuit.switches.iter().zip(&switches).filter(|(_, on)| **on).map(|(s, _)| s);
     let mut nets = Nets::new(circuit.nets);
     for switch in closed() {
         nets.union(switch.nets.0, switch.nets.1);
@@ -60,13 +61,10 @@ pub(crate) fn evaluate(
             next[coil] = active;
         }
     }
-    Ok(Evaluation { loads, coils: next })
+    Ok(Evaluation { switches, loads, coils: next })
 }
 
-fn short_path<'a>(
-    circuit: &Circuit,
-    closed: impl Iterator<Item = &'a crate::compiler::Switch>,
-) -> Vec<ComponentId> {
+fn short_path<'a>(circuit: &Circuit, closed: impl Iterator<Item = &'a Switch>) -> Vec<ComponentId> {
     let (positive, negative) = circuit.poles;
     if positive == negative {
         return Vec::new();

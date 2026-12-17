@@ -1,0 +1,70 @@
+use crate::editor::{Edit, EditError};
+use argio_domain::ComponentId;
+use argio_simulation::{Blocker, Halt};
+use std::collections::BTreeSet;
+
+/// Dispositivo que mantém um botão pressionado.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Origin {
+    /// Mouse, toque ou caneta.
+    Pointer,
+    /// Teclado.
+    Keyboard,
+}
+
+/// Tudo o que uma interface pode pedir ao projeto aberto.
+///
+/// Cada acionamento é um evento do motor. Se não mudar o conjunto de botões pressionados, não tem
+/// efeito.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// Aplica uma edição. Recusada durante a simulação.
+    Edit(Edit),
+    /// Desfaz a última edição, se houver. Recusada durante a simulação.
+    Undo,
+    /// Refaz a última edição desfeita, se houver. Recusada durante a simulação.
+    Redo,
+    /// Inicia a simulação com todos os botões soltos.
+    Start,
+    /// Encerra a simulação e descarta os estados. Sem simulação, não tem efeito.
+    Stop,
+    /// Pressiona um botão. Se estiver travado, a trava é desfeita e só as origens o mantêm.
+    Press(ComponentId, Origin),
+    /// Solta um botão. Ele continua pressionado se outra origem ou a trava o mantiver.
+    ///
+    /// Sem simulação, não tem efeito: ela pode ter terminado com o botão ainda pressionado.
+    Release(ComponentId, Origin),
+    /// Trava um botão pressionado, ou desfaz a trava.
+    ToggleLock(ComponentId),
+    /// Solta, em um único evento, todos os botões não travados. Usada quando a janela perde o foco.
+    ReleaseUnlocked,
+    /// Deixa pressionados exatamente estes botões, em um único evento.
+    ///
+    /// Destina-se a quem não tem ponteiro nem teclado, como a linha de comando. Os botões ficam
+    /// travados.
+    Hold(BTreeSet<ComponentId>),
+}
+
+/// Motivo pelo qual uma ação não foi concluída.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum ActionError {
+    /// A edição foi recusada.
+    #[error(transparent)]
+    Edit(#[from] EditError),
+    /// A ação exige parar a simulação.
+    #[error("not available while the simulation is running")]
+    Running,
+    /// A ação exige uma simulação em execução.
+    #[error("the simulation is not running")]
+    NotRunning,
+    /// O componente não existe ou não é um botão.
+    #[error("component {0} is not a button")]
+    NotAButton(ComponentId),
+    /// O esquema tem impedimentos e a simulação não começou.
+    #[error("the schematic is not ready to be simulated")]
+    Blocked(Vec<Blocker>),
+    /// A simulação foi encerrada, ao iniciar ou por este acionamento. A edição está liberada.
+    #[error(transparent)]
+    Halted(#[from] Halt),
+}

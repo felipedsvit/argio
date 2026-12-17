@@ -126,7 +126,13 @@ Shift+clique trava um botão. Quando a janela perde o foco ou o ponteiro é solt
 
 A aplicação mantém, para cada botão, o conjunto de origens ativas (ponteiro, teclado e trava). O botão está pressionado enquanto o conjunto não for vazio, e o motor só recebe evento quando esse resultado muda. As ações de simulação e de preferência de idioma ficam fora do histórico de edição.
 
-**Edições** — Enquanto não há simulação na aplicação, o módulo `editor` expõe `enum Edit`, com uma variante por operação, e `Editor`, que reúne o documento e o histórico. `Action` vai envolver `Edit`, desfazer, refazer e os acionamentos. Cada `Edit` é planejado em um rascunho, que guarda só as diferenças e gera um único `Change`.
+`Project` reúne o editor e a simulação. `Project::perform` recebe uma `Action` e é o único caminho para alterar o projeto aberto, de modo que o bloqueio da edição durante a simulação fica em um só lugar.
+
+- **Trava** — Um clique ou tecla comum em um botão travado desfaz a trava. Ele continua pressionado enquanto alguma origem o mantiver.
+- **Fim por diagnóstico** — Um curto, uma série ou uma oscilação encerra a simulação e libera a edição na própria ação. Soltar um botão depois disso não tem efeito nem gera erro. Pressioná-lo sem simulação é recusado.
+- **Conjunto de botões** — `Action::Hold` define todos os botões pressionados em um único evento. Serve à linha de comando e ao MCP, que não têm ponteiro nem teclado.
+
+**Edições** — O módulo `editor` expõe `enum Edit`, com uma variante por operação, e `Editor`, que reúne o documento e o histórico. Cada `Edit` é planejado em um rascunho, que guarda só as diferenças e gera um único `Change`.
 
 - **Junção em um ponto** — Une todos os fios que passam pelo ponto e as junções que já estejam nele. Com um único fio, cria uma derivação. Sem fio, é recusada. Sobre um terminal, também: o fio deve ser ligado ao próprio terminal, para que o desenho não pareça unir o que está separado.
 - **Fio novo** — As pontas podem ser um terminal, uma junção ou um ponto. Em um ponto, vale a regra acima, e um lugar vazio recebe uma junção. Fios apenas cruzados no caminho continuam separados. Tudo ocupa uma etapa do histórico.

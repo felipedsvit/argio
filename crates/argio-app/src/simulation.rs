@@ -1,0 +1,93 @@
+use crate::actions::Origin;
+use argio_domain::ComponentId;
+use argio_simulation::{Circuit, Halt, Session, Warning};
+use std::collections::BTreeSet;
+
+/// O que mantém cada botão pressionado.
+#[derive(Clone, Default)]
+pub(crate) struct Held {
+    origins: BTreeSet<(ComponentId, Origin)>,
+    locked: BTreeSet<ComponentId>,
+}
+
+impl Held {
+    pub(crate) fn press(&mut self, id: &ComponentId, by: Origin) {
+        self.locked.remove(id);
+        self.origins.insert((id.clone(), by));
+    }
+
+    pub(crate) fn release(&mut self, id: &ComponentId, by: Origin) {
+        self.origins.remove(&(id.clone(), by));
+    }
+
+    pub(crate) fn toggle_lock(&mut self, id: &ComponentId) {
+        if !self.locked.remove(id) {
+            self.locked.insert(id.clone());
+        }
+    }
+
+    pub(crate) fn release_unlocked(&mut self) {
+        self.origins.clear();
+    }
+
+    pub(crate) fn hold(&mut self, buttons: &BTreeSet<ComponentId>) {
+        self.origins.clear();
+        self.locked.clone_from(buttons);
+    }
+
+    fn pressed(&self) -> BTreeSet<ComponentId> {
+        self.origins.iter().map(|(id, _)| id).chain(&self.locked).cloned().collect()
+    }
+}
+
+/// A simulação em execução, sempre em um estado estável. As listas saem em ordem de identificador.
+pub struct Simulation {
+    session: Session,
+    warnings: Vec<Warning>,
+    held: Held,
+    pressed: BTreeSet<ComponentId>,
+}
+
+impl Simulation {
+    pub(crate) fn start(circuit: Circuit) -> Result<Self, Halt> {
+        let warnings = circuit.warnings().to_vec();
+        let session = Session::start(circuit)?;
+        Ok(Self { session, warnings, held: Held::default(), pressed: BTreeSet::new() })
+    }
+
+    /// Muda o que mantém os botões pressionados. Só gera um evento se o conjunto deles mudar.
+    pub(crate) fn update(mut self, change: impl FnOnce(&mut Held)) -> Result<Self, Halt> {
+        change(&mut self.held);
+        let pressed = self.held.pressed();
+        if pressed != self.pressed {
+            self.session = self.session.press(&pressed)?;
+            self.pressed = pressed;
+        }
+        Ok(self)
+    }
+
+    /// Bobinas energizadas e lâmpadas acesas.
+    pub fn active(&self) -> impl Iterator<Item = &ComponentId> {
+        self.session.active()
+    }
+
+    /// Contatos e botões fechados.
+    pub fn closed(&self) -> impl Iterator<Item = &ComponentId> {
+        self.session.closed()
+    }
+
+    /// Botões pressionados, inclusive os travados.
+    pub fn pressed(&self) -> &BTreeSet<ComponentId> {
+        &self.pressed
+    }
+
+    /// Botões travados.
+    pub fn locked(&self) -> &BTreeSet<ComponentId> {
+        &self.held.locked
+    }
+
+    /// Situações suspeitas do esquema, que não impedem a simulação.
+    pub fn warnings(&self) -> &[Warning] {
+        &self.warnings
+    }
+}

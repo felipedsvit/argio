@@ -12,9 +12,9 @@ workspace = true
 [dependencies]
 argio-catalog.workspace = true
 argio-domain.workspace = true
+argio-simulation.workspace = true
 thiserror.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-argio-simulation.workspace = true
 argio-storage.workspace = true

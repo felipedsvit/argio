@@ -10,6 +10,7 @@ pub struct Session {
     circuit: Circuit,
     coils: Vec<bool>,
     loads: Vec<bool>,
+    switches: Vec<bool>,
 }
 
 impl Session {
@@ -20,7 +21,7 @@ impl Session {
     /// [`Halt`] se o repouso já tiver curto, cargas em série ou não estabilizar.
     pub fn start(circuit: Circuit) -> Result<Self, Halt> {
         let coils = vec![false; circuit.coils.len()];
-        Self { circuit, coils, loads: Vec::new() }.press(&BTreeSet::new())
+        Self { circuit, coils, loads: vec![], switches: vec![] }.press(&BTreeSet::new())
     }
 
     /// Aplica em um único evento o conjunto completo de botões pressionados.
@@ -37,6 +38,7 @@ impl Session {
             let next = evaluate(&self.circuit, pressed, &self.coils)?;
             if next.coils == self.coils {
                 self.loads = next.loads;
+                self.switches = next.switches;
                 return Ok(self);
             }
             seen.insert(pack(&self.coils), step);
@@ -52,6 +54,12 @@ impl Session {
     /// Bobinas energizadas e lâmpadas acesas, em ordem de identificador.
     pub fn active(&self) -> impl Iterator<Item = &ComponentId> {
         self.circuit.loads.iter().zip(&self.loads).filter(|(_, on)| **on).map(|(load, _)| &load.id)
+    }
+
+    /// Contatos e botões fechados, em ordem de identificador.
+    pub fn closed(&self) -> impl Iterator<Item = &ComponentId> {
+        let switches = self.circuit.switches.iter().zip(&self.switches);
+        switches.filter(|(_, on)| **on).map(|(switch, _)| &switch.id)
     }
 
     /// Bobinas cujo estado varia dentro do ciclo iniciado no passo `first`.

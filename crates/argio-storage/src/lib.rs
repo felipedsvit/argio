@@ -1,6 +1,6 @@
 //! Projetos `.aio` em disco (ADR-005).
 //!
-//! - [`read`] e [`write`] convertem entre bytes e [`argio_domain::Document`].
+//! - [`read`] e [`write()`] convertem entre bytes e [`argio_domain::Document`].
 //! - [`open`] e [`save`] trabalham com arquivos. A gravação é atômica, guarda a versão anterior em
 //!   `.bak` e percebe alterações feitas por outro programa.
 //! - [`RecoverySession`] e [`abandoned`] cuidam das cópias de recuperação.

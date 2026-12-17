@@ -10,6 +10,7 @@
 )]
 
 use argio_app::editor::{Edit, Editor, Selection};
+use argio_app::{Action, ActionError, Origin, Project};
 use argio_catalog::{CatalogError, CheckedDocument, check};
 use argio_domain::{
     Component, ComponentId, Document, DomainError, Endpoint, Point, Rotation, Wire,
@@ -121,6 +122,29 @@ fn editor(document: CheckedDocument) -> Editor<impl FnMut() -> Uuid> {
     })
 }
 
+/// Executa ações em um projeto com a simulação já iniciada.
+fn perform(document: &CheckedDocument, actions: &[Action]) -> Project<fn() -> Uuid> {
+    let mut project: Project<fn() -> Uuid> = Project::new(document.clone(), Uuid::new_v4);
+    for action in [Action::Start].iter().chain(actions) {
+        project.perform(action).unwrap();
+    }
+    project
+}
+
+fn press(id: &str, by: Origin) -> Action {
+    Action::Press(cid(id), by)
+}
+
+fn release(id: &str, by: Origin) -> Action {
+    Action::Release(cid(id), by)
+}
+
+/// Bobinas energizadas e lâmpadas acesas do projeto em simulação.
+fn lit(project: &Project<fn() -> Uuid>) -> String {
+    let simulation = project.simulation().expect("a simulação deveria continuar");
+    simulation.active().map(ComponentId::as_str).collect::<Vec<_>>().join(" ")
+}
+
 fn only(id: &str) -> Selection {
     Selection { components: [cid(id)].into(), ..Selection::default() }
 }
@@ -202,6 +226,34 @@ fn ca_08_faults_that_appear_on_a_button_end_the_session() {
     );
     assert_eq!(run(&series, &[]), active(""));
     assert_eq!(run(&series, &["s1"]), Err(Halt::Series(ids("h1 h2"))));
+    let mut project = perform(&series, &[]);
+    let rename = Action::Edit(Edit::Rename { id: cid("h1"), label: "H9".try_into().unwrap() });
+    assert_eq!(project.perform(&rename), Err(ActionError::Running));
+    let halted = project.perform(&press("s1", Origin::Pointer));
+    assert_eq!(halted, Err(ActionError::Halted(Halt::Series(ids("h1 h2")))));
+    assert!(project.simulation().is_none());
+    project.perform(&release("s1", Origin::Pointer)).unwrap();
+    project.perform(&rename).unwrap();
+}
+
+/// Falta a parte da interface: converter Shift+clique e a perda de foco nestas ações.
+#[test]
+fn ca_09_locked_button_survives_the_loss_of_focus() {
+    let lamps = schematic(
+        &[SOURCE, ("h1", LAMP, ""), ("h2", LAMP, ""), ("s1", PUSH, ""), ("s2", PUSH, "")],
+        &["v.+ s1.1 s2.1", "s1.2 h1.X1", "s2.2 h2.X1", "h1.X2 h2.X2 v.-"],
+    );
+    let lock = Action::ToggleLock(cid("s1"));
+    let mut project = perform(&lamps, &[lock, press("s2", Origin::Pointer)]);
+    assert_eq!(lit(&project), "h1 h2");
+    project.perform(&Action::ReleaseUnlocked).unwrap();
+    assert_eq!(lit(&project), "h1");
+    assert_eq!(*project.simulation().unwrap().locked(), [cid("s1")].into());
+    // Um novo clique desfaz a trava.
+    project.perform(&press("s1", Origin::Pointer)).unwrap();
+    assert_eq!(lit(&project), "h1");
+    project.perform(&release("s1", Origin::Pointer)).unwrap();
+    assert_eq!(lit(&project), "");
 }
 
 /// Falta a parte visual: a mensagem deve citar a corrida entre relés.
@@ -222,7 +274,7 @@ fn ca_10_cross_interlock_on_one_button_has_no_stable_state() {
     assert_eq!(run(&interlock, &["s1"]), Err(Halt::Oscillation(ids("k1 k2"))));
 }
 
-/// Falta a parte da aplicação: transformar a perda de foco em um único evento.
+/// Falta a parte da interface: converter a perda de foco em `Action::ReleaseUnlocked`.
 #[test]
 fn ca_17_focus_loss_releases_together() {
     assert_eq!(run(&seal(), &["s1", "s0 s1"]), active(""));
@@ -230,6 +282,14 @@ fn ca_17_focus_loss_releases_together() {
     // Soltar em dois eventos daria outro resultado quando S0 é solto primeiro.
     assert_eq!(run(&seal(), &["s1", "s0 s1", "s1", ""]), active("h1 k1"));
     assert_eq!(run(&seal(), &["s1", "s0 s1", "s0", ""]), active(""));
+    let held = [press("s1", Origin::Pointer), press("s0", Origin::Keyboard)];
+    let mut project = perform(&seal(), &held);
+    project.perform(&Action::ReleaseUnlocked).unwrap();
+    assert_eq!(lit(&project), "");
+    assert!(project.simulation().unwrap().pressed().is_empty());
+    let again = [press("s1", Origin::Pointer), release("s1", Origin::Pointer)];
+    again.iter().for_each(|action| drop(project.perform(action).unwrap()));
+    assert_eq!(lit(&project), "h1 k1");
 }
 
 #[test]
@@ -247,6 +307,21 @@ fn ca_18_pending_link_opens_but_wrong_links_are_refused() {
         read(with("\"params\": {}, \"coil\": \"zz\"").as_bytes()),
         Err(ReadError::Domain(DomainError::UnknownComponent(id))) if id == cid("zz")
     ));
+}
+
+/// Falta a parte da interface: converter tecla e clique nestas ações.
+#[test]
+fn ca_23_button_stays_pressed_until_every_origin_releases_it() {
+    let reference = reference(NO);
+    let mut project = perform(&reference, &[press("s1", Origin::Keyboard)]);
+    for (action, expected) in [
+        (press("s1", Origin::Pointer), "h1 k1"),
+        (release("s1", Origin::Pointer), "h1 k1"),
+        (release("s1", Origin::Keyboard), ""),
+    ] {
+        project.perform(&action).unwrap();
+        assert_eq!(lit(&project), expected, "{action:?}");
+    }
 }
 
 /// Falta a parte visual: arrastar com o ponteiro.
