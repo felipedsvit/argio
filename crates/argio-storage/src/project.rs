@@ -1,6 +1,6 @@
 //! Abertura e salvamento de um arquivo de projeto.
 
-use crate::atomic_write::{create, replace};
+use crate::atomic_write::{create, replace, replace_with, writable};
 use crate::disk::Disk;
 use crate::fingerprint::Fingerprint;
 use crate::format::{self, MAX_BYTES, ReadError, WriteError};
@@ -115,7 +115,10 @@ pub fn save<D: Disk>(
         // Um link no lugar da cópia é substituído, e não seguido: ele poderia levar a gravação para
         // fora da pasta do projeto.
         let backup = backup_path(&target);
-        unconfirmed = replace(disk, &backup, &previous).map_err(SaveError::Backup)?;
+        // Com as permissões do projeto: um que seja privado não pode ter uma cópia legível.
+        let permissions = writable(disk, &target)?;
+        unconfirmed =
+            replace_with(disk, &backup, &previous, permissions).map_err(SaveError::Backup)?;
     }
     let target_unconfirmed = if expected == Expected::Absent {
         create(disk, &target, &bytes).map_err(|error| {

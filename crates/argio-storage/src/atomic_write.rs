@@ -1,6 +1,7 @@
 //! Gravação atômica: o destino contém o conteúdo antigo ou o novo, nunca uma mistura.
 
 use crate::disk::Disk;
+use std::fs::Permissions;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -23,7 +24,18 @@ pub(crate) fn replace<D: Disk>(
     target: &Path,
     bytes: &[u8],
 ) -> io::Result<Option<io::Error>> {
-    put(disk, target, bytes, D::rename)
+    put(disk, target, bytes, writable(disk, target)?, D::rename)
+}
+
+/// Como [`replace`], com as permissões informadas no lugar das do destino.
+pub(crate) fn replace_with<D: Disk>(
+    disk: &D,
+    target: &Path,
+    bytes: &[u8],
+    permissions: Option<Permissions>,
+) -> io::Result<Option<io::Error>> {
+    writable(disk, target)?;
+    put(disk, target, bytes, permissions, D::rename)
 }
 
 /// Como [`replace`], para um destino que não pode existir.
@@ -36,19 +48,29 @@ pub(crate) fn create<D: Disk>(
     target: &Path,
     bytes: &[u8],
 ) -> io::Result<Option<io::Error>> {
-    put(disk, target, bytes, D::rename_new)
+    put(disk, target, bytes, None, D::rename_new)
+}
+
+/// As permissões de um arquivo que pode ser substituído, ou `None` se ele não existir.
+///
+/// # Errors
+///
+/// [`io::ErrorKind::PermissionDenied`] se for somente leitura.
+pub(crate) fn writable<D: Disk>(disk: &D, target: &Path) -> io::Result<Option<Permissions>> {
+    let permissions = disk.permissions(target)?;
+    if permissions.as_ref().is_some_and(Permissions::readonly) {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "the file is read-only"));
+    }
+    Ok(permissions)
 }
 
 fn put<D: Disk>(
     disk: &D,
     target: &Path,
     bytes: &[u8],
+    permissions: Option<Permissions>,
     rename: impl Fn(&D, &Path, &Path) -> io::Result<()>,
 ) -> io::Result<Option<io::Error>> {
-    let permissions = disk.permissions(target)?;
-    if permissions.as_ref().is_some_and(std::fs::Permissions::readonly) {
-        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "the file is read-only"));
-    }
     let folder = match target.parent() {
         Some(folder) if !folder.as_os_str().is_empty() => folder,
         _ => Path::new("."),

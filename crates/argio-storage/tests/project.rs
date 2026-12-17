@@ -70,6 +70,7 @@ fn ca_28_read_only_file_should_be_refused() {
         matches!(&error, SaveError::Io(error) if error.kind() == io::ErrorKind::PermissionDenied)
     );
     assert_eq!(fs::read_to_string(&path).unwrap(), SEAL);
+    assert_eq!(folder.names(), ["selo.aio"]);
     // O Windows não apaga arquivos somente leitura junto com a pasta.
     fs::set_permissions(&path, writable).unwrap();
 }
@@ -175,16 +176,7 @@ fn failure_while_creating_should_leave_nothing_behind() {
             assert!(folder.names().is_empty(), "{step}: {:?}", folder.names());
         }
     }
-    let expected = [
-        "create_new",
-        "permissions",
-        "read",
-        "rename_new",
-        "resolve",
-        "sync",
-        "sync_folder",
-        "write",
-    ];
+    let expected = ["create_new", "read", "rename_new", "resolve", "sync", "sync_folder", "write"];
     assert_eq!(steps, BTreeSet::from(expected));
 }
 
@@ -249,6 +241,24 @@ mod unix {
         fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
         let _ = save(&RealDisk, &path, &seal_without_wires(1), Expected::Anything).unwrap();
         assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o640);
+    }
+
+    /// A versão anterior também é o projeto da pessoa.
+    #[test]
+    fn previous_version_should_be_as_private_as_the_project() {
+        let folder = Folder::new();
+        let path = folder.join("selo.aio");
+        let backup = backup_path(&path);
+        let mode =
+            |path: &std::path::Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        fs::write(&path, SEAL).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        let _ = save(&RealDisk, &path, &seal_without_wires(1), Expected::Anything).unwrap();
+        assert_eq!(mode(&backup), 0o600);
+        // Uma cópia feita antes de o projeto se tornar privado também deixa de ser legível.
+        fs::set_permissions(&backup, fs::Permissions::from_mode(0o644)).unwrap();
+        let _ = save(&RealDisk, &path, &seal_without_wires(2), Expected::Anything).unwrap();
+        assert_eq!(mode(&backup), 0o600);
     }
 
     #[test]
