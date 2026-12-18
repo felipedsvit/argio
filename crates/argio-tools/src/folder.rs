@@ -154,9 +154,15 @@ impl Desk {
         if fs::symlink_metadata(&path).is_ok() {
             return self.existing(text);
         }
-        let parent = path.parent().and_then(|parent| self.allowed(parent));
-        match (parent, path.file_name()) {
+        let Some(parent) = path.parent() else {
+            return Err(outside());
+        };
+        match (self.allowed(parent), path.file_name()) {
             (Some(parent), Some(name)) => Ok(parent.join(name)),
+            (None, Some(_)) if fs::symlink_metadata(parent).is_err() => Err(Problem::new(
+                Code::FileMissing,
+                "the folder of this path does not exist in the allowed folder",
+            )),
             _ => Err(outside()),
         }
     }

@@ -131,7 +131,8 @@ fn ca_33_paths_outside_the_folder_should_be_refused() {
         assert_eq!(code, "not_a_project_file", "{path}");
     }
     assert_eq!(refusal(&mut desk, "open", json!({ "path": "nada.aio" })), "file_missing");
-    assert_eq!(refusal(&mut desk, "save", json!({ "path": "nada/a.aio" })), "outside_folder");
+    // A pasta do destino não existe dentro da pasta permitida: não é uma saída da pasta.
+    assert_eq!(refusal(&mut desk, "save", json!({ "path": "nada/a.aio" })), "file_missing");
     assert_eq!(folder.files(), before);
 }
 
