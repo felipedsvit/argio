@@ -5,6 +5,7 @@ pub mod reader;
 
 use crate::i18n::Texts;
 use crate::symbol::{self, Ink, RenderMode, State};
+use crate::tint;
 use crate::view::{self, Hit, Spot, View, Xy, vec};
 use argio_app::editor::{Anchor, Edit, Selection, suggest_label};
 use argio_app::model::{
@@ -164,6 +165,7 @@ struct Palette {
     accent: Color32,
     problem: Color32,
     active: Color32,
+    dark: bool,
 }
 
 /// A cor do que está em foco ou selecionado.
@@ -179,6 +181,7 @@ impl Palette {
             grid: visuals.weak_text_color().gamma_multiply(0.18),
             accent: accent(visuals),
             problem: visuals.error_fg_color,
+            dark: visuals.dark_mode,
             active: if visuals.dark_mode {
                 Color32::from_rgb(150, 95, 0)
             } else {
@@ -553,7 +556,7 @@ impl Canvas {
         self.paint_grid(&painter, &palette);
         if project.simulation().is_some() {
             let document = project.editor().document().document();
-            self.paint_wires(&painter, &palette, document);
+            self.paint_wires(&painter, &palette, document, texts);
             self.paint_components(&painter, &palette, document, project.simulation(), texts);
             let over = response.hover_pos().and_then(|at| button_at(document, &self.view, at));
             if over.is_some() {
@@ -578,7 +581,7 @@ impl Canvas {
                 Some(_) | None => None,
             };
             let document = shown.as_ref().unwrap_or(base.document());
-            self.paint_wires(&painter, &palette, document);
+            self.paint_wires(&painter, &palette, document, texts);
             self.paint_components(&painter, &palette, document, None, texts);
             if let Some(edit) = planned.filter(|_| shown.is_none()) {
                 let color = if live { palette.problem } else { palette.accent };
@@ -598,7 +601,7 @@ impl Canvas {
     /// Mostra onde ficaria o que não pode ser mostrado pronto.
     fn paint_outline(&self, painter: &Painter, color: Color32, document: &Document, edit: &Edit) {
         let stroke = Stroke::new(2.0, color);
-        let ink = Ink { line: color, active: color };
+        let ink = Ink { line: color, active: color, dark: false };
         if let Edit::Move { selection, dx, dy } = edit {
             for component in
                 selection.components.iter().filter_map(|id| document.components().get(id))
@@ -609,7 +612,8 @@ impl Canvas {
             }
         } else if let Edit::Insert { kind, label, at, rotation } = edit {
             let (kind, label) = (kind.clone(), label.clone());
-            let ghost = Component { kind, label, at: *at, rotation: *rotation, coil: None };
+            let (at, rotation) = (*at, *rotation);
+            let ghost = Component { kind, label, at, rotation, coil: None, color: None };
             symbol::draw(painter, &self.view, &ghost, RenderMode::Editor, ink);
         } else if let (Edit::Connect { points, .. }, Tool::Wire(Some(draft))) = (edit, &self.tool) {
             let line = [draft.start].into_iter().chain(points.iter().map(|at| (at.x(), at.y())));
@@ -638,7 +642,26 @@ impl Canvas {
         }
     }
 
-    fn paint_wires(&self, painter: &Painter, palette: &Palette, document: &Document) {
+    /// A sigla do condutor, no meio do trecho mais longo do fio. A cor não basta para distingui-lo.
+    fn paint_mark(&self, painter: &Painter, palette: &Palette, line: &[Xy], mark: &str) {
+        let size = self.view.scale() * 0.7;
+        let length = |pair: &&[Xy]| (pair[1].0 - pair[0].0).abs() + (pair[1].1 - pair[0].1).abs();
+        let Some(longest) = line.windows(2).max_by_key(length) else { return };
+        if size < 6.0 || length(&longest) < 2 {
+            return;
+        }
+        let middle = (vec(longest[0]) + vec(longest[1])) / 2.0;
+        let (horizontal, at) = (longest[0].1 == longest[1].1, self.view.to_screen(middle));
+        let (align, shift) = if horizontal {
+            (Align2::CENTER_BOTTOM, vec2(0.0, -2.0))
+        } else {
+            (Align2::LEFT_CENTER, vec2(4.0, 0.0))
+        };
+        let font = FontId::proportional(size.clamp(9.0, 18.0));
+        painter.text(at + shift, align, mark, font, palette.weak);
+    }
+
+    fn paint_wires(&self, painter: &Painter, palette: &Palette, document: &Document, texts: Texts) {
         let width = (self.view.scale() * 0.1).clamp(1.0, 3.0);
         let mut degree: BTreeMap<&Endpoint, usize> = BTreeMap::new();
         for (id, wire) in document.wires() {
@@ -646,11 +669,17 @@ impl Canvas {
                 *degree.entry(end).or_default() += 1;
             }
             let selected = self.selection.wires.contains(id);
-            let color = if selected { palette.accent } else { palette.line };
+            let kind = wire.conductor.as_ref().map(|conductor| conductor.as_str());
+            let tint =
+                kind.and_then(tint::conductor_index).and_then(|i| tint::conductor(i, palette.dark));
+            let color = if selected { palette.accent } else { tint.unwrap_or(palette.line) };
             let stroke = Stroke::new(if selected { width * 2.0 } else { width }, color);
-            let line =
-                view::line(document, wire).into_iter().map(|at| self.view.to_screen(vec(at)));
+            let points = view::line(document, wire);
+            let line = points.iter().map(|at| self.view.to_screen(vec(*at)));
             painter.line(line.collect(), stroke);
+            if let Some(kind) = kind {
+                self.paint_mark(painter, palette, &points, texts.conductor_mark(kind));
+            }
         }
         let radius = (self.view.scale() * 0.22).clamp(2.0, 7.0);
         // Dois fios em um terminal estão ligados entre si, como em uma junção.
@@ -701,7 +730,7 @@ impl Canvas {
             } else if self.selection.components.contains(id) {
                 frame(palette.accent, 2.0);
             }
-            let ink = Ink { line: palette.line, active: palette.active };
+            let ink = Ink { line: palette.line, active: palette.active, dark: palette.dark };
             let mode =
                 if running.is_on() { RenderMode::Simulation(state) } else { RenderMode::Editor };
             symbol::draw(painter, &self.view, component, mode, ink);
@@ -809,7 +838,24 @@ impl Canvas {
 }
 
 /// Texto abaixo do rótulo, e se ele aponta um problema.
+/// O que se escreve sob o rótulo: a sigla da cor, se o componente tem uma, e o estado.
 fn note(
+    document: &Document,
+    component: &Component,
+    state: State,
+    running: bool,
+    texts: Texts,
+) -> Option<(String, bool)> {
+    let state = state_note(document, component, state, running, texts);
+    let Some(color) = &component.color else { return state };
+    let mark = texts.color_mark(color.as_str());
+    match state {
+        Some((text, problem)) => Some((format!("{mark} {text}"), problem)),
+        None => Some((mark.to_owned(), false)),
+    }
+}
+
+fn state_note(
     document: &Document,
     component: &Component,
     state: State,

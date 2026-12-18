@@ -62,7 +62,7 @@ fn drawing(junctions: &[(&str, i32, i32)], wires: &[Line<'_>]) -> CheckedDocumen
     let junctions = junctions.iter().map(|&(id, x, y)| (jid(id), Junction { at: point(x, y) }));
     let wires = wires.iter().map(|&(id, from, to, points)| {
         let points = points.iter().map(|&(x, y)| point(x, y)).collect();
-        (wid(id), Wire { from: junction(from), to: junction(to), points })
+        (wid(id), Wire { from: junction(from), to: junction(to), points, conductor: None })
     });
     check(Document::new([], junctions, wires).unwrap()).unwrap()
 }
@@ -231,11 +231,13 @@ fn component_at_the_edge_should_come_back() {
         at: point(0, MAX_COORDINATE),
         rotation: Rotation::R0,
         coil: None,
+        color: None,
     };
     let wire = Wire {
         from: Endpoint::Terminal(cid("h"), "X2".try_into().unwrap()),
         to: junction("j"),
         points: vec![],
+        conductor: None,
     };
     let junctions = [(jid("j"), Junction { at: point(0, 0) })];
     let document = Document::new([(cid("h"), edge)], junctions, [(wid("w"), wire)]).unwrap();
@@ -352,7 +354,10 @@ fn ca_28_edit_over_the_limit_should_change_nothing() {
         let (from, to) = if i == 0 { ("t", "b") } else { ("l", "r") };
         // Só os dois primeiros passam pelo ponto (0, 0).
         let points = if i < 2 { vec![] } else { vec![point(-5, -9), point(5, -9)] };
-        (wid(&format!("w{i}")), Wire { from: junction(from), to: junction(to), points })
+        (
+            wid(&format!("w{i}")),
+            Wire { from: junction(from), to: junction(to), points, conductor: None },
+        )
     });
     let document = check(Document::new([], junctions, wires).unwrap()).unwrap();
     let mut editor = editor(document.clone());

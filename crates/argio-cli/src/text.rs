@@ -11,10 +11,15 @@ pub trait Text {
 impl Text for Vec<Kind> {
     fn text(&self) -> String {
         let mut out = String::new();
-        for Kind { key, role, terminals, rest } in self {
+        for Kind { key, role, terminals, rest, colors } in self {
             let rest = rest.map(|rest| format!("  {rest} at rest")).unwrap_or_default();
+            let colors = if colors.is_empty() {
+                String::new()
+            } else {
+                format!("  colors {}", colors.join(", "))
+            };
             let terminals = terminals.join(", ");
-            line(&mut out, format_args!("{key:<22} {role:<8} {terminals}{rest}"));
+            line(&mut out, format_args!("{key:<22} {role:<8} {terminals}{rest}{colors}"));
         }
         out
     }
@@ -26,9 +31,10 @@ impl Text for Description {
         title(&mut out, "Components", self.components.len());
         for component in &self.components {
             let coil = component.coil.as_ref().map(|coil| format!("  coil {coil}"));
+            let color = component.color.as_ref().map(|color| format!("  color {color}"));
             let at = component.at.map(|[x, y]| format!("  at {x},{y}"));
             let rotation = component.rotation.map(|degrees| format!("  rotated {degrees}"));
-            let extra = [coil, at, rotation].map(Option::unwrap_or_default).concat();
+            let extra = [coil, color, at, rotation].map(Option::unwrap_or_default).concat();
             line(&mut out, format_args!("  {:<8} {}{extra}", component.label, component.kind));
         }
         title(&mut out, "Connections", self.nets.len());
@@ -38,6 +44,15 @@ impl Text for Description {
         if !self.unconnected.is_empty() {
             title(&mut out, "Unconnected", self.unconnected.len());
             line(&mut out, format_args!("  {}", self.unconnected.join(", ")));
+        }
+        if !self.conductors.is_empty() {
+            title(&mut out, "Conductors", self.conductors.len());
+            for found in &self.conductors {
+                line(
+                    &mut out,
+                    format_args!("  {:<8} {}", found.conductor, found.terminals.join(", ")),
+                );
+            }
         }
         out
     }

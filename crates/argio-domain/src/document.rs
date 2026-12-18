@@ -181,12 +181,18 @@ mod tests {
             at: Point::new(0, 0).unwrap(),
             rotation: Rotation::R0,
             coil: coil.map(cid),
+            color: None,
         }
     }
 
     fn wire(from: &str, to: &str, points: usize) -> Wire {
         let end = |id: &str| Endpoint::Terminal(cid(id), "1".try_into().unwrap());
-        Wire { from: end(from), to: end(to), points: vec![Point::new(0, 0).unwrap(); points] }
+        Wire {
+            from: end(from),
+            to: end(to),
+            points: vec![Point::new(0, 0).unwrap(); points],
+            conductor: None,
+        }
     }
 
     fn sample() -> Document {

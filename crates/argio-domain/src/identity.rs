@@ -63,6 +63,14 @@ text_type!(
     |t| is_token(t, 16, b"+_.-")
 );
 text_type!(
+    /// Escolha de um componente ou de um fio, como a cor de uma lâmpada ou o tipo de condutor.
+    ///
+    /// O domínio aceita qualquer texto assim. O catálogo decide quais existem.
+    Choice,
+    InvalidChoice,
+    |t| is_token(t, 32, b"_-")
+);
+text_type!(
     /// Texto visível de um componente, como `K1`.
     ///
     /// Tem de 1 a 64 caracteres, sem caracteres de controle e sem espaços nas pontas.

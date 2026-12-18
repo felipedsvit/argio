@@ -228,6 +228,7 @@ impl Problem {
                     .about(document, [id])
             }
             DomainError::InvalidId
+            | DomainError::InvalidChoice
             | DomainError::InvalidTerminal
             | DomainError::DuplicateComponent(_)
             | DomainError::DuplicateJunction(_)
@@ -257,6 +258,15 @@ impl Problem {
             CatalogError::NotACoil { contact, target } => {
                 Self::new(Code::NotACoil, "the contact must be linked to a coil")
                     .about(document, [contact, target])
+            }
+            CatalogError::UnknownColor { id, color } => {
+                Self::new(Code::UnknownColor, "this component type has no such color")
+                    .about(document, [id])
+                    .detail(color.as_str())
+            }
+            CatalogError::UnknownConductor { conductor, .. } => {
+                Self::new(Code::UnknownConductor, "there is no such conductor type")
+                    .detail(conductor.as_str())
             }
             _ => Self::refused(),
         }

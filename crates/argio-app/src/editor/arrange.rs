@@ -92,6 +92,13 @@ impl<F: FnMut() -> Uuid> Draft<'_, F> {
                 }
             }
         }
+        for id in &wires {
+            let Some(wire) = self.wires.get(id) else { continue };
+            if let Some(conductor) = wire.conductor.clone() {
+                let ends = [wire.from.clone(), wire.to.clone()];
+                self.inherited.extend(ends.map(|end| (end, conductor.clone())));
+            }
+        }
         wires.iter().for_each(|id| self.wires.remove(id));
         junctions.iter().for_each(|id| self.junctions.remove(id));
         opened
@@ -218,13 +225,13 @@ impl<F: FnMut() -> Uuid> Draft<'_, F> {
                     Some(end) => end,
                     None => Endpoint::Junction(self.junction_at(Point::new(last.0, last.1)?)?),
                 };
-                self.add_wire(Wire { from, to, points: inner(&path)? })?;
+                self.add_wire(Wire { from, to, points: inner(&path)?, conductor: None })?;
             } else {
                 // Sem caminho livre, a ligação vale mais que o desenho.
                 let (from, to) = (reached.ends[0].clone(), other.ends[0].clone());
                 let (a, b) = (self.position(&from)?, self.position(&to)?);
                 let points = Point::new(b.0, a.1).into_iter().collect();
-                self.add_wire(Wire { from, to, points })?;
+                self.add_wire(Wire { from, to, points, conductor: None })?;
             }
         }
     }

@@ -8,7 +8,14 @@ use argio_app::model::{
 
 fn sample(key: &str, rotation: Rotation) -> Component {
     let label = Label::try_from("X").unwrap();
-    Component { kind: TypeKey::from(key), label, at: Point::default(), rotation, coil: None }
+    Component {
+        kind: TypeKey::from(key),
+        label,
+        at: Point::default(),
+        rotation,
+        coil: None,
+        color: None,
+    }
 }
 
 /// Todo terminal fica sobre o desenho, e dois terminais nunca ficam no mesmo ponto.

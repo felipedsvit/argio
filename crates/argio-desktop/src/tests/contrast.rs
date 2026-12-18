@@ -3,6 +3,7 @@
 use super::languages::tour;
 use super::*;
 use crate::i18n::Language;
+use eframe::egui::epaint::ColorMode;
 use eframe::egui::{Color32, Rect, Stroke, Theme, vec2};
 use std::collections::BTreeSet;
 
@@ -88,6 +89,15 @@ impl Paint {
                 let what = format!("“{}” {color:?} em {below:?}", text.galley.text());
                 self.texts.push((what, found, area));
             }
+        } else if let Shape::Path(path) = shape
+            && let ColorMode::Solid(color) = path.stroke.color
+        {
+            // Os fios e os símbolos são linhas de vários pontos.
+            for pair in path.points.windows(2) {
+                let area = Rect::from_two_pos(pair[0], pair[1]);
+                // No meio do trecho, longe das bolinhas dos terminais.
+                self.line("fio", color, path.stroke.width, area, pair[0].lerp(pair[1], 0.5));
+            }
         } else if let Shape::LineSegment { points, stroke } = shape {
             let area = Rect::from_two_pos(points[0], points[1]);
             self.line("traço", stroke.color, stroke.width, area, points[0]);
@@ -154,6 +164,51 @@ fn texts_and_symbols_should_have_enough_contrast_in_both_themes() {
         });
     }
     assert!(low.is_empty(), "{low:#?}");
+}
+
+/// CA-58, parte da janela: as cores dos sinalizadores acesos e dos condutores, e as siglas que as
+/// acompanham, têm contraste nos dois temas.
+#[test]
+fn ca_58_colors_and_marks_should_have_enough_contrast_in_both_themes() {
+    for theme in [Theme::Dark, Theme::Light] {
+        for running in [false, true] {
+            let mut screen = colored();
+            screen.harness.ctx.set_theme(theme);
+            if running {
+                screen.press("Simular");
+            }
+            screen.harness.run();
+            let paint = Paint::of(&screen);
+            let canvas = screen.harness.state().canvas().area();
+            let texts = screen.harness.state().texts();
+            let marks = ["phase", "plus", "minus"].map(|kind| texts.conductor_mark(kind));
+            let seen =
+                paint.texts.iter().filter(|(what, ..)| marks.iter().any(|m| what.contains(m)));
+            assert!(seen.count() >= 2, "{theme:?} {running}: as siglas dos fios não aparecem");
+            for (what, found, area) in &paint.texts {
+                if canvas.contains_rect(*area) {
+                    assert!(*found >= 4.5, "{theme:?} {running}: {what}: {found:.2}");
+                }
+            }
+            let mut lines = 0;
+            for (what, found, area) in &paint.lines {
+                let grid = area.width() >= canvas.width() || area.height() >= canvas.height();
+                if canvas.contains_rect(*area) && !grid {
+                    lines += 1;
+                    assert!(*found >= 3.0, "{theme:?} {running}: {what}: {found:.2}");
+                }
+            }
+            assert!(lines > 0, "{theme:?} {running}");
+            // Os fios com tipo aparecem na cor do tipo.
+            for kind in ["plus", "minus"] {
+                let index = crate::tint::conductor_index(kind).unwrap();
+                let tint = crate::tint::conductor(index, theme == Theme::Dark).unwrap();
+                let wanted = format!("{tint:?}");
+                let drawn = paint.lines.iter().any(|(what, ..)| what.contains(&wanted));
+                assert!(drawn, "{theme:?} {running}: {kind}");
+            }
+        }
+    }
 }
 
 /// O foco aparece contra o fundo de cada painel, e o desenho, o terminal e o cursor se distinguem

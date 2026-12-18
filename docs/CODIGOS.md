@@ -40,6 +40,8 @@ ARGIO_ATUALIZAR=1 cargo test --locked -p argio-tools --lib code
 | `nothing_to_join` | Nenhum fio passa pelo ponto escolhido para a junção. | — |
 | `not_a_contact` | O componente associado a uma bobina não é um contato auxiliar. | O componente citado |
 | `not_a_coil` | O contato foi associado a algo que não é uma bobina. | O contato e o componente citado |
+| `unknown_color` | O tipo do componente não tem a cor pedida. O detalhe traz a cor. | O componente |
+| `unknown_conductor` | O tipo de condutor pedido não existe. O detalhe traz o tipo. | — |
 | `refused` | A mudança não é válida no desenho atual, por outro motivo. | — |
 | `unknown_component` | Não há componente com o rótulo ou identificador citado. | O identificador, se foi ele o citado |
 | `ambiguous_label` | Mais de um componente corresponde ao rótulo citado. | Os componentes que correspondem |

@@ -10,7 +10,7 @@ Nas linhas `Implementado` e `Parcial`, chave e terminais são os do código ([de
 
 **79 componentes e 188 variações** acompanhados, nas categorias 1 a 11 e 19. As ferramentas de desenho ficam fora.
 
-Situação das variações: **82** `Implementado`, **32** `Parcial`, **43** `Proposto`, **3** `A definir`, **28** `Adiado`. O programa tem **101 tipos**, com de um a oito terminais. Além deles, fios e junções.
+Situação das variações: **90** `Implementado`, **24** `Parcial`, **43** `Proposto`, **3** `A definir`, **28** `Adiado`. O programa tem **101 tipos**, com de um a oito terminais. Além deles, fios e junções.
 
 **Adiadas** — As categorias 12 a 18 não são acompanhadas por enquanto: 12 Lógica, 13 Ladder, 14 GRAFCET, 15 Entrada/Saída e 16 Atuadores pneumáticos (39 componentes e 55 variações no catálogo), e 17 e 18, Símbolos 2D e 3D, que são formas de representar.
 
@@ -27,10 +27,10 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 | 7 | Contatos | 4 | 16 | 4 | 0 | 0 |
 | 8 | Acionamentos | 5 | 20 | 20 | 0 | 0 |
 | 9 | Detectores | 7 | 31 | 8 | 23 | 0 |
-| 10 | Bobinas, Sinalizações | 8 | 10 | 4 | 3 | 1 |
+| 10 | Bobinas, Sinalizações | 8 | 10 | 7 | 0 | 1 |
 | 11 | Relés eletrônicos | 11 | 11 | 0 | 0 | 11 |
-| 19 | Cabos e Conexões | 6 | 16 | 7 | 5 | 0 |
-| | **Total** | **79** | **188** | **82** | **32** | **28** |
+| 19 | Cabos e Conexões | 6 | 16 | 12 | 0 | 0 |
+| | **Total** | **79** | **188** | **90** | **24** | **28** |
 
 ### Regra de contagem e pontos a confirmar
 
@@ -61,9 +61,11 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 | Posição dos terminais | catálogo | não | por tipo: polos a 2 unidades um do outro, com os de cima em y = −2 e os de baixo em y = 2 |
 | Repouso (NA ou NF) | catálogo | sim | desenho do contato |
 | Bobina vinculada | `Component::coil` | sim | referência pelo rótulo |
+| Cor | `Component::color` | não | preenchimento da carga acesa e sigla sob o rótulo |
+| Tipo de condutor | `Wire::conductor` | não | cor do traço e sigla sobre o fio |
 | Rótulo, posição, rotação | `Component` | não | sim |
 
-Não há parâmetro elétrico (tensão, corrente, tempo, cor): `params`, no [formato v7](formato/aio-v7.schema.json), é sempre vazio.
+Não há parâmetro elétrico (tensão, corrente, tempo). `params`, no [formato v8](formato/aio-v8.schema.json), só tem a cor, e o fio tem o tipo de condutor. Os dois só marcam o desenho.
 
 ### Perfis
 
@@ -95,7 +97,7 @@ O que o programa precisa ganhar antes de cada variação. Uma linha pode ter mai
 | `AC` | Corrente alternada, fases e mais de uma fonte ou condutor. |
 | `C` | Lógica sequencial, contagem ou programa. |
 | `M` | Movimento: sentido, velocidade ou posição. |
-| `COR` | Parâmetro em `params` (cor, identificação). O formato atual exige `params` vazio. |
+| `COR` | Parâmetro de componente ou de fio (cor, tipo de condutor). Feito na versão 8 do formato. |
 | `BN` | Só ligação ou desenho; precisa de nós com vários terminais ou de vias. |
 
 ## Ondas de implementação
@@ -107,7 +109,7 @@ Ordem sugerida, do que exige menos ao que exige mais. Cada família nova precisa
 | 1 | Bateria, sirene, cigarra e resistor (feito). O motor aceita uma carga por caminho: o resistor em série com outra carga encerra a simulação | `—` |
 | 2 | Papéis novos (feito): interruptor, cogumelo, proteções com disparo, fim de curso, detectores de 2 fios, emissor fotoelétrico e polos avulsos | `P` |
 | 3 | Mais de dois terminais (feito, menos o que está abaixo): polos de dispositivos de manobra e proteção, NA+NF, comutado, polos de contator, bornes e detectores de 3 fios. O contator é uma bobina e polos vinculados pelo rótulo. Faltam o relé térmico (`A definir`), os limitadores de sobretensão, a bobina biestável, o cabo multipolar e o conector, que pedem `n` vias, ligação ao PE ou memória da bobina | `T` |
-| 4 | Parâmetros: cores e identificação de fios | `COR` |
+| 4 | Parâmetros (feito): cor do sinalizador e tipo de condutor do fio. O motor não usa nenhum dos dois | `COR` |
 | 5 | Tempo: contatos temporizados | `TEMPO` |
 | 6 | Contagem: contador de pulsos | `C` |
 | 7 | Corrente alternada, proteções e motores | `AC, M` |
@@ -340,9 +342,9 @@ Perfil: BOBINA e SINALIZAÇÃO.
 | C10-02 | Bobina | Monoestável | `coil.relay` | A1, A2 | energizada enquanto alimentada; comanda vários contatos | prefixo K | — | Implementado |
 | C10-03 | Bobina | Biestável | `coil.latching` | A1, A2, B1, B2 | guarda o estado; define e apaga | símbolo de retenção | T, P | Proposto |
 | C10-04 | Bobina | Eletroválvula | `coil.solenoid` | A1, A2 | atua a válvula pneumática vinculada | prefixo Y; a válvula comandada está na categoria 16, adiada | P | Adiado |
-| C10-05 | Sinalizador | vermelho | `lamp.pilot` | X1, X2 | acesa quando alimentada (igual nas três) | cor vermelho: falta parâmetro; hoje o tipo não tem cor | COR | Parcial |
-| C10-06 | Sinalizador | verde | `lamp.pilot` | X1, X2 | acesa quando alimentada (igual nas três) | cor verde: falta parâmetro; hoje o tipo não tem cor | COR | Parcial |
-| C10-07 | Sinalizador | âmbar | `lamp.pilot` | X1, X2 | acesa quando alimentada (igual nas três) | cor âmbar: falta parâmetro; hoje o tipo não tem cor | COR | Parcial |
+| C10-05 | Sinalizador | vermelho | `lamp.pilot` com `color` = `red` | X1, X2 | acesa quando alimentada (igual nas três) | preenchimento aceso na cor, com a sigla `RD` sob o rótulo | — | Implementado |
+| C10-06 | Sinalizador | verde | `lamp.pilot` com `color` = `green` | X1, X2 | acesa quando alimentada (igual nas três) | preenchimento aceso na cor, com a sigla `GN` sob o rótulo | — | Implementado |
+| C10-07 | Sinalizador | âmbar | `lamp.pilot` com `color` = `amber` | X1, X2 | acesa quando alimentada (igual nas três) | preenchimento aceso na cor, com a sigla `AM` sob o rótulo | — | Implementado |
 | C10-08 | Sirene | Sirene | `signal.siren` | X1, X2 | toca quando alimentada | buzina; prefixo H | — | Implementado |
 | C10-09 | Cigarra | Cigarra | `signal.buzzer` | X1, X2 | toca quando alimentada | meia-lua; prefixo H | — | Implementado |
 | C10-10 | Contador de pulsos | Contador | `signal.pulse_counter` | A1, A2 | soma um a cada energização | mostra o valor | C, P | Proposto |
@@ -371,11 +373,11 @@ Perfil: LIGAÇÃO.
 
 | ID | Componente | Variação | Chave | Terminais | Simulação | Esquema | Bloqueio | Situação |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| C19-01 | Cabo | Fase | `wire.phase` | duas extremidades | une os pontos | cor e identificação: o fio atual não tem tipo | COR | Parcial |
-| C19-02 | Cabo | Neutro | `wire.neutral` | duas extremidades | une os pontos | cor e identificação: o fio atual não tem tipo | COR | Parcial |
-| C19-03 | Cabo | PE | `wire.earth` | duas extremidades | une os pontos | cor e identificação: o fio atual não tem tipo | COR | Parcial |
-| C19-04 | Cabo | + | `wire.plus` | duas extremidades | une os pontos | cor e identificação: o fio atual não tem tipo | COR | Parcial |
-| C19-05 | Cabo | − | `wire.minus` | duas extremidades | une os pontos | cor e identificação: o fio atual não tem tipo | COR | Parcial |
+| C19-01 | Cabo | Fase | `conductor` = `phase` | duas extremidades | une os pontos; o tipo não muda a simulação | traço na cor do tipo, com a sigla `L` sobre o fio | — | Implementado |
+| C19-02 | Cabo | Neutro | `conductor` = `neutral` | duas extremidades | une os pontos; o tipo não muda a simulação | traço na cor do tipo, com a sigla `N` sobre o fio | — | Implementado |
+| C19-03 | Cabo | PE | `conductor` = `earth` | duas extremidades | une os pontos; o tipo não muda a simulação | traço na cor do tipo, com a sigla `PE` sobre o fio | — | Implementado |
+| C19-04 | Cabo | + | `conductor` = `plus` | duas extremidades | une os pontos; o tipo não muda a simulação | traço na cor do tipo, com a sigla `+` sobre o fio | — | Implementado |
+| C19-05 | Cabo | − | `conductor` = `minus` | duas extremidades | une os pontos; o tipo não muda a simulação | traço na cor do tipo, com a sigla `-` sobre o fio | — | Implementado |
 | C19-06 | Conexão | Junção | junction (não é tipo) | — | une os fios que chegam | ponto cheio; cruzamento sem junção não liga | — | Implementado |
 | C19-07 | Cabo multipolar | Cabo multipolar | `cable.multicore` | n vias | cada via é independente | traço único com número de vias | T, BN | Proposto |
 | C19-08 | Cabo multipolar | Entrada de cabo multipolar | `cable.multicore.entry` | n vias | separa as vias | derivação do cabo | T, BN | Proposto |

@@ -14,8 +14,8 @@ use crate::view::View;
 use argio_app::editor::{Edit, EditError, Selection};
 use argio_app::files::{Disk, EXTENSION, RealDisk, SaveError};
 use argio_app::model::{
-    Component, ComponentId, Document, ElectricalRole, Label, Point, Rotation, TypeKey, definitions,
-    find,
+    CONDUCTORS, Choice as Pick, Component, ComponentId, Document, ElectricalRole, Label, Point,
+    Rotation, TypeKey, WireId, definitions, find,
 };
 use argio_app::workspace::{Abandoned, ActiveProject, Event, Workspace};
 use argio_app::{Action, ActionError, Version};
@@ -70,6 +70,15 @@ enum Dialog {
     Failure(Code, Option<PathBuf>),
     /// A cópia de recuperação escolhida não serve.
     DamagedCopy,
+}
+
+/// Uma escolha entre as opções do catálogo, com a opção padrão no começo.
+struct ChoiceList<'a> {
+    name: &'a str,
+    /// Texto da opção que não escolhe nada.
+    default: &'a str,
+    current: Option<&'a str>,
+    options: &'a [&'a str],
 }
 
 /// Rótulo em edição.
@@ -772,9 +781,10 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                             at,
                             rotation: Rotation::R0,
                             coil: None,
+                            color: None,
                         };
                         let line = ui.visuals().text_color();
-                        let ink = Ink { line, active: line };
+                        let ink = Ink { line, active: line, dark: false };
                         symbol::draw(ui.painter(), &view, &sample, RenderMode::Technical, ink);
                     }
                     ui.selectable_label(chosen, name)
@@ -807,7 +817,13 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         let mut chosen = components.iter();
         let (Some(id), None) = (chosen.next().cloned(), chosen.next()) else {
             let (parts, others) = (components.len(), junctions.len() + wires.len());
+            let only_wire = (parts == 0 && junctions.is_empty()).then(|| wires.iter().next());
+            let only_wire = only_wire.flatten().filter(|_| wires.len() == 1).cloned();
             self.finish_renaming();
+            if let Some(wire) = only_wire {
+                self.wire_properties(ui, &wire);
+                return;
+            }
             ui.label(match (parts, others) {
                 (0, 0) => self.texts.nothing_selected().to_owned(),
                 (0, others) => self.texts.wires_selected(&others.to_string()),
@@ -831,6 +847,21 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         let role = find(&component.kind).map(|definition| definition.role);
         if matches!(role, Some(ElectricalRole::Contact { .. })) {
             self.coil_field(ui, &id, component.coil.as_ref());
+        }
+        let colors = role.map_or(&[][..], |role| role.colors());
+        if !colors.is_empty() {
+            let current = component.color.as_ref().map(Pick::as_str);
+            let texts = self.texts;
+            let list = ChoiceList {
+                name: texts.color(),
+                default: texts.default_color(),
+                current,
+                options: colors,
+            };
+            let chosen = self.choice_field(ui, &list, &|key| texts.color_name(key));
+            if let Some(color) = chosen {
+                self.perform(&Action::Edit(Edit::Color { id: id.clone(), color }));
+            }
         }
         ui.add_space(6.0);
         ui.horizontal(|ui| {
@@ -896,6 +927,62 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             Ok(label) => self.perform(&Action::Edit(Edit::Rename { id, label })),
             Err(error) => self.after(Err(EditError::from(error).into())),
         }
+    }
+
+    /// O fio escolhido: o tipo de condutor, que também define a cor e a sigla do traço.
+    fn wire_properties(&mut self, ui: &mut Ui, wire: &WireId) {
+        let Some(current) = self.document().wires().get(wire).map(|found| found.conductor.clone())
+        else {
+            return;
+        };
+        if self.project().simulation().is_some() {
+            ui.disable();
+        }
+        ui.label(self.texts.a_wire());
+        let texts = self.texts;
+        let current = current.as_ref().map(Pick::as_str);
+        let list = ChoiceList {
+            name: texts.conductor(),
+            default: texts.plain_wire(),
+            current,
+            options: &CONDUCTORS,
+        };
+        let chosen = self.choice_field(ui, &list, &|key| texts.conductor_name(key));
+        if let Some(conductor) = chosen {
+            self.perform(&Action::Edit(Edit::Conduct { wire: wire.clone(), conductor }));
+        }
+    }
+
+    /// Uma lista de escolhas com a opção padrão no começo. Devolve a escolha feita.
+    fn choice_field(
+        &self,
+        ui: &mut Ui,
+        list: &ChoiceList<'_>,
+        name_of: &dyn for<'k> Fn(&'k str) -> &'static str,
+    ) -> Option<Option<Pick>> {
+        let default = list.default;
+        let shown = list.current.map_or(default, |key| name_of(key));
+        let mut chosen = None;
+        let mut focused = false;
+        let combo = ComboBox::from_label(list.name).selected_text(shown).width(120.0);
+        let combo = combo.show_ui(ui, |ui| {
+            let mut offer = |key: Option<&str>, text: &str| {
+                let item = ui.selectable_label(list.current == key, text);
+                if picked(&item) {
+                    focused = item.has_focus();
+                    chosen = Some(key.and_then(|key| Pick::try_from(key).ok()));
+                }
+            };
+            offer(None, default);
+            for key in list.options {
+                offer(Some(key), name_of(key));
+            }
+        });
+        // O item em foco some junto com a lista.
+        if focused {
+            combo.response.request_focus();
+        }
+        chosen
     }
 
     fn coil_field(&mut self, ui: &mut Ui, contact: &ComponentId, current: Option<&ComponentId>) {

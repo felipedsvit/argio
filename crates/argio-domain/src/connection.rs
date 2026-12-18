@@ -1,4 +1,4 @@
-use crate::{ComponentId, JunctionId, Point, TerminalKey};
+use crate::{Choice, ComponentId, JunctionId, Point, TerminalKey};
 
 /// Ponto que une fios.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,6 +25,8 @@ pub struct Wire {
     pub to: Endpoint,
     /// Vértices intermediários do traçado. Não afetam a conectividade.
     pub points: Vec<Point>,
+    /// Tipo de condutor, como fase ou neutro. `None` é um fio comum.
+    pub conductor: Option<Choice>,
 }
 
 impl Wire {

@@ -1,9 +1,9 @@
-//! Estruturas do arquivo nas versões 1 a 7, separadas dos tipos do domínio.
+//! Estruturas do arquivo nas versões 1 a 8, separadas dos tipos do domínio.
 
 use super::ReadError;
 use argio_domain::{
-    Component, ComponentId, Document, DomainError, Endpoint, Junction, JunctionId, Point, Rotation,
-    Wire, WireId,
+    Choice, Component, ComponentId, Document, DomainError, Endpoint, Junction, JunctionId, Point,
+    Rotation, Wire, WireId,
 };
 use serde::{Deserialize, Deserializer, Serialize};
 use std::borrow::Cow;
@@ -23,10 +23,19 @@ struct File<'a> {
     wires: Vec<FileWire<'a>>,
 }
 
-/// Nenhum tipo da versão 1 tem parâmetros.
+/// Os parâmetros de um componente. Só a cor existe, e só em alguns tipos. Ausente é a cor padrão,
+/// e um `null` explícito é erro.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct NoParams {}
+struct Params<'a> {
+    #[serde(
+        default,
+        borrow,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    color: Option<Cow<'a, str>>,
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -40,7 +49,7 @@ struct FileComponent<'a> {
     x: i32,
     y: i32,
     rotation: u16,
-    params: NoParams,
+    params: Params<'a>,
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     coil: Option<Cow<'a, str>>,
 }
@@ -81,6 +90,8 @@ struct FileWire<'a> {
     from: FileEnd<'a>,
     to: FileEnd<'a>,
     points: Vec<FilePoint>,
+    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    conductor: Option<Cow<'a, str>>,
 }
 
 pub(super) fn read(bytes: &[u8]) -> Result<Document, ReadError> {
@@ -99,6 +110,7 @@ fn component(file: &FileComponent<'_>) -> Result<(ComponentId, Component), Domai
         at: Point::new(file.x, file.y)?,
         rotation: Rotation::try_from(file.rotation)?,
         coil: file.coil.as_deref().map(ComponentId::try_from).transpose()?,
+        color: file.params.color.as_deref().map(Choice::try_from).transpose()?,
     };
     Ok(((&*file.id).try_into()?, component))
 }
@@ -109,7 +121,9 @@ fn junction(file: &FileJunction<'_>) -> Result<(JunctionId, Junction), DomainErr
 
 fn wire(file: &FileWire<'_>) -> Result<(WireId, Wire), DomainError> {
     let points = file.points.iter().map(|p| Point::new(p.x, p.y)).collect::<Result<_, _>>()?;
-    Ok(((&*file.id).try_into()?, Wire { from: end(&file.from)?, to: end(&file.to)?, points }))
+    let conductor = file.conductor.as_deref().map(Choice::try_from).transpose()?;
+    let (from, to) = (end(&file.from)?, end(&file.to)?);
+    Ok(((&*file.id).try_into()?, Wire { from, to, points, conductor }))
 }
 
 fn end(file: &FileEnd<'_>) -> Result<Endpoint, DomainError> {
@@ -122,7 +136,7 @@ fn end(file: &FileEnd<'_>) -> Result<Endpoint, DomainError> {
 }
 
 pub(super) fn write(document: &Document) -> serde_json::Result<Vec<u8>> {
-    let mut out = br#"{"format":"aio","version":7"#.to_vec();
+    let mut out = br#"{"format":"aio","version":8"#.to_vec();
     let components = document.components().iter().map(|(id, c)| FileComponent {
         id: id.as_str().into(),
         kind: c.kind.as_str().into(),
@@ -130,7 +144,7 @@ pub(super) fn write(document: &Document) -> serde_json::Result<Vec<u8>> {
         x: c.at.x(),
         y: c.at.y(),
         rotation: c.rotation.degrees(),
-        params: NoParams {},
+        params: Params { color: c.color.as_ref().map(|color| color.as_str().into()) },
         coil: c.coil.as_ref().map(|coil| coil.as_str().into()),
     });
     lines(&mut out, "components", components)?;
@@ -145,6 +159,7 @@ pub(super) fn write(document: &Document) -> serde_json::Result<Vec<u8>> {
         from: file_end(&w.from),
         to: file_end(&w.to),
         points: w.points.iter().map(|p| FilePoint { x: p.x(), y: p.y() }).collect(),
+        conductor: w.conductor.as_ref().map(|conductor| conductor.as_str().into()),
     });
     lines(&mut out, "wires", wires)?;
     out.extend_from_slice(b"}\n");

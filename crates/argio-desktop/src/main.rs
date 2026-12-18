@@ -10,6 +10,7 @@ mod symbol;
 #[cfg(test)]
 mod tests;
 mod theme;
+mod tint;
 mod view;
 mod window;
 

@@ -9,9 +9,9 @@
     reason = "funções auxiliares de teste ficam fora de `#[test]`"
 )]
 
-use argio_app::editor::{Edit, Editor, Selection};
+use argio_app::editor::{Anchor, Edit, EditError, Editor, Selection};
 use argio_app::{Action, ActionError, Origin, Project};
-use argio_catalog::{CatalogError, CheckedDocument, check};
+use argio_catalog::{CONDUCTORS, CatalogError, ChangeError, CheckedDocument, check};
 use argio_domain::{
     Component, ComponentId, Document, DomainError, Endpoint, Point, Rotation, Wire,
 };
@@ -45,6 +45,7 @@ fn schematic(parts: &[Part<'_>], wires: &[&str]) -> CheckedDocument {
             at: Point::new(0, 0).unwrap(),
             rotation: Rotation::R0,
             coil: (!coil.is_empty()).then(|| cid(coil)),
+            color: None,
         };
         (cid(id), component)
     });
@@ -55,7 +56,12 @@ fn schematic(parts: &[Part<'_>], wires: &[&str]) -> CheckedDocument {
     let wires = wires.iter().flat_map(|line| {
         let ends: Vec<_> = line.split(' ').map(end).collect();
         ends.windows(2)
-            .map(|pair| Wire { from: pair[0].clone(), to: pair[1].clone(), points: vec![] })
+            .map(|pair| Wire {
+                from: pair[0].clone(),
+                to: pair[1].clone(),
+                points: vec![],
+                conductor: None,
+            })
             .collect::<Vec<_>>()
     });
     let wires = wires.enumerate().map(|(i, w)| (format!("w{i}").as_str().try_into().unwrap(), w));
@@ -775,5 +781,120 @@ fn ca_53_limit_switch_manual_switch_and_detectors_should_follow_their_rest_posit
             project.perform(action).unwrap();
         }
         assert_eq!(lit(&project), lit_at_rest, "{kind} acionado de novo");
+    }
+}
+
+fn choice(text: &str) -> argio_domain::Choice {
+    text.try_into().unwrap()
+}
+
+/// Insere um componente e devolve o identificador dele.
+fn put(
+    editor: &mut Editor<impl FnMut() -> Uuid>,
+    kind: &str,
+    label: &str,
+    (x, y): (i32, i32),
+) -> ComponentId {
+    let insert = Edit::Insert {
+        kind: kind.into(),
+        label: label.try_into().unwrap(),
+        at: Point::new(x, y).unwrap(),
+        rotation: Rotation::R0,
+    };
+    editor.edit(&insert).unwrap().components.into_iter().next().unwrap()
+}
+
+fn terminal(id: &ComponentId, name: &str) -> Endpoint {
+    Endpoint::Terminal(id.clone(), name.try_into().unwrap())
+}
+
+/// Os fios que tocam um terminal.
+fn at_terminal(editor: &Editor<impl FnMut() -> Uuid>, end: &Endpoint) -> Vec<Wire> {
+    let wires = editor.document().document().wires();
+    wires.values().filter(|wire| wire.ends().contains(&end)).cloned().collect()
+}
+
+/// CA-58, parte do motor e do editor: a cor e o tipo de condutor vêm do catálogo, a edição se
+/// desfaz, o fio mantém o tipo ao ser dividido e retraçado, e o arquivo guarda os dois. O painel,
+/// a linha de comando e o MCP estão em `argio-desktop`, `argio-cli` e `argio-tools`.
+#[test]
+fn ca_58_color_and_conductor_should_come_from_the_catalog_and_be_kept() {
+    let mut editor = editor(CheckedDocument::default());
+    let source = put(&mut editor, "source.dc2", "G1", (-10, 0));
+    let lamp = put(&mut editor, LAMP, "H1", (10, 0));
+    let contact = put(&mut editor, NO, "K1", (0, 20));
+    let connect = |editor: &mut Editor<_>, from: Endpoint, to: Endpoint| {
+        let (from, to) = (Anchor::Existing(from), Anchor::Existing(to));
+        editor.edit(&Edit::Connect { from, to, points: vec![] }).unwrap()
+    };
+    let wire = connect(&mut editor, terminal(&source, "+"), terminal(&lamp, "X1"));
+    connect(&mut editor, terminal(&source, "-"), terminal(&lamp, "X2"));
+    let wire = wire.wires.into_iter().next().unwrap();
+
+    // Cada cor do catálogo é aceita pelo tipo que a tem.
+    for color in ["red", "green", "amber"] {
+        let edit = Edit::Color { id: lamp.clone(), color: Some(choice(color)) };
+        editor.edit(&edit).unwrap();
+    }
+    let refused = |result: Result<Selection, EditError>| {
+        matches!(result, Err(EditError::Refused(ChangeError::Catalog(error)))
+            if matches!(error, CatalogError::UnknownColor { .. } | CatalogError::UnknownConductor { .. }))
+    };
+    let unknown = Edit::Color { id: lamp.clone(), color: Some(choice("purple")) };
+    assert!(refused(editor.edit(&unknown)));
+    let none = Edit::Color { id: contact, color: Some(choice("red")) };
+    assert!(refused(editor.edit(&none)));
+    let color = |editor: &Editor<_>| editor.document().document().components()[&lamp].color.clone();
+    assert_eq!(color(&editor), Some(choice("amber")));
+    assert!(editor.undo().unwrap());
+    assert_eq!(color(&editor), Some(choice("green")));
+
+    // Cada tipo de condutor é aceito, e um desconhecido não.
+    for conductor in CONDUCTORS {
+        let edit = Edit::Conduct { wire: wire.clone(), conductor: Some(choice(conductor)) };
+        editor.edit(&edit).unwrap();
+    }
+    let unknown = Edit::Conduct { wire: wire.clone(), conductor: Some(choice("copper")) };
+    assert!(refused(editor.edit(&unknown)));
+    let phase = Some(choice("phase"));
+    editor.edit(&Edit::Conduct { wire, conductor: phase.clone() }).unwrap();
+
+    // Dividido por uma junção, o fio mantém o tipo nos dois pedaços.
+    editor.edit(&Edit::Join(Point::new(0, -2).unwrap())).unwrap();
+    let mut pieces = at_terminal(&editor, &terminal(&source, "+"));
+    pieces.extend(at_terminal(&editor, &terminal(&lamp, "X1")));
+    assert_eq!(pieces.len(), 2);
+    assert!(pieces.iter().all(|wire| wire.conductor == phase));
+
+    // Retraçado com a lâmpada, o fio que sai dela continua do mesmo tipo.
+    let lamps = Selection { components: [lamp.clone()].into(), ..Selection::default() };
+    editor.edit(&Edit::Arrange(lamps)).unwrap();
+    let redrawn = at_terminal(&editor, &terminal(&lamp, "X1"));
+    assert!(!redrawn.is_empty() && redrawn.iter().all(|wire| wire.conductor == phase));
+
+    // O arquivo guarda a cor e o condutor, e a leitura devolve o mesmo projeto.
+    let saved = write(editor.document().document()).unwrap();
+    let text = String::from_utf8(saved.clone()).unwrap();
+    assert!(text.contains(r#""params":{"color":"green"}"#), "{text}");
+    assert!(text.contains(r#""conductor":"phase""#), "{text}");
+    let reopened = check(read(&saved).unwrap()).unwrap();
+    assert_eq!(&reopened, editor.document().as_ref());
+}
+
+/// CA-58: o motor trata as três cores de sinalizador da mesma forma.
+#[test]
+fn ca_58_lamp_colors_should_not_change_the_simulation() {
+    let paint = |color: Option<&str>| {
+        let mut editor = editor(schematic(
+            &[("p1", PLUS, ""), ("n1", MINUS, ""), ("h1", LAMP, "")],
+            &["p1.+ h1.X1", "h1.X2 n1.-"],
+        ));
+        let color = color.map(choice);
+        editor.edit(&Edit::Color { id: cid("h1"), color }).unwrap();
+        run(editor.document(), &[])
+    };
+    let plain = paint(None);
+    for color in ["red", "green", "amber"] {
+        assert_eq!(paint(Some(color)), plain, "{color}");
     }
 }

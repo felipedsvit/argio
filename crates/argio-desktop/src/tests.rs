@@ -195,6 +195,12 @@ impl Screen {
         self.harness.run();
     }
 
+    /// Abre a lista de escolhas do painel de propriedades, que tem só uma.
+    fn open_choice(&mut self) {
+        self.harness.get_by_role(eframe::egui::accesskit::Role::ComboBox).click();
+        self.harness.run();
+    }
+
     fn shows(&self, text: &str) -> bool {
         self.harness.query_all_by_label_contains(text).next().is_some()
     }
@@ -669,6 +675,74 @@ fn changeover() -> Screen {
     let path = screen.path("comutado.aio");
     screen.open(path);
     screen
+}
+
+/// Uma fonte com três sinalizadores, o segundo e o terceiro com cor, e fios positivo e negativo.
+fn colored() -> Screen {
+    let mut screen = Screen::empty();
+    let mut desk = Desk::new(&screen.folder, true).unwrap();
+    let version = desk.call("describe", json!({})).unwrap()["version"].clone();
+    let operations = json!([
+        { "op": "insert", "type": "source.dc2", "label": "G1" },
+        { "op": "insert", "type": "lamp.pilot", "label": "H1" },
+        { "op": "insert", "type": "lamp.pilot", "label": "H2", "color": "green" },
+        { "op": "insert", "type": "lamp.pilot", "label": "H3", "color": "red" },
+        { "op": "connect", "from": "G1.+", "to": "H1.X1", "conductor": "plus" },
+        { "op": "connect", "from": "G1.+", "to": "H2.X1" },
+        { "op": "connect", "from": "G1.+", "to": "H3.X1" },
+        { "op": "connect", "from": "H1.X2", "to": "G1.-", "conductor": "minus" },
+        { "op": "connect", "from": "H2.X2", "to": "G1.-" },
+        { "op": "connect", "from": "H3.X2", "to": "G1.-" },
+    ]);
+    desk.call("edit", json!({ "version": version, "operations": operations })).unwrap();
+    desk.call("save", json!({ "path": "cores.aio" })).unwrap();
+    let path = screen.path("cores.aio");
+    screen.open(path);
+    screen
+}
+
+/// CA-58, parte da janela: o painel escolhe a cor de um sinalizador e o condutor de um fio, cada
+/// escolha é uma etapa do histórico, e as duas se desfazem.
+#[test]
+fn ca_58_panel_should_choose_the_color_of_a_lamp_and_the_conductor_of_a_wire() {
+    let mut screen = colored();
+    assert_eq!(screen.find("H1").color, None);
+    let lamp = screen.symbol("H1");
+    screen.click(lamp);
+    assert!(screen.shows("Cor"));
+    screen.open_choice();
+    screen.press("âmbar");
+    assert_eq!(screen.find("H1").color.as_ref().map(|color| color.as_str()), Some("amber"));
+    assert!(screen.pending());
+    screen.key(COMMAND, Key::Z);
+    assert_eq!(screen.find("H1").color, None);
+
+    // Um componente sem cor no catálogo não oferece a escolha.
+    let source = screen.symbol("G1");
+    screen.click(source);
+    assert!(!screen.shows("Cor"));
+
+    // O fio ligado ao polo negativo de H2 é comum, e a escolha vale só para ele.
+    let wire = screen
+        .document()
+        .wires()
+        .iter()
+        .find(|(_, wire)| wire.conductor.is_none())
+        .map(|(id, wire)| (id.clone(), crate::view::line(screen.document(), wire)))
+        .unwrap();
+    let (id, line) = wire;
+    let (from, to) = (line[0], line[1]);
+    let step = ((to.0 - from.0).signum(), (to.1 - from.1).signum());
+    let on_wire = screen.at(from.0 + step.0, from.1 + step.1);
+    screen.click(on_wire);
+    assert_eq!(screen.harness.state().canvas().selection.wires.len(), 1);
+    assert!(screen.shows("Condutor"));
+    screen.open_choice();
+    screen.press("neutro");
+    let chosen = screen.document().wires()[&id].conductor.as_ref().map(|found| found.as_str());
+    assert_eq!(chosen, Some("neutral"));
+    screen.key(COMMAND, Key::Z);
+    assert_eq!(screen.document().wires()[&id].conductor, None);
 }
 
 #[test]

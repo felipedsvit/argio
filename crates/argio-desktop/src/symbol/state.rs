@@ -74,4 +74,6 @@ pub struct Ink {
     pub line: Color32,
     /// Preenchimento de uma carga ligada.
     pub active: Color32,
+    /// Se o tema é escuro, para escolher a cor de um componente colorido.
+    pub dark: bool,
 }

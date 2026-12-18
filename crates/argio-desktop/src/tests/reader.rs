@@ -355,6 +355,36 @@ fn ca_57_components_with_several_paths_should_be_spoken_as_actuated_or_at_rest()
     assert!(about(&screen, "S1, Botão comutado").starts_with("pressionado, acionado. "));
 }
 
+/// CA-58, parte do leitor de tela: a cor entra no nome do componente, e o condutor, no do fio.
+#[test]
+fn ca_58_color_and_conductor_should_be_spoken() {
+    let mut screen = colored();
+    let texts = screen.harness.state().texts();
+    let lamp = texts.kind("lamp.pilot");
+    node(&screen, &format!("H1, {lamp}"));
+    node(&screen, &format!("H2, {lamp}, {}", texts.color_name("green")));
+    node(&screen, &format!("H3, {lamp}, {}", texts.color_name("red")));
+
+    // O cursor sobre um fio com tipo diz o tipo, e sobre um fio comum, só que é um fio.
+    screen.focus_drawing();
+    screen.key(Modifiers::NONE, Key::C);
+    let found = screen.document().wires().values().find(|wire| wire.conductor.is_some()).unwrap();
+    let line = crate::view::line(screen.document(), found);
+    let kind = found.conductor.clone().unwrap();
+    let (from, to) = (line[0], line[1]);
+    let at = (from.0 + (to.0 - from.0).signum(), from.1 + (to.1 - from.1).signum());
+    let (x, y) = screen.harness.state().canvas().cursor().unwrap();
+    for _ in 0..(at.0 - x).abs() {
+        let key = if at.0 < x { Key::ArrowLeft } else { Key::ArrowRight };
+        screen.key(Modifiers::NONE, key);
+    }
+    for _ in 0..(at.1 - y).abs() {
+        screen.key(Modifiers::NONE, if at.1 < y { Key::ArrowUp } else { Key::ArrowDown });
+    }
+    let wanted = format!("{}, {}", texts.a_wire(), texts.conductor_name(kind.as_str()));
+    assert_eq!(focused(&screen), format!("Posição {}, {}: {wanted}", at.0, at.1));
+}
+
 fn node_names(screen: &Screen) -> Vec<String> {
     nodes(screen).into_iter().map(|node| node.name).collect()
 }

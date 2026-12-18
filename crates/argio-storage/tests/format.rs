@@ -14,6 +14,12 @@ fn altered(from: &str, to: &str) -> String {
     SEAL.replacen(from, to, 1)
 }
 
+/// Como [`altered`], sobre um texto qualquer.
+fn altered_in(text: &str, from: &str, to: &str) -> String {
+    assert!(text.contains(from), "{from} não está no texto");
+    text.replacen(from, to, 1)
+}
+
 #[test]
 fn written_project_should_read_back_equal_and_with_the_same_bytes() {
     let document = read(SEAL.as_bytes()).unwrap();
@@ -34,7 +40,7 @@ fn explicit_null_coil_should_be_malformed_but_absent_coil_is_accepted() {
 #[test]
 fn unknown_fields_and_parameters_should_be_malformed() {
     for text in [
-        altered(r#""version": 7"#, r#""version": 7, "extra": 0"#),
+        altered(r#""version": 8"#, r#""version": 8, "extra": 0"#),
         altered(r#""params": {}"#, r#""params": {"volts": 24}"#),
         altered(r#""terminal": "+""#, r#""terminal": "+", "junction": "x""#),
     ] {
@@ -44,17 +50,17 @@ fn unknown_fields_and_parameters_should_be_malformed() {
 
 #[test]
 fn future_version_should_not_look_like_a_corrupted_file() {
-    let future = altered(r#""version": 7"#, r#""version": 8, "novo": {}"#);
-    assert!(matches!(read(future.as_bytes()), Err(ReadError::FutureVersion(8))));
+    let future = altered(r#""version": 8"#, r#""version": 9, "novo": {}"#);
+    assert!(matches!(read(future.as_bytes()), Err(ReadError::FutureVersion(9))));
 }
 
 #[test]
-fn version_1_project_should_open_and_be_written_as_version_7() {
-    let old = altered(r#""version": 7"#, r#""version": 1"#);
+fn version_1_project_should_open_and_be_written_as_version_8() {
+    let old = altered(r#""version": 8"#, r#""version": 1"#);
     let document = read(old.as_bytes()).unwrap();
     assert_eq!(document, read(SEAL.as_bytes()).unwrap());
     let bytes = write(&document).unwrap();
-    assert!(bytes.starts_with(br#"{"format":"aio","version":7,"#));
+    assert!(bytes.starts_with(br#"{"format":"aio","version":8,"#));
 }
 
 #[test]
@@ -76,6 +82,44 @@ fn values_outside_the_domain_should_name_the_cause() {
             Err(ReadError::Domain(error)) => assert_eq!(error, expected),
             other => panic!("esperado {expected:?}, veio {other:?}"),
         }
+    }
+}
+
+/// A cor de um componente e o tipo de condutor de um fio entram na versão 8.
+#[test]
+fn color_and_conductor_should_be_read_and_written_back() {
+    let colored = altered(r#""params": {}"#, r#""params": {"color": "red"}"#);
+    let colored =
+        altered_in(&colored, "\"points\": []", "\"points\": [], \"conductor\": \"phase\"");
+    let document = read(colored.as_bytes()).unwrap();
+    let colors = document.components().values().filter_map(|c| c.color.as_ref());
+    assert_eq!(colors.map(|color| color.as_str()).collect::<Vec<_>>(), ["red"]);
+    let conductors = document.wires().values().filter_map(|wire| wire.conductor.as_ref());
+    assert_eq!(conductors.map(|conductor| conductor.as_str()).collect::<Vec<_>>(), ["phase"]);
+    let bytes = write(&document).unwrap();
+    let text = String::from_utf8(bytes.clone()).unwrap();
+    assert!(text.contains(r#""params":{"color":"red"}"#), "{text}");
+    assert!(text.contains(r#""conductor":"phase""#), "{text}");
+    assert_eq!(read(&bytes).unwrap(), document);
+    // Sem cor nem condutor, o arquivo é o de antes.
+    let plain = String::from_utf8(write(&read(SEAL.as_bytes()).unwrap()).unwrap()).unwrap();
+    assert!(!plain.contains("color") && !plain.contains("conductor"));
+}
+
+#[test]
+fn malformed_color_and_conductor_should_be_refused() {
+    let null_color = altered(r#""params": {}"#, r#""params": {"color": null}"#);
+    let spaced = altered(r#""params": {}"#, r#""params": {"color": "dark red"}"#);
+    let null_conductor = altered("\"points\": []", "\"points\": [], \"conductor\": null");
+    let long = "c".repeat(33);
+    let long = altered("\"points\": []", &format!("\"points\": [], \"conductor\": \"{long}\""));
+    assert!(matches!(read(null_color.as_bytes()), Err(ReadError::Malformed(_))));
+    assert!(matches!(read(null_conductor.as_bytes()), Err(ReadError::Malformed(_))));
+    for text in [spaced, long] {
+        assert!(matches!(
+            read(text.as_bytes()),
+            Err(ReadError::Domain(DomainError::InvalidChoice))
+        ));
     }
 }
 
@@ -101,6 +145,7 @@ fn ca_28_largest_project_should_fit_and_read_back_equal() {
             at: corner,
             rotation: Rotation::R270,
             coil: Some(coil.as_str().try_into().unwrap()),
+            color: Some("c".repeat(32).as_str().try_into().unwrap()),
         };
         (long("c", i).as_str().try_into().unwrap(), component)
     });
@@ -111,7 +156,8 @@ fn ca_28_largest_project_should_fit_and_read_back_equal() {
         "ABCDEFGHIJKLMNOP".try_into().unwrap(),
     );
     let wires = (0..MAX_WIRES).map(|i| {
-        let wire = Wire { from: end.clone(), to: end.clone(), points: vec![corner; 5] };
+        let conductor = Some("c".repeat(32).as_str().try_into().unwrap());
+        let wire = Wire { from: end.clone(), to: end.clone(), points: vec![corner; 5], conductor };
         (long("w", i).as_str().try_into().unwrap(), wire)
     });
     let document = Document::new(components, junctions, wires).unwrap();

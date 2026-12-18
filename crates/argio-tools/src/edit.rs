@@ -3,7 +3,7 @@ use crate::reference::{component, terminal};
 use crate::{Code, Element, Problem};
 use argio_app::editor::{Anchor, Batch, Edit, EditError, Selection, suggest_label};
 use argio_app::model::{
-    ComponentId, Document, Endpoint, Label, Point, Rotation, TypeKey, terminals,
+    Choice, ComponentId, Document, Endpoint, Label, Point, Rotation, TypeKey, terminals,
 };
 use argio_app::{ActionError, Project};
 use schemars::JsonSchema;
@@ -28,6 +28,8 @@ pub enum Operation {
         label: Option<String>,
         /// Label of the coil that operates this contact.
         coil: Option<String>,
+        /// Color of the component, if its type has colors: see `colors` in the catalog.
+        color: Option<String>,
         /// Position in grid units, as `[x, y]`, with y growing downwards.
         at: Option<[i32; 2]>,
         /// Clockwise rotation: 0, 90, 180 or 270. Only used with a position.
@@ -39,6 +41,23 @@ pub enum Operation {
         from: String,
         /// Second terminal.
         to: String,
+        /// Type of conductor, such as `phase`: see `conductors` in the catalog. Without it, the
+        /// wire is a plain one.
+        conductor: Option<String>,
+    },
+    /// Change the type of conductor of every wire that leaves a terminal.
+    Conductor {
+        /// Terminal, such as `K1.A1`.
+        terminal: String,
+        /// Type of conductor, or null for a plain wire.
+        conductor: Option<String>,
+    },
+    /// Change the color of a component, or null to go back to the default one.
+    Color {
+        /// Label.
+        component: String,
+        /// Color, as listed by the catalog for its type.
+        color: Option<String>,
     },
     /// Disconnect a terminal. The other terminals of its net stay connected.
     Disconnect {
@@ -82,6 +101,14 @@ pub enum Operation {
         /// Labels.
         components: Option<Vec<String>>,
     },
+}
+
+/// Onde e como um componente é inserido.
+#[derive(Clone, Copy)]
+struct Place<'a> {
+    label: Option<&'a str>,
+    coil: Option<&'a str>,
+    at: Option<[i32; 2]>,
 }
 
 /// Resultado de uma edição.
@@ -185,13 +212,38 @@ impl<F: FnMut() -> Uuid> Work<'_, '_, F> {
 
     fn apply(&mut self, operation: &Operation) -> Result<(), Problem> {
         match operation {
-            Operation::Insert { kind, label, coil, at, rotation } => {
-                self.insert(kind, label.as_deref(), coil.as_deref(), *at, *rotation)?;
+            Operation::Insert { kind, label, coil, color, at, rotation } => {
+                let place = Place { label: label.as_deref(), coil: coil.as_deref(), at: *at };
+                self.insert(kind, &place, color.as_deref(), *rotation)?;
             }
-            Operation::Connect { from, to } => {
+            Operation::Connect { from, to, conductor } => {
                 let [from, to] = [from, to].map(|text| terminal(self.document(), text));
                 let (from, to) = (Anchor::Existing(from?), Anchor::Existing(to?));
-                self.edit(&Edit::Connect { from, to, points: vec![] })?;
+                let conductor = self.conductor(conductor.as_deref())?;
+                let made = self.edit(&Edit::Connect { from, to, points: vec![] })?;
+                if conductor.is_some() {
+                    for wire in made.wires {
+                        self.edit(&Edit::Conduct { wire, conductor: conductor.clone() })?;
+                    }
+                }
+            }
+            Operation::Conductor { terminal: text, conductor } => {
+                let end = terminal(self.document(), text)?;
+                let conductor = self.conductor(conductor.as_deref())?;
+                let wires = self.document().wires().iter();
+                let wires: Vec<_> = wires.filter(|(_, w)| w.ends().contains(&&end)).collect();
+                if wires.is_empty() {
+                    return Err(Problem::new(Code::Refused, "there is no wire at this terminal"));
+                }
+                let wires: Vec<_> = wires.into_iter().map(|(id, _)| id.clone()).collect();
+                for wire in wires {
+                    self.edit(&Edit::Conduct { wire, conductor: conductor.clone() })?;
+                }
+            }
+            Operation::Color { component, color } => {
+                let id = self.component(component)?;
+                let color = self.color(&id, color.as_deref())?;
+                self.edit(&Edit::Color { id, color })?;
             }
             Operation::Disconnect { terminal: text } => {
                 if let Endpoint::Terminal(id, name) = terminal(self.document(), text)? {
@@ -247,14 +299,29 @@ impl<F: FnMut() -> Uuid> Work<'_, '_, F> {
         Ok(())
     }
 
+    fn conductor(&self, text: Option<&str>) -> Result<Option<Choice>, Problem> {
+        let unknown = || Problem::new(Code::UnknownConductor, "there is no such conductor type");
+        let text = text.map(|text| Choice::try_from(text).map_err(|_| unknown().detail(text)));
+        text.transpose()
+    }
+
+    /// A cor é conferida pelo catálogo ao aplicar a edição. Aqui só o formato.
+    fn color(&self, id: &ComponentId, text: Option<&str>) -> Result<Option<Choice>, Problem> {
+        let unknown = || {
+            Problem::new(Code::UnknownColor, "this component type has no such color")
+                .about(self.document(), [id])
+        };
+        text.map(|text| Choice::try_from(text).map_err(|_| unknown().detail(text))).transpose()
+    }
+
     fn insert(
         &mut self,
         kind: &str,
-        label: Option<&str>,
-        coil: Option<&str>,
-        at: Option<[i32; 2]>,
+        place: &Place<'_>,
+        color: Option<&str>,
         rotation: Option<u16>,
     ) -> Result<(), Problem> {
+        let Place { label, coil, at } = *place;
         let kind = TypeKey::from(kind);
         let label = match label {
             Some(label) => self.label(label)?,
@@ -274,7 +341,11 @@ impl<F: FnMut() -> Uuid> Work<'_, '_, F> {
             }
             self.created.push(id.clone());
             if coil.is_some() {
-                self.edit(&Edit::Link { contact: id, coil: coil.clone() })?;
+                self.edit(&Edit::Link { contact: id.clone(), coil: coil.clone() })?;
+            }
+            if color.is_some() {
+                let color = self.color(&id, color)?;
+                self.edit(&Edit::Color { id, color })?;
             }
         }
         Ok(())

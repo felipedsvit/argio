@@ -19,4 +19,4 @@ pub use document::{
 };
 pub use error::DomainError;
 pub use geometry::{MAX_COORDINATE, Point, Rotation};
-pub use identity::{ComponentId, JunctionId, Label, TerminalKey, TypeKey, WireId};
+pub use identity::{Choice, ComponentId, JunctionId, Label, TerminalKey, TypeKey, WireId};

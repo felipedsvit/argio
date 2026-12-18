@@ -1,6 +1,7 @@
-use crate::{ElectricalRole, find};
+use crate::{CONDUCTORS, ElectricalRole, find};
 use argio_domain::{
-    Change, Component, ComponentId, Document, DomainError, Endpoint, TerminalKey, TypeKey,
+    Change, Choice, Component, ComponentId, Document, DomainError, Endpoint, TerminalKey, TypeKey,
+    WireId,
 };
 
 /// Motivo pelo qual o catálogo recusou um documento.
@@ -22,6 +23,22 @@ pub enum CatalogError {
         id: ComponentId,
         /// Terminal informado.
         terminal: TerminalKey,
+    },
+    /// A cor não existe para o tipo do componente.
+    #[error("component {id} has no color {color}")]
+    UnknownColor {
+        /// Componente afetado.
+        id: ComponentId,
+        /// Cor informada.
+        color: Choice,
+    },
+    /// O tipo de condutor não existe.
+    #[error("wire {id} has unknown conductor {conductor}")]
+    UnknownConductor {
+        /// Fio afetado.
+        id: WireId,
+        /// Tipo informado.
+        conductor: Choice,
     },
     /// Um componente que não é contato informa uma bobina.
     #[error("component {0} is not a contact and cannot be linked to a coil")]
@@ -100,12 +117,25 @@ fn verify(document: &Document) -> Result<(), CatalogError> {
         let Some(own) = role(id) else {
             return Err(CatalogError::UnknownType { id: id.clone(), kind: component.kind.clone() });
         };
+        if let Some(color) = &component.color
+            && !own.colors().contains(&color.as_str())
+        {
+            return Err(CatalogError::UnknownColor { id: id.clone(), color: color.clone() });
+        }
         let Some(target) = &component.coil else { continue };
         if !matches!(own, ElectricalRole::Contact { .. }) {
             return Err(CatalogError::NotAContact(id.clone()));
         }
         if !matches!(role(target), Some(ElectricalRole::Coil { .. })) {
             return Err(CatalogError::NotACoil { contact: id.clone(), target: target.clone() });
+        }
+    }
+    for (id, wire) in document.wires() {
+        if let Some(conductor) = &wire.conductor
+            && !CONDUCTORS.contains(&conductor.as_str())
+        {
+            let (id, conductor) = (id.clone(), conductor.clone());
+            return Err(CatalogError::UnknownConductor { id, conductor });
         }
     }
     for end in document.wires().values().flat_map(|w| w.ends()) {
@@ -137,6 +167,7 @@ mod tests {
             at: Point::new(0, 0).unwrap(),
             rotation: Rotation::R0,
             coil: coil.map(cid),
+            color: None,
         }
     }
 
@@ -165,7 +196,7 @@ mod tests {
     #[test]
     fn check_should_refuse_a_terminal_the_type_does_not_have() {
         let end = |t: &str| Endpoint::Terminal(cid("k"), t.try_into().unwrap());
-        let wire = Wire { from: end("A1"), to: end("X1"), points: vec![] };
+        let wire = Wire { from: end("A1"), to: end("X1"), points: vec![], conductor: None };
         let document = Document::new(
             [(cid("k"), component("coil.relay", None))],
             [],

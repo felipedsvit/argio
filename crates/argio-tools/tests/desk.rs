@@ -226,6 +226,87 @@ fn ca_33_batch_with_an_invalid_operation_should_change_nothing() {
     }
 }
 
+/// CA-58, parte das ferramentas: cor de componente e tipo de condutor de fio, pedidos e conferidos
+/// pelo catálogo, listados na descrição, salvos e lidos de novo.
+#[test]
+fn ca_58_color_and_conductor_should_be_chosen_listed_and_saved() {
+    let folder = Folder::new();
+    let mut desk = folder.desk(true);
+    let catalog = call(&mut desk, "catalog", json!({}));
+    let colors = |kind: &str| {
+        let found = catalog["types"].as_array().unwrap().iter().find(|found| found["type"] == kind);
+        found.unwrap()["colors"].clone()
+    };
+    assert_eq!(colors("lamp.pilot"), json!(["red", "green", "amber"]));
+    assert!(colors("coil.relay").is_null());
+
+    let colored = |label: &str, color: &str| json!({ "op": "insert", "type": "lamp.pilot", "label": label, "color": color });
+    let wire = |from: &str, to: &str, conductor: &str| json!({ "op": "connect", "from": from, "to": to, "conductor": conductor });
+    edit(
+        &mut desk,
+        json!([
+            insert("source.dc2", "G1"),
+            colored("H1", "red"),
+            colored("H2", "green"),
+            colored("H3", "amber"),
+            wire("G1.+", "H1.X1", "plus"),
+            wire("H1.X2", "G1.-", "minus"),
+            connect("G1.+", "H2.X1"),
+            connect("H2.X2", "G1.-"),
+            connect("G1.+", "H3.X1"),
+            connect("H3.X2", "G1.-"),
+            json!({ "op": "color", "component": "H3", "color": null }),
+            json!({ "op": "color", "component": "H3", "color": "amber" }),
+            json!({ "op": "conductor", "terminal": "H2.X1", "conductor": "phase" }),
+        ]),
+    );
+    let drawn = call(&mut desk, "describe", json!({}));
+    let color_of = |label: &str| {
+        let components = drawn["components"].as_array().unwrap();
+        components.iter().find(|found| found["label"] == label).unwrap()["color"].clone()
+    };
+    assert_eq!(["H1", "H2", "H3"].map(color_of), [json!("red"), json!("green"), json!("amber")]);
+    let by_type: Vec<_> = drawn["conductors"].as_array().unwrap().iter().collect();
+    let types: Vec<_> = by_type.iter().map(|found| found["conductor"].clone()).collect();
+    assert_eq!(types, [json!("minus"), json!("phase"), json!("plus")]);
+    let phase = by_type[1]["terminals"].as_array().unwrap();
+    assert!(phase.contains(&json!("H2.X1")), "{phase:?}");
+
+    // Cores e condutores desconhecidos são recusados, sem mudar o desenho.
+    let before = call(&mut desk, "describe", json!({}));
+    for (operation, code) in [
+        (json!({ "op": "color", "component": "H1", "color": "purple" }), "unknown_color"),
+        (json!({ "op": "color", "component": "G1", "color": "red" }), "unknown_color"),
+        (json!({ "op": "color", "component": "H1", "color": "dark red" }), "unknown_color"),
+        (wire("H1.X1", "H2.X1", "copper"), "unknown_conductor"),
+        (
+            json!({ "op": "conductor", "terminal": "H1.X1", "conductor": "a b" }),
+            "unknown_conductor",
+        ),
+    ] {
+        let request = json!({ "version": before["version"], "operations": [operation] });
+        let problem = desk.call("edit", request).unwrap_err();
+        assert_eq!((problem.code.as_str(), problem.operation), (code, Some(0)), "{operation}");
+        assert_eq!(call(&mut desk, "describe", json!({})), before);
+    }
+
+    // Um terminal sem fio não tem condutor para mudar.
+    let operations = json!([
+        insert("lamp.pilot", "H4"),
+        json!({ "op": "conductor", "terminal": "H4.X1", "conductor": "earth" })
+    ]);
+    let request = json!({ "version": before["version"], "operations": operations });
+    let problem = desk.call("edit", request).unwrap_err();
+    assert_eq!((problem.code.as_str(), problem.operation), ("refused", Some(1)));
+    assert_eq!(call(&mut desk, "describe", json!({})), before);
+
+    // O projeto salvo reabre com as mesmas cores e condutores.
+    call(&mut desk, "save", json!({ "path": "sub/cores.aio" }));
+    let reopened = call(&mut folder.desk(false), "open", json!({ "path": "sub/cores.aio" }));
+    assert_eq!(reopened["components"], drawn["components"]);
+    assert_eq!(reopened["conductors"], drawn["conductors"]);
+}
+
 #[test]
 fn change_based_on_an_old_version_should_be_refused() {
     let folder = Folder::new();

@@ -364,7 +364,11 @@ impl Spoken<'_> {
             parts.push(format!("{}: {}", terminal.as_str(), self.stop(id, Some(&end)).1));
         }
         parts.retain(|part| !part.is_empty());
-        let name = format!("{}, {}", component.label.as_str(), texts.kind(component.kind.as_str()));
+        let mut name =
+            format!("{}, {}", component.label.as_str(), texts.kind(component.kind.as_str()));
+        if let Some(color) = &component.color {
+            name = format!("{name}, {}", texts.color_name(color.as_str()));
+        }
         (name, parts.join(". "))
     }
 
@@ -379,7 +383,16 @@ impl Spoken<'_> {
                 plain(self.texts.a_junction())
             }
             Some(Hit::Component(id)) => self.component(&id),
-            Some(Hit::Wire(_)) => plain(self.texts.a_wire()),
+            Some(Hit::Wire(id)) => {
+                let conductor = self.document.wires().get(&id).and_then(|w| w.conductor.as_ref());
+                match conductor {
+                    Some(kind) => {
+                        let name = self.texts.conductor_name(kind.as_str());
+                        plain(&format!("{}, {name}", self.texts.a_wire()))
+                    }
+                    None => plain(self.texts.a_wire()),
+                }
+            }
             None => plain(self.texts.nothing_here()),
         }
     }

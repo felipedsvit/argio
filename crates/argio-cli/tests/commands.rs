@@ -198,6 +198,52 @@ fn ca_57_contactor_poles_should_be_listed_path_by_path() {
     assert_eq!((&kind["terminals"], &kind["rest"]), (&json!(["11", "12", "14"]), &json!("mixed")));
 }
 
+/// CA-58, parte da linha de comando: cor e condutor entram pelo `edit`, aparecem no `describe` e no
+/// `catalog`, e um valor que o catálogo não tem é recusado sem tocar no arquivo.
+#[test]
+fn ca_58_color_and_conductor_should_be_edited_and_listed_from_the_command_line() {
+    let folder = Folder::new();
+    let operations = json!([
+        { "op": "insert", "type": "source.dc2", "label": "G1" },
+        { "op": "insert", "type": "lamp.pilot", "label": "H1", "color": "green" },
+        { "op": "connect", "from": "G1.+", "to": "H1.X1", "conductor": "plus" },
+        { "op": "connect", "from": "H1.X2", "to": "G1.-", "conductor": "minus" },
+    ]);
+    let arguments = ["edit", "cores.aio", "--create", "--ops", "-"];
+    let (code, changed) = folder.json(&arguments, &operations.to_string());
+    assert_eq!((code, &changed["ready"]), (0, &json!(true)), "{changed}");
+
+    let (code, described) = folder.json(&["describe", "cores.aio"], "");
+    assert_eq!(code, 0);
+    let lamp = described["components"].as_array().unwrap().iter().find(|c| c["label"] == "H1");
+    assert_eq!(lamp.unwrap()["color"], "green");
+    assert_eq!(described["conductors"][0]["conductor"], "minus");
+    assert_eq!(described["conductors"][1]["terminals"], json!(["G1.+", "H1.X1"]));
+    let text = String::from_utf8(folder.run(&["describe", "cores.aio"], "").stdout).unwrap();
+    assert!(text.contains("color green") && text.contains("Conductors"), "{text}");
+
+    let (_, kinds) = folder.json(&["catalog"], "");
+    let kinds = kinds.as_array().unwrap();
+    let lamp = kinds.iter().find(|kind| kind["type"] == "lamp.pilot").unwrap();
+    assert_eq!(lamp["colors"], json!(["red", "green", "amber"]));
+    let coil = kinds.iter().find(|kind| kind["type"] == "coil.relay").unwrap();
+    assert!(coil.get("colors").is_none());
+    let text = String::from_utf8(folder.run(&["catalog"], "").stdout).unwrap();
+    assert!(text.contains("colors red, green, amber"), "{text}");
+
+    let before = fs::read(folder.0.join("cores.aio")).unwrap();
+    for (operation, code) in [
+        (r#"{"op":"color","component":"H1","color":"purple"}"#, "unknown_color"),
+        (r#"{"op":"color","component":"G1","color":"red"}"#, "unknown_color"),
+        (r#"{"op":"conductor","terminal":"H1.X1","conductor":"copper"}"#, "unknown_conductor"),
+    ] {
+        let (exit, result) =
+            folder.json(&["edit", "cores.aio", "--ops", "-"], &format!("[{operation}]"));
+        assert_eq!((exit, &result["error"]["code"]), (2, &json!(code)), "{operation}");
+    }
+    assert_eq!(fs::read(folder.0.join("cores.aio")).unwrap(), before);
+}
+
 /// `Q1:tripped` dispara a proteção, e o evento seguinte sem ela a rearma ainda aberta.
 #[test]
 fn ca_56_breaker_should_be_tripped_from_the_command_line() {

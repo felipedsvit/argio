@@ -46,7 +46,16 @@ pub fn draw(painter: &Painter, view: &View, component: &Component, mode: RenderM
     let Some(definition) = find(&component.kind) else { return };
     let at = vec((component.at.x(), component.at.y()));
     let pen = Pen::paint(painter, view, at, component.rotation, ink.line);
-    shape(&pen, definition, mode.state(component), ink.active);
+    let active = tinted(definition, component, ink);
+    shape(&pen, definition, mode.state(component), active);
+}
+
+/// O preenchimento de uma carga ligada: o do componente, se ele tem cor, ou o padrão.
+fn tinted(definition: &Definition, component: &Component, ink: Ink) -> Color32 {
+    let colors = definition.role.colors();
+    let chosen = component.color.as_ref();
+    let index = chosen.and_then(|color| colors.iter().position(|known| *known == color.as_str()));
+    index.and_then(|index| crate::tint::lamp(index, ink.dark)).unwrap_or(ink.active)
 }
 
 /// O desenho de um tipo, com a caneta dada.

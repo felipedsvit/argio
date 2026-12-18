@@ -6,8 +6,8 @@ use super::route::{Xy, reroute, simplify, split};
 use super::{Anchor, EditError, Selection};
 use argio_catalog::{CatalogError, find, terminals};
 use argio_domain::{
-    Change, Component, ComponentId, Document, DomainError, Endpoint, Junction, JunctionId, Label,
-    Point, Replace, Wire, WireId,
+    Change, Choice, Component, ComponentId, Document, DomainError, Endpoint, Junction, JunctionId,
+    Label, Point, Replace, Wire, WireId,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
@@ -68,6 +68,8 @@ pub(super) struct Draft<'a, F> {
     pub(super) components: Layer<'a, ComponentId, Component>,
     pub(super) junctions: Layer<'a, JunctionId, Junction>,
     pub(super) wires: Layer<'a, WireId, Wire>,
+    /// Tipo de condutor dos fios retirados, por ponta. O fio que religa a rede o herda.
+    pub(super) inherited: BTreeMap<Endpoint, Choice>,
     new_id: &'a mut F,
 }
 
@@ -77,6 +79,7 @@ impl<'a, F: FnMut() -> Uuid> Draft<'a, F> {
             components: Layer::new(document.components()),
             junctions: Layer::new(document.junctions()),
             wires: Layer::new(document.wires()),
+            inherited: BTreeMap::new(),
             new_id,
         }
     }
@@ -98,6 +101,7 @@ impl<'a, F: FnMut() -> Uuid> Draft<'a, F> {
             components: Layer::new(self.components.base),
             junctions: Layer::new(self.junctions.base),
             wires: Layer::new(self.wires.base),
+            inherited: BTreeMap::new(),
             new_id: self.new_id,
         }
     }
@@ -147,6 +151,26 @@ impl<'a, F: FnMut() -> Uuid> Draft<'a, F> {
         let mut component = self.component(id)?.clone();
         change(&mut component);
         self.components.set(id.clone(), component);
+        Ok(())
+    }
+
+    /// Troca a cor de um componente. `None` volta à cor padrão do tipo.
+    pub(super) fn paint(
+        &mut self,
+        id: &ComponentId,
+        color: Option<Choice>,
+    ) -> Result<(), EditError> {
+        self.update(id, |component| component.color = color)
+    }
+
+    /// Troca o tipo de condutor de um fio. `None` o torna um fio comum.
+    pub(super) fn conduct(
+        &mut self,
+        id: &WireId,
+        conductor: Option<Choice>,
+    ) -> Result<(), EditError> {
+        let wire = self.wires.get(id).ok_or_else(|| EditError::UnknownWire(id.clone()))?;
+        self.wires.set(id.clone(), Wire { conductor, ..wire.clone() });
         Ok(())
     }
 
@@ -243,7 +267,7 @@ impl<'a, F: FnMut() -> Uuid> Draft<'a, F> {
         if from == to {
             return Err(EditError::SameEnd);
         }
-        self.add_wire(Wire { from, to, points: points.to_vec() })
+        self.add_wire(Wire { from, to, points: points.to_vec(), conductor: None })
     }
 
     pub(super) fn reshape(&mut self, id: &WireId, points: &[Point]) -> Result<(), EditError> {
@@ -284,8 +308,16 @@ impl<'a, F: FnMut() -> Uuid> Draft<'a, F> {
             let Some((before, after)) = split(&self.line(&wire)?, xy) else { continue };
             self.wires.remove(&id);
             let middle = Endpoint::Junction(junction.clone());
-            self.add_wire(Wire { from: wire.from, to: middle.clone(), points: inner(&before)? })?;
-            self.add_wire(Wire { from: middle, to: wire.to, points: inner(&after)? })?;
+            let conductor = wire.conductor;
+            let (from, to) = (wire.from, wire.to);
+            let first = Wire {
+                from,
+                to: middle.clone(),
+                points: inner(&before)?,
+                conductor: conductor.clone(),
+            };
+            self.add_wire(first)?;
+            self.add_wire(Wire { from: middle, to, points: inner(&after)?, conductor })?;
         }
         Ok(junction)
     }
@@ -306,7 +338,12 @@ impl<'a, F: FnMut() -> Uuid> Draft<'a, F> {
             .map(|(id, w)| {
                 (
                     id.clone(),
-                    Wire { from: moved(&w.from), to: moved(&w.to), points: w.points.clone() },
+                    Wire {
+                        from: moved(&w.from),
+                        to: moved(&w.to),
+                        points: w.points.clone(),
+                        conductor: w.conductor.clone(),
+                    },
                 )
             })
             .collect();
@@ -316,7 +353,11 @@ impl<'a, F: FnMut() -> Uuid> Draft<'a, F> {
         others.iter().for_each(|id| self.junctions.remove(id));
     }
 
-    pub(super) fn add_wire(&mut self, wire: Wire) -> Result<(), EditError> {
+    pub(super) fn add_wire(&mut self, mut wire: Wire) -> Result<(), EditError> {
+        if wire.conductor.is_none() {
+            let known = |end: &Endpoint| self.inherited.get(end).cloned();
+            wire.conductor = known(&wire.from).or_else(|| known(&wire.to));
+        }
         let wire = self.tidy(wire)?;
         let id = self.id().as_str().try_into()?;
         self.wires.set(id, wire);

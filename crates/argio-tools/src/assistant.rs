@@ -275,6 +275,9 @@ pub fn tools(scope: Scope) -> Vec<Tool> {
              one, or single poles, where every + is the same point and every - another. Each \
              load (coil, lamp, sounder, resistor, emitter) must be connected to both poles on its \
              own, never in series with another. \
+             Lamps have a color (`color` in the catalog) and wires a conductor type (`phase`, \
+             `neutral`, `earth`, `plus` or `minus`): they only mark the drawing and change \
+             nothing in the simulation. \
              Example: {\"version\": \"...\", \"operations\": [{\"op\": \"insert\", \"type\": \
              \"button.momentary.no\", \"label\": \"S1\"}, {\"op\": \"connect\", \"from\": \
              \"G1.+\", \"to\": \"S1.1\"}]}",

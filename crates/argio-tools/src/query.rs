@@ -2,11 +2,11 @@ use crate::Problem;
 use crate::reference::{self, Names};
 use argio_app::editor::connections;
 use argio_app::model::{
-    CheckedDocument, ComponentId, ContactState, ElectricalRole, Path, definitions, find,
+    CheckedDocument, ComponentId, ContactState, ElectricalRole, Endpoint, Path, definitions, find,
 };
 use argio_app::{Action, ActionError, Project, Simulation};
 use serde::Serialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 /// Um tipo de componente.
@@ -24,6 +24,9 @@ pub struct Kind {
     /// caminhos do componente tiverem posições diferentes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rest: Option<&'static str>,
+    /// Cores que o tipo admite, além da padrão. Ausente se o tipo não tem cor.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub colors: Vec<&'static str>,
 }
 
 /// Os tipos de componente disponíveis.
@@ -54,7 +57,8 @@ pub fn catalog() -> Vec<Kind> {
                 }
             });
             let terminals = definition.role.terminals().collect();
-            Kind { key: definition.key, role, terminals, rest }
+            let colors = definition.role.colors().to_vec();
+            Kind { key: definition.key, role, terminals, rest, colors }
         })
         .collect()
 }
@@ -72,6 +76,9 @@ pub struct Component {
     /// Bobina que comanda o contato.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub coil: Option<String>,
+    /// Cor escolhida. Ausente é a padrão do tipo.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
     /// Posição da origem, se pedida.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub at: Option<[i32; 2]>,
@@ -83,6 +90,15 @@ pub struct Component {
 /// Terminais ligados entre si, cada um como `K1.A1`.
 pub type Net = Vec<String>;
 
+/// Fios que não são comuns, com o tipo de condutor.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Conductor {
+    /// Um dos tipos de `CONDUCTORS`, como `phase`.
+    pub conductor: String,
+    /// Terminais nas pontas dos fios desse tipo, cada um como `K1.A1`.
+    pub terminals: Vec<String>,
+}
+
 /// O esquema, sem o traçado dos fios.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Description {
@@ -92,6 +108,9 @@ pub struct Description {
     pub nets: Vec<Net>,
     /// Terminais sem nenhuma ligação.
     pub unconnected: Vec<String>,
+    /// Fios com tipo de condutor, por tipo. Ausente se todos são comuns.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub conductors: Vec<Conductor>,
 }
 
 /// Descreve os componentes e as ligações. `layout` acrescenta as posições.
@@ -107,6 +126,7 @@ pub fn describe(document: &CheckedDocument, layout: bool) -> Description {
             id: id.as_str().to_owned(),
             kind: component.kind.as_str().to_owned(),
             coil: component.coil.as_ref().map(|coil| names.of(coil)),
+            color: component.color.as_ref().map(|color| color.as_str().to_owned()),
             at: layout.then(|| [component.at.x(), component.at.y()]),
             rotation: layout.then(|| component.rotation.degrees()),
         })
@@ -123,7 +143,24 @@ pub fn describe(document: &CheckedDocument, layout: bool) -> Description {
         .collect();
     nets.sort_unstable();
     let (nets, loose): (Vec<_>, Vec<_>) = nets.into_iter().partition(|net| net.len() > 1);
-    Description { components, nets, unconnected: loose.into_iter().flatten().collect() }
+    let mut marked: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+    for wire in document.wires().values() {
+        let Some(conductor) = &wire.conductor else { continue };
+        let ends = marked.entry(conductor.as_str()).or_default();
+        for end in wire.ends() {
+            if let Endpoint::Terminal(id, terminal) = end {
+                ends.insert(format!("{}.{terminal}", names.of(id)));
+            }
+        }
+    }
+    let conductors = marked
+        .into_iter()
+        .map(|(conductor, ends)| Conductor {
+            conductor: conductor.to_owned(),
+            terminals: ends.into_iter().collect(),
+        })
+        .collect();
+    Description { components, nets, unconnected: loose.into_iter().flatten().collect(), conductors }
 }
 
 /// Resultado da verificação.

@@ -99,6 +99,10 @@ codes! {
     NotAContact = "not_a_contact", "O componente citado";
     /// O contato foi associado a algo que não é uma bobina.
     NotACoil = "not_a_coil", "O contato e o componente citado";
+    /// O tipo do componente não tem a cor pedida. O detalhe traz a cor.
+    UnknownColor = "unknown_color", "O componente";
+    /// O tipo de condutor pedido não existe. O detalhe traz o tipo.
+    UnknownConductor = "unknown_conductor", "";
     /// A mudança não é válida no desenho atual, por outro motivo.
     Refused = "refused", "";
 

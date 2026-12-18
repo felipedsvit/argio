@@ -243,6 +243,23 @@ impl ElectricalRole {
         }
     }
 
+    /// As cores que o tipo admite, além da padrão. Vazio se o tipo não tem cor.
+    #[must_use]
+    pub fn colors(&self) -> &'static [&'static str] {
+        match self {
+            Self::Lamp { .. } => LAMP_COLORS,
+            Self::Source { .. }
+            | Self::Pole { .. }
+            | Self::Contact { .. }
+            | Self::Button { .. }
+            | Self::Block { .. }
+            | Self::Coil { .. }
+            | Self::Sounder { .. }
+            | Self::Resistor { .. }
+            | Self::Emitter { .. } => &[],
+        }
+    }
+
     /// Posição do primeiro caminho sem acionamento, se houver caminhos.
     #[must_use]
     pub fn rest(&self) -> Option<ContactState> {
@@ -372,6 +389,13 @@ const SENSOR_NPN_NO: &[Path] = paths!(Open; ("BK", "BU"));
 const SENSOR_NPN_NC: &[Path] = paths!(Closed; ("BK", "BU"));
 const SENSOR_PNP_NO: &[Path] = paths!(Open; ("BN", "BK"));
 const SENSOR_PNP_NC: &[Path] = paths!(Closed; ("BN", "BK"));
+
+/// Cores do sinalizador, além da padrão.
+const LAMP_COLORS: &[&str] = &["red", "green", "amber"];
+
+/// Tipos de condutor de um fio, além do comum: fase, neutro, terra de proteção, positivo e
+/// negativo.
+pub const CONDUCTORS: [&str; 5] = ["phase", "neutral", "earth", "plus", "minus"];
 
 /// Chave da bateria: uma fonte como a `source.dc2`, com outro símbolo.
 pub const BATTERY: &str = "source.battery";
@@ -934,6 +958,7 @@ mod tests {
                 at: argio_domain::Point::default(),
                 rotation: argio_domain::Rotation::R0,
                 coil: None,
+                color: None,
             };
             let body: BTreeSet<_> = body(&component).collect();
             for (name, at) in terminals(&component) {

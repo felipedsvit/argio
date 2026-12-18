@@ -2,7 +2,7 @@
 
 **Estado** — Proposta revisada para a primeira versão em Rust 1.100.1
 
-[Requisitos](PRD.md) · [Decisões de arquitetura](ADR.md) · [Formato de projeto](formato/aio-v7.schema.json) · [Circuito de selo](exemplos/selo.aio)
+[Requisitos](PRD.md) · [Decisões de arquitetura](ADR.md) · [Formato de projeto](formato/aio-v8.schema.json) · [Circuito de selo](exemplos/selo.aio)
 
 O ArgIO permite editar um esquema incompleto e executar um circuito quando suas condições de partida forem satisfeitas. **Um documento editável pode ainda ter pendências de simulação.** Por exemplo, depois de excluir a bobina K1, o usuário pode salvar os contatos K1.1 e K1.2 sem associação, reabrir o arquivo e vinculá-los a outra bobina.
 
@@ -44,6 +44,7 @@ Os três contextos compartilham uma camada de aplicação. A [ADR-001](ADR.md#ad
 | Extremidade | `enum Endpoint` com variantes `Terminal(ComponentId, TerminalKey)` e `Junction(JunctionId)` | Exatamente uma das formas previstas em `$defs/end`. O catálogo confirma se a chave existe no tipo indicado. |
 | Documento verificado | `CheckedDocument`, com campo privado, construído apenas por `argio-catalog` | O projeto ativo e a entrada do motor já passaram pelo catálogo. |
 | Vínculo | `Option<ComponentId>` no documento, resolvido para um índice de bobina no contato compilado | A ausência é possível na edição. Todo contato executável tem uma bobina conhecida. |
+| Cor e condutor | `Choice`: texto de 1 a 32 caracteres, em `Component::color` e `Wire::conductor`, ambos `Option` | O domínio guarda qualquer texto assim. O catálogo diz as cores de cada tipo e os cinco condutores, e recusa o resto com `UnknownColor` e `UnknownConductor`. |
 | Geometria | Ponto com coordenadas inteiras validadas e rotação com quatro variantes | Uma transformação fora dos limites falha antes de mover qualquer parte da seleção. |
 | Rótulo | `Label` com construção falível por `TryFrom` | Conferir de 1 a 64 caracteres Unicode com `.chars().count()`. Recusar caracteres de controle e espaços nas pontas, para que `K1` e `K1 ` não pareçam iguais. A unicidade compara o texto exato, com diferença entre maiúsculas e minúsculas. |
 
@@ -116,7 +117,7 @@ Uma prévia de arraste não exige clonar o documento inteiro a cada movimento.
 | Preparação | `argio-simulation` exige exatamente uma fonte (de dois polos, ou polos avulsos dos dois sinais), rótulos únicos, terminais obrigatórios conectados, contatos associados e modelos disponíveis. | Devolver os impedimentos com os IDs disponíveis. Uma junção com um único fio gera aviso e permite iniciar se as demais regras forem atendidas. |
 | Execução | O motor verifica curto e cargas em série a cada configuração, inclusive na partida e nos passos intermediários. | Uma falha encerra a tentativa ou sessão e devolve o trecho afetado. Oscilação comprovada e limite de iterações atingido são diagnósticos distintos. |
 
-O [esquema JSON](formato/aio-v7.schema.json) permite que `coil` contenha a cadeia `h1`. Somente ao consultar o componente de destino é possível descobrir que se trata de uma lâmpada. Por isso, a leitura e a recuperação de projetos percorrem a mesma sequência de validações. Os diagnósticos preservam o código, os argumentos e os IDs para que a interface possa mudar de idioma sem repetir a simulação.
+O [esquema JSON](formato/aio-v8.schema.json) permite que `coil` contenha a cadeia `h1`. Somente ao consultar o componente de destino é possível descobrir que se trata de uma lâmpada. Por isso, a leitura e a recuperação de projetos percorrem a mesma sequência de validações. Os diagnósticos preservam o código, os argumentos e os IDs para que a interface possa mudar de idioma sem repetir a simulação.
 
 ## Sessão de simulação
 

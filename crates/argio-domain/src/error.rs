@@ -10,6 +10,9 @@ pub enum DomainError {
     /// O nome de terminal não segue `[A-Za-z0-9+_.-]{1,16}`.
     #[error("invalid terminal name")]
     InvalidTerminal,
+    /// A escolha não segue `[A-Za-z0-9_-]{1,32}`.
+    #[error("invalid choice")]
+    InvalidChoice,
     /// O rótulo está vazio, é longo demais, ou tem caracteres de controle ou espaços nas pontas.
     #[error("invalid label")]
     InvalidLabel,

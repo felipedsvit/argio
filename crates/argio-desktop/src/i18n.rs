@@ -171,6 +171,14 @@ macro_rules! messages {
             }
             for definition in argio_app::model::definitions() {
                 all.insert(format!("kind.{}", definition.key), vec![]);
+                for color in definition.role.colors() {
+                    all.insert(format!("color.{color}"), vec![]);
+                    all.insert(format!("color.{color}.mark"), vec![]);
+                }
+            }
+            for conductor in argio_app::model::CONDUCTORS {
+                all.insert(format!("conductor.{conductor}"), vec![]);
+                all.insert(format!("conductor.{conductor}.mark"), vec![]);
             }
             all
         }
@@ -191,7 +199,7 @@ messages! {
         menu_edit undo redo rotate remove reroute arrange_selection arrange_all
         menu_assistant menu_preferences menu_language follow_system
         show_all simulate stop simulating
-        components wire junction properties nothing_selected label coil no_coil
+        components wire junction properties nothing_selected label coil no_coil color conductor default_color plain_wire
         unlinked energized lit locked
         drawing open_state closed pressed released not_energized unlit sounding silent actuated at_rest blown intact switched_on switched_off detected undetected conducting not_conducting emitting not_emitting tripped
         symbol_heading iec_60617 status_draft status_review status_verified pending none_given
@@ -251,6 +259,26 @@ impl Texts {
     /// Nome de um tipo de componente.
     pub fn kind(self, key: &str) -> &'static str {
         self.find(&format!("kind.{key}"))
+    }
+
+    /// Nome de uma cor de componente.
+    pub fn color_name(self, key: &str) -> &'static str {
+        self.find(&format!("color.{key}"))
+    }
+
+    /// Sigla de uma cor, que acompanha o desenho para a cor não ser a única diferença.
+    pub fn color_mark(self, key: &str) -> &'static str {
+        self.find(&format!("color.{key}.mark"))
+    }
+
+    /// Nome de um tipo de condutor.
+    pub fn conductor_name(self, key: &str) -> &'static str {
+        self.find(&format!("conductor.{key}"))
+    }
+
+    /// Sigla de um tipo de condutor, escrita sobre o fio.
+    pub fn conductor_mark(self, key: &str) -> &'static str {
+        self.find(&format!("conductor.{key}.mark"))
     }
 
     /// Só a mensagem que faltar sai em inglês. A chave nunca aparece.
