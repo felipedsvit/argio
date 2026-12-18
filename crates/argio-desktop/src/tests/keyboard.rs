@@ -603,6 +603,20 @@ fn closing_without_waiting_should_be_reachable_with_the_keyboard() {
 }
 
 #[test]
+fn ca_51_switch_should_toggle_with_each_press_of_the_space_bar() {
+    let mut keys = Keyboard::new(switch_circuit());
+    keys.key(Key::F5);
+    keys.select("S1");
+    for after in [labels(&["H1"]), labels(&[])] {
+        keys.0.harness.key_down(Key::Space);
+        keys.0.harness.run();
+        keys.0.harness.key_up(Key::Space);
+        keys.0.harness.run();
+        assert_eq!(keys.0.active(), after);
+    }
+}
+
+#[test]
 fn buttons_should_be_chosen_with_the_keyboard_during_the_simulation() {
     let mut keys = Keyboard::new(Screen::seal());
     keys.key(Key::F5);

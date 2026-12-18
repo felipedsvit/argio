@@ -9,6 +9,28 @@ pub enum ContactState {
     Closed,
 }
 
+/// Como a pessoa aciona um comando. Muda o símbolo, e se ele fica na posição ao ser solto.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Actuator {
+    /// Botão momentâneo, que volta ao repouso quando solto.
+    Push,
+    /// Interruptor, que fica na posição até ser acionado de novo.
+    Rotary,
+    /// Botão cogumelo com retenção, que fica acionado até ser destravado.
+    Mushroom,
+}
+
+impl Actuator {
+    /// Se cada acionamento alterna a posição.
+    #[must_use]
+    pub fn retains(self) -> bool {
+        match self {
+            Self::Push => false,
+            Self::Rotary | Self::Mushroom => true,
+        }
+    }
+}
+
 /// O que um componente faz no circuito.
 ///
 /// O motor decide por este papel e nunca compara chaves de tipo.
@@ -28,12 +50,14 @@ pub enum ElectricalRole {
         /// Posição com a bobina desenergizada.
         rest: ContactState,
     },
-    /// Botão momentâneo.
+    /// Comando acionado pela pessoa.
     Button {
         /// Os dois terminais.
         poles: [&'static str; 2],
-        /// Posição com o botão solto.
+        /// Posição sem acionamento.
         rest: ContactState,
+        /// Como é acionado.
+        actuator: Actuator,
     },
     /// Bobina de relé.
     Coil {
@@ -88,6 +112,7 @@ pub struct Definition {
     pub role: ElectricalRole,
 }
 
+use Actuator::{Mushroom, Push, Rotary};
 use ContactState::{Closed, Open};
 
 /// Chave da bateria: uma fonte como a `source.dc2`, com outro símbolo.
@@ -95,7 +120,7 @@ pub const BATTERY: &str = "source.battery";
 /// Chave da sirene, que tem símbolo diferente do da cigarra.
 pub const SIREN: &str = "signal.siren";
 
-static DEFINITIONS: [Definition; 10] = [
+static DEFINITIONS: [Definition; 14] = [
     Definition { key: "source.dc2", role: ElectricalRole::Source { positive: "+", negative: "-" } },
     Definition { key: BATTERY, role: ElectricalRole::Source { positive: "+", negative: "-" } },
     Definition {
@@ -108,11 +133,27 @@ static DEFINITIONS: [Definition; 10] = [
     },
     Definition {
         key: "button.momentary.no",
-        role: ElectricalRole::Button { poles: ["1", "2"], rest: Open },
+        role: ElectricalRole::Button { poles: ["1", "2"], rest: Open, actuator: Push },
     },
     Definition {
         key: "button.momentary.nc",
-        role: ElectricalRole::Button { poles: ["1", "2"], rest: Closed },
+        role: ElectricalRole::Button { poles: ["1", "2"], rest: Closed, actuator: Push },
+    },
+    Definition {
+        key: "switch.maintained.no",
+        role: ElectricalRole::Button { poles: ["1", "2"], rest: Open, actuator: Rotary },
+    },
+    Definition {
+        key: "switch.maintained.nc",
+        role: ElectricalRole::Button { poles: ["1", "2"], rest: Closed, actuator: Rotary },
+    },
+    Definition {
+        key: "button.mushroom.no",
+        role: ElectricalRole::Button { poles: ["1", "2"], rest: Open, actuator: Mushroom },
+    },
+    Definition {
+        key: "button.mushroom.nc",
+        role: ElectricalRole::Button { poles: ["1", "2"], rest: Closed, actuator: Mushroom },
     },
     Definition { key: "coil.relay", role: ElectricalRole::Coil { poles: ["A1", "A2"] } },
     Definition { key: "lamp.pilot", role: ElectricalRole::Lamp { poles: ["X1", "X2"] } },

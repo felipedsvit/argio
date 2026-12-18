@@ -30,7 +30,7 @@ O [catálogo](componentes.md) reúne 19 categorias. O recorte abaixo cobre o exe
 | --- | --- | --- |
 | 1 · Alimentações | Uma fonte ideal com polos `+` e `−`, como fonte CC ou bateria | Define a alimentação e o retorno dos ramos. |
 | 7 · Contatos | Auxiliares normalmente abertos (NA) e normalmente fechados (NF) | Mudam de posição conforme a bobina associada. |
-| 8 · Acionamentos | Botões momentâneos NA e NF | Mudam de posição enquanto pressionados e voltam ao repouso quando soltos. |
+| 8 · Acionamentos | Botões momentâneos, interruptores e botões cogumelo, NA e NF | O botão muda de posição enquanto pressionado e volta ao repouso quando solto. O interruptor e o cogumelo ficam na posição até serem acionados de novo. |
 | 10 · Bobinas e sinalizações | Bobina de relé monoestável, lâmpada piloto, sirene e cigarra | Indicam se cada carga está alimentada. Uma bobina pode comandar vários contatos. |
 | 19 · Cabos e conexões | Fios e junções explícitas | Formam caminhos e derivações. Um cruzamento sem junção mantém os fios independentes. |
 
@@ -227,6 +227,7 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | CA-48 | Atualizar de uma versão anterior em cada formato, reabrir um .aio existente e repetir o exercício de referência. Simular falha. | Projeto, preferências e recuperação são preservados. A edição portátil anterior permanece disponível. |
 | CA-49 | Trocar chaves, renovar validade e repetir com metadados expirados ou raiz mal assinada. | Só uma cadeia válida permite continuar a consulta. |
 | CA-50 | Alimentar com uma bateria, por um botão NA, uma sirene e uma cigarra em paralelo. Pressionar e soltar o botão. | As duas tocam só com o botão pressionado. O estado é distinguível no desenho por forma ou texto, anunciado pelo leitor de tela, e sai em `sounding` na linha de comando e no MCP, separado de `lit`. |
+| CA-51 | Montar bateria, interruptor NA e lâmpada. Na simulação, clicar no interruptor e soltar, depois clicar de novo. Repetir com o teclado, com o botão cogumelo, e perder o foco da janela com o interruptor acionado. | O interruptor fica acionado e a lâmpada acesa depois de soltar, e volta ao repouso no segundo acionamento. Perder o foco não o solta. O desenho e o leitor de tela dizem em que posição ele está. Na linha de comando e no assistente, um interruptor listado em um evento está acionado naquele evento. |
 
 ### Rastreabilidade
 
@@ -238,7 +239,7 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | RF-04 | CA-04, CA-18, CA-24 |
 | RF-05 | CA-03, CA-04, CA-24 |
 | RF-06 | CA-04, CA-07, CA-26 |
-| RF-07 | CA-01, CA-02, CA-08, CA-09, CA-17, CA-23, CA-50 |
+| RF-07 | CA-01, CA-02, CA-08, CA-09, CA-17, CA-23, CA-50, CA-51 |
 | RF-08 | CA-05, CA-10, CA-25 |
 | RF-09 | CA-11, CA-19 |
 | RF-10 | CA-12, CA-21 |

@@ -7,7 +7,9 @@ use crate::i18n::Texts;
 use crate::symbol::State;
 use crate::view::{self, Hit, Spot, Xy, vec};
 use argio_app::editor::connections;
-use argio_app::model::{Component, ComponentId, Document, ElectricalRole, Endpoint, find};
+use argio_app::model::{
+    Actuator, Component, ComponentId, Document, ElectricalRole, Endpoint, find,
+};
 use argio_app::workspace::ActiveProject;
 use argio_app::{Action, ActionError, Origin, Version};
 use eframe::egui::accesskit::{self, Role};
@@ -102,6 +104,10 @@ pub fn spoken(component: &Component, state: State, running: &Running, texts: Tex
     let role = find(&component.kind).map(|definition| definition.role);
     match role {
         Some(ElectricalRole::Contact { .. }) => closed.to_owned(),
+        Some(ElectricalRole::Button { actuator: Actuator::Rotary, .. }) if running.is_on() => {
+            let held = if state.locked { texts.actuated() } else { texts.at_rest() };
+            format!("{held}, {closed}")
+        }
         Some(ElectricalRole::Button { .. }) if running.is_on() => {
             let held = if state.locked {
                 texts.locked()

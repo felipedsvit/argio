@@ -59,9 +59,16 @@ fn assert_readable(screen: &mut Screen, context: &str) {
             if floating {
                 continue;
             }
-            scroll(screen, clip.center(), -2000.0);
-            let mut now = written_texts(screen).into_iter();
-            let seen = now.any(|(now, place, _)| now == *text && limit.contains_rect(place));
+            // Em passos, porque o meio de uma lista longa não aparece em nenhum dos extremos.
+            let mut seen = false;
+            for _ in 0..20 {
+                scroll(screen, clip.center(), -60.0);
+                let mut now = written_texts(screen).into_iter();
+                seen = now.any(|(now, place, _)| now == *text && limit.contains_rect(place));
+                if seen {
+                    break;
+                }
+            }
             scroll(screen, clip.center(), 2000.0);
             assert!(seen, "{context}: “{text}” inalcançável");
             continue;

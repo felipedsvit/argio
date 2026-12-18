@@ -8,8 +8,8 @@ use crate::symbol::{self, Ink, State};
 use crate::view::{self, Hit, Spot, View, Xy, vec};
 use argio_app::editor::{Anchor, Edit, Selection, suggest_label};
 use argio_app::model::{
-    Change, Component, ComponentId, Document, ElectricalRole, Endpoint, Point, Rotation, TypeKey,
-    find, terminals,
+    Actuator, Change, Component, ComponentId, Document, ElectricalRole, Endpoint, Point, Rotation,
+    TypeKey, find, terminals,
 };
 use argio_app::workspace::ActiveProject;
 use argio_app::{Action, ActionError, Origin, Simulation, Version};
@@ -820,6 +820,9 @@ fn note(
         }
         ElectricalRole::Sounder { .. } if running && state.active => {
             Some((texts.sounding().to_owned(), false))
+        }
+        ElectricalRole::Button { actuator: Actuator::Rotary, .. } if state.locked => {
+            Some((texts.actuated().to_owned(), false))
         }
         ElectricalRole::Button { .. } if state.locked => Some((texts.locked().to_owned(), false)),
         ElectricalRole::Button { .. }

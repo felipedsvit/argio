@@ -45,7 +45,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         let usable = widgets(ui.ctx());
         let focused = ui.memory(|memory| memory.focused());
         let place = usable.iter().find(|(id, _)| Some(*id) == focused).map(|(_, rect)| *rect);
-        let regions: Vec<_> = self.regions.values().collect();
+        let (names, regions): (Vec<_>, Vec<_>) = self.regions.iter().unzip();
         let within = |region: &Rect, rect: &Rect| region.contains(rect.center());
         let current =
             place.and_then(|place| regions.iter().position(|region| within(region, &place)));
@@ -53,9 +53,12 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         let next = (1..=count).find_map(|step| {
             let step = if back { count - step } else { step };
             let region = regions.get((current.unwrap_or_default() + step) % count)?;
-            usable.iter().find(|(_, rect)| within(region, rect))
+            let found = usable.iter().find(|(_, rect)| within(region, rect))?;
+            Some((*names.get((current.unwrap_or_default() + step) % count)?, found))
         });
-        let next = next.map_or_else(Canvas::id, |(id, _)| *id);
+        // O catálogo rola. Entra-se nele pelo primeiro tipo, e não pelo que estiver à vista.
+        self.enter_catalog |= matches!(next, Some((Region::Catalog, _)));
+        let next = next.map_or_else(Canvas::id, |(_, (id, _))| *id);
         if next == Canvas::id() {
             self.canvas.use_keys();
         }
@@ -116,6 +119,8 @@ fn widgets(context: &Context) -> Vec<(Id, Rect)> {
         let panels = layers.filter(|(layer, _)| layer.order == Order::Background);
         let usable = panels.flat_map(|(_, widgets)| widgets);
         let usable = usable.filter(|widget| widget.enabled && widget.sense.is_focusable());
+        // O que rolou para fora não conta: a posição dele pode cair sobre outro painel.
+        let usable = usable.filter(|widget| widget.interact_rect.is_positive());
         usable.map(|widget| (widget.id, widget.rect)).collect()
     })
 }

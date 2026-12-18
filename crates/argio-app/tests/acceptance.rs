@@ -412,3 +412,23 @@ fn ca_50_battery_should_supply_siren_and_buzzer_while_pressed() {
     assert_eq!(run(&circuit, &["s1"]), active("h1 h2"));
     assert_eq!(run(&circuit, &["s1", ""]), active(""));
 }
+
+/// Cobre o comportamento. O clique na janela e o teclado estão em `argio-desktop`.
+#[test]
+fn ca_51_retained_controls_should_keep_their_position_until_actuated_again() {
+    for kind in ["switch.maintained.no", "button.mushroom.no"] {
+        let circuit = schematic(
+            &[SOURCE, ("s1", kind, ""), ("h1", LAMP, "")],
+            &["v.+ s1.1", "s1.2 h1.X1", "h1.X2 v.-"],
+        );
+        let once = [press("s1", Origin::Pointer), release("s1", Origin::Pointer)];
+        let mut project = perform(&circuit, &once);
+        assert_eq!(lit(&project), "h1", "{kind}");
+        project.perform(&Action::ReleaseUnlocked).unwrap();
+        assert_eq!(lit(&project), "h1", "{kind} continua ao perder o foco");
+        for action in &once {
+            project.perform(action).unwrap();
+        }
+        assert_eq!(lit(&project), "", "{kind}");
+    }
+}

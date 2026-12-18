@@ -163,7 +163,12 @@ impl<F: FnMut() -> Uuid> Project<F> {
             Action::Stop => self.simulation = None,
             Action::Press(id, by) => {
                 self.require_buttons([id])?;
-                self.act(|held| held.press(id, *by))?;
+                // Soltar não desfaz a posição de um comando com retenção; acionar de novo, sim.
+                if self.retains(id) {
+                    self.act(|held| held.toggle_lock(id))?;
+                } else {
+                    self.act(|held| held.press(id, *by))?;
+                }
             }
             Action::Release(id, by) => self.act(|held| held.release(id, *by))?,
             Action::ToggleLock(id) => {
@@ -185,6 +190,12 @@ impl<F: FnMut() -> Uuid> Project<F> {
             self.simulation = Some(simulation.update(change)?);
         }
         Ok(())
+    }
+
+    fn retains(&self, id: &ComponentId) -> bool {
+        let component = self.editor.document().document().components().get(id);
+        let role = component.and_then(|component| find(&component.kind)).map(|found| found.role);
+        matches!(role, Some(ElectricalRole::Button { actuator, .. }) if actuator.retains())
     }
 
     fn require_stopped(&self) -> Result<(), ActionError> {

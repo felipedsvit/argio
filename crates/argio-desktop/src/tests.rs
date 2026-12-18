@@ -501,6 +501,38 @@ fn ca_10_race_between_relays_should_be_mentioned() {
     assert!(framed(&screen, "K1") && framed(&screen, "K2") && !framed(&screen, "S1"));
 }
 
+/// Uma fonte, o interruptor S1 e a lâmpada H1.
+fn switch_circuit() -> Screen {
+    let mut screen = Screen::empty();
+    let mut desk = Desk::new(&screen.folder, true).unwrap();
+    let version = desk.call("describe", json!({})).unwrap()["version"].clone();
+    let operations = json!([
+        { "op": "insert", "type": "source.dc2", "label": "G1" },
+        { "op": "insert", "type": "switch.maintained.no", "label": "S1" },
+        { "op": "insert", "type": "lamp.pilot", "label": "H1" },
+        { "op": "connect", "from": "G1.+", "to": "S1.1" },
+        { "op": "connect", "from": "S1.2", "to": "H1.X1" },
+        { "op": "connect", "from": "H1.X2", "to": "G1.-" },
+    ]);
+    desk.call("edit", json!({ "version": version, "operations": operations })).unwrap();
+    desk.call("save", json!({ "path": "chave.aio" })).unwrap();
+    let path = screen.path("chave.aio");
+    screen.open(path);
+    screen
+}
+
+#[test]
+fn ca_51_switch_should_stay_after_the_pointer_is_released() {
+    let mut screen = switch_circuit();
+    screen.press("Simular");
+    let switch = screen.symbol("S1");
+    screen.down(switch);
+    screen.up(switch);
+    assert_eq!(screen.active(), labels(&["H1"]));
+    screen.click(switch);
+    assert_eq!(screen.active(), labels(&[]));
+}
+
 #[test]
 fn ca_12_copy_should_be_offered_after_a_crash() {
     let mut screen = Screen::seal();

@@ -116,7 +116,7 @@ fn invalid_copies_should_be_reported_without_hiding_the_good_one() {
     alter("c-futura", r#""version":1"#, r#""version":2,"novo":0"#);
     alter("d-de-outra-sessao", "d-de-outra-sessao", "a-boa");
     alter("e-campo-extra", r#""version":1"#, r#""version":1,"novo":0"#);
-    alter("f-projeto", r#""aio","version":2"#, r#""aio","version":9"#);
+    alter("f-projeto", r#""aio","version":3"#, r#""aio","version":9"#);
     let large = fs::File::create(folder.join("g-grande.aio-recovery")).unwrap();
     large.set_len(1 << 32).unwrap();
     fs::write(folder.join("nome inválido.aio-recovery"), "").unwrap();

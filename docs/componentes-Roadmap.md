@@ -8,7 +8,7 @@ Nas linhas `Implementado` e `Parcial`, chave e terminais são os do código ([de
 
 **79 componentes e 188 variações** acompanhados, nas categorias 1 a 11 e 19. As ferramentas de desenho ficam fora.
 
-Situação das variações: **12** `Implementado`, **8** `Parcial`, **135** `Proposto`, **5** `A definir`, **28** `Adiado`. O programa tem **10 tipos**, todos com dois terminais; além deles, fios e junções.
+Situação das variações: **16** `Implementado`, **8** `Parcial`, **131** `Proposto`, **5** `A definir`, **28** `Adiado`. O programa tem **14 tipos**, todos com dois terminais; além deles, fios e junções.
 
 **Adiadas** — As categorias 12 a 18 não são acompanhadas por enquanto: 12 Lógica, 13 Ladder, 14 GRAFCET, 15 Entrada/Saída e 16 Atuadores pneumáticos (39 componentes e 55 variações no catálogo), e 17 e 18, Símbolos 2D e 3D, que são formas de representar.
 
@@ -23,12 +23,12 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 | 5 | Motores | 12 | 12 | 0 | 0 | 0 |
 | 6 | Potência | 8 | 14 | 0 | 0 | 11 |
 | 7 | Contatos | 4 | 16 | 2 | 0 | 0 |
-| 8 | Acionamentos | 5 | 20 | 4 | 0 | 0 |
+| 8 | Acionamentos | 5 | 20 | 8 | 0 | 0 |
 | 9 | Detectores | 7 | 31 | 0 | 0 | 0 |
 | 10 | Bobinas, Sinalizações | 8 | 10 | 3 | 3 | 1 |
 | 11 | Relés eletrônicos | 11 | 11 | 0 | 0 | 11 |
 | 19 | Cabos e Conexões | 6 | 16 | 1 | 5 | 0 |
-| | **Total** | **79** | **188** | **12** | **8** | **28** |
+| | **Total** | **79** | **188** | **16** | **8** | **28** |
 
 ### Regra de contagem e pontos a confirmar
 
@@ -61,7 +61,7 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 | Bobina vinculada | `Component::coil` | sim | referência pelo rótulo |
 | Rótulo, posição, rotação | `Component` | não | sim |
 
-Não há parâmetro elétrico (tensão, corrente, tempo, cor): `params`, no [formato v2](formato/aio-v2.schema.json), é sempre vazio.
+Não há parâmetro elétrico (tensão, corrente, tempo, cor): `params`, no [formato v3](formato/aio-v3.schema.json), é sempre vazio.
 
 ### Perfis
 
@@ -277,12 +277,12 @@ Perfil: ACIONAMENTO.
 | C08-06 | Botão pulsador | NF | `button.momentary.nc` | 1, 2 | fechado em repouso; muda só enquanto pressionado | atuador próprio no símbolo; prefixo S | — | Implementado |
 | C08-07 | Botão pulsador | NA+NF | `button.momentary.no_nc` | 13, 14, 21, 22 | um par abre quando o outro fecha; muda só enquanto pressionado | atuador próprio no símbolo; prefixo S | T | Proposto |
 | C08-08 | Botão pulsador | COM | `button.momentary.co` | 11, 12, 14 | comum passa de 12 para 14; muda só enquanto pressionado | atuador próprio no símbolo; prefixo S | T | Proposto |
-| C08-09 | Botão cogumelo | NA | `button.mushroom.no` | 1, 2 | aberto em repouso; retém até destravar | atuador próprio no símbolo; prefixo S | P | Proposto |
-| C08-10 | Botão cogumelo | NF | `button.mushroom.nc` | 1, 2 | fechado em repouso; retém até destravar | atuador próprio no símbolo; prefixo S | P | Proposto |
+| C08-09 | Botão cogumelo | NA | `button.mushroom.no` | 1, 2 | aberto em repouso; retém até destravar | atuador próprio no símbolo; prefixo S | P | Implementado |
+| C08-10 | Botão cogumelo | NF | `button.mushroom.nc` | 1, 2 | fechado em repouso; retém até destravar | atuador próprio no símbolo; prefixo S | P | Implementado |
 | C08-11 | Botão cogumelo | NA+NF | `button.mushroom.no_nc` | 13, 14, 21, 22 | um par abre quando o outro fecha; retém até destravar | atuador próprio no símbolo; prefixo S | T, P | Proposto |
 | C08-12 | Botão cogumelo | COM | `button.mushroom.co` | 11, 12, 14 | comum passa de 12 para 14; retém até destravar | atuador próprio no símbolo; prefixo S | T, P | Proposto |
-| C08-13 | Interruptor | NA | `switch.maintained.no` | 1, 2 | aberto em repouso; mantém a última posição | atuador próprio no símbolo; prefixo S | P | Proposto |
-| C08-14 | Interruptor | NF | `switch.maintained.nc` | 1, 2 | fechado em repouso; mantém a última posição | atuador próprio no símbolo; prefixo S | P | Proposto |
+| C08-13 | Interruptor | NA | `switch.maintained.no` | 1, 2 | aberto em repouso; mantém a última posição | atuador próprio no símbolo; prefixo S | P | Implementado |
+| C08-14 | Interruptor | NF | `switch.maintained.nc` | 1, 2 | fechado em repouso; mantém a última posição | atuador próprio no símbolo; prefixo S | P | Implementado |
 | C08-15 | Interruptor | NA+NF | `switch.maintained.no_nc` | 13, 14, 21, 22 | um par abre quando o outro fecha; mantém a última posição | atuador próprio no símbolo; prefixo S | T, P | Proposto |
 | C08-16 | Interruptor | COM | `switch.maintained.co` | 11, 12, 14 | comum passa de 12 para 14; mantém a última posição | atuador próprio no símbolo; prefixo S | T, P | Proposto |
 | C08-17 | Chave fim de curso | NA | `switch.limit.no` | 1, 2 | aberto em repouso; acionada por movimento (ou pela pessoa) | atuador próprio no símbolo; prefixo S | P | Proposto |

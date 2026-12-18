@@ -1,7 +1,9 @@
 //! Símbolos no padrão IEC 60617, desenhados na vertical e girados conforme o componente.
 
 use crate::view::{View, vec};
-use argio_app::model::{BATTERY, Component, ContactState, ElectricalRole, Rotation, SIREN, find};
+use argio_app::model::{
+    Actuator, BATTERY, Component, ContactState, ElectricalRole, Rotation, SIREN, find,
+};
 use eframe::egui::{Color32, Painter, Pos2, Shape, Stroke, Vec2, vec2};
 
 /// Como um símbolo aparece durante a simulação. Cada estado muda a forma, além da cor.
@@ -94,9 +96,9 @@ pub fn draw(painter: &Painter, view: &View, component: &Component, state: State,
         ElectricalRole::Source { .. } if definition.key == BATTERY => battery(&pen),
         ElectricalRole::Source { .. } => source(&pen),
         ElectricalRole::Contact { rest, .. } => contact(&pen, rest, state.closed),
-        ElectricalRole::Button { rest, .. } => {
+        ElectricalRole::Button { rest, actuator, .. } => {
             contact(&pen, rest, state.closed);
-            actuator(&pen, state.pressed);
+            head(&pen, actuator, state.pressed || state.locked);
         }
         ElectricalRole::Coil { .. } => coil(&pen, state.active, ink.active),
         ElectricalRole::Lamp { .. } => lamp(&pen, state.active, ink.active),
@@ -154,11 +156,28 @@ fn contact(pen: &Pen<'_>, rest: ContactState, closed: bool) {
     }
 }
 
-/// Acionamento por pressão, à esquerda, ligado à lâmina por uma linha tracejada.
-fn actuator(pen: &Pen<'_>, pressed: bool) {
-    let x = if pressed { -1.1 } else { -1.5 };
+/// Acionamento à esquerda, ligado à lâmina por uma linha tracejada (UNE 02-13).
+fn head(pen: &Pen<'_>, actuator: Actuator, operated: bool) {
+    let x = if operated { -1.1 } else { -1.5 };
     pen.dashed((x, 0.0), (-0.1, 0.0));
-    pen.line(&[(x + 0.3, -0.5), (x, -0.5), (x, 0.5), (x + 0.3, 0.5)]);
+    match actuator {
+        Actuator::Push => pen.line(&[(x + 0.3, -0.5), (x, -0.5), (x, 0.5), (x + 0.3, 0.5)]),
+        Actuator::Rotary => pen.line(&[(x - 0.35, 0.5), (x, 0.5), (x, -0.5), (x + 0.35, -0.5)]),
+        Actuator::Mushroom => {
+            pen.line(&[(x, -0.55), (x, 0.55)]);
+            // Cúpula voltada para a esquerda.
+            let dome: Vec<_> = (0..=12u8)
+                .map(|step| {
+                    let angle = f32::from(step).mul_add(15.0, 90.0).to_radians();
+                    (0.55f32.mul_add(angle.cos(), x), 0.55 * angle.sin())
+                })
+                .collect();
+            pen.line(&dome);
+            // Dente de retenção na haste.
+            let middle = f32::midpoint(x, -0.1);
+            pen.line(&[(middle - 0.18, 0.0), (middle, 0.25), (middle + 0.18, 0.0)]);
+        }
+    }
 }
 
 fn coil(pen: &Pen<'_>, active: bool, color: Color32) {

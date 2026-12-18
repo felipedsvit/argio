@@ -15,7 +15,7 @@ pub mod workspace;
 /// Tipos do documento e do catálogo usados pelas interfaces.
 pub mod model {
     pub use argio_catalog::{
-        BATTERY, CatalogError, ChangeError, CheckedDocument, ContactState, Definition,
+        Actuator, BATTERY, CatalogError, ChangeError, CheckedDocument, ContactState, Definition,
         ElectricalRole, SIREN, check, definitions, find, terminals,
     };
     pub use argio_domain::{
