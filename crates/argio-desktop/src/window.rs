@@ -9,7 +9,7 @@ use crate::canvas::reader::list;
 use crate::canvas::{Canvas, Tool};
 use crate::i18n::{Choice, Language, Texts};
 use crate::log;
-use crate::symbol::{self, Ink, State};
+use crate::symbol::{self, Ink, RenderMode, Standard, SymbolMetadata, ValidationStatus};
 use crate::view::View;
 use argio_app::editor::{Edit, EditError, Selection};
 use argio_app::files::{Disk, EXTENSION, RealDisk, SaveError};
@@ -775,7 +775,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                         };
                         let line = ui.visuals().text_color();
                         let ink = Ink { line, active: line };
-                        symbol::draw(ui.painter(), &view, &sample, State::rest(&sample), ink);
+                        symbol::draw(ui.painter(), &view, &sample, RenderMode::Technical, ink);
                     }
                     ui.selectable_label(chosen, name)
                 })
@@ -843,6 +843,28 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 self.after(result);
             }
         });
+        if let Some(found) = symbol::metadata(&component.kind) {
+            self.symbol_notes(ui, component.kind.as_str(), found);
+        }
+    }
+
+    /// De onde vem o desenho do símbolo e se ele já foi conferido com a norma.
+    fn symbol_notes(&self, ui: &mut Ui, key: &str, found: SymbolMetadata) {
+        let texts = self.texts;
+        ui.add_space(6.0);
+        ui.separator();
+        ui.strong(texts.symbol_heading());
+        ui.label(match found.validation {
+            ValidationStatus::Draft => texts.status_draft(),
+            ValidationStatus::UnderReview => texts.status_review(),
+            ValidationStatus::Verified => texts.status_verified(),
+        });
+        ui.label(texts.symbol_key(key));
+        ui.label(texts.symbol_standard(match found.standard {
+            Standard::Iec60617 => texts.iec_60617(),
+        }));
+        ui.label(texts.symbol_legacy(found.legacy_reference.unwrap_or(texts.none_given())));
+        ui.label(texts.symbol_official(found.iec_reference.unwrap_or(texts.pending())));
     }
 
     /// O rótulo muda ao sair do campo ou com `Enter`, em uma única etapa do histórico. `Esc`

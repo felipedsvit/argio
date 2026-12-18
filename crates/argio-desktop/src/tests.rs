@@ -587,6 +587,29 @@ fn ca_53_edge_of_the_actuator_should_operate_the_control() {
 }
 
 #[test]
+fn ca_54_properties_should_tell_where_the_symbol_comes_from() {
+    let mut screen = Screen::seal();
+    let coil = screen.symbol("K1");
+    screen.click(coil);
+    for text in [
+        "Em revisão",
+        "Identificador: coil.relay",
+        "Norma: IEC 60617",
+        "Referência anterior: 07-15-01",
+        "Identificador oficial: pendente",
+    ] {
+        assert!(screen.shows(text), "{text}");
+    }
+    drop(screen);
+
+    let mut screen = circuit_with("detector.inductive.2w.no");
+    let detector = screen.symbol("S1");
+    screen.click(detector);
+    assert!(screen.shows("Rascunho, sem referência"));
+    assert!(screen.shows("Referência anterior: nenhuma"));
+}
+
+#[test]
 fn ca_12_copy_should_be_offered_after_a_crash() {
     let mut screen = Screen::seal();
     let coil = screen.symbol("K1");

@@ -4,7 +4,7 @@ mod keys;
 pub mod reader;
 
 use crate::i18n::Texts;
-use crate::symbol::{self, Ink, State};
+use crate::symbol::{self, Ink, RenderMode, State};
 use crate::view::{self, Hit, Spot, View, Xy, vec};
 use argio_app::editor::{Anchor, Edit, Selection, suggest_label};
 use argio_app::model::{
@@ -602,12 +602,12 @@ impl Canvas {
             {
                 let at = view::point((component.at.x() + dx, component.at.y() + dy));
                 let moved = Component { at, ..component.clone() };
-                symbol::draw(painter, &self.view, &moved, State::rest(&moved), ink);
+                symbol::draw(painter, &self.view, &moved, RenderMode::Editor, ink);
             }
         } else if let Edit::Insert { kind, label, at, rotation } = edit {
             let (kind, label) = (kind.clone(), label.clone());
             let ghost = Component { kind, label, at: *at, rotation: *rotation, coil: None };
-            symbol::draw(painter, &self.view, &ghost, State::rest(&ghost), ink);
+            symbol::draw(painter, &self.view, &ghost, RenderMode::Editor, ink);
         } else if let (Edit::Connect { points, .. }, Tool::Wire(Some(draft))) = (edit, &self.tool) {
             let line = [draft.start].into_iter().chain(points.iter().map(|at| (at.x(), at.y())));
             let line = line.map(|at| self.view.to_screen(vec(at))).collect();
@@ -699,10 +699,12 @@ impl Canvas {
                 frame(palette.accent, 2.0);
             }
             let ink = Ink { line: palette.line, active: palette.active };
-            symbol::draw(painter, &self.view, component, state, ink);
+            let mode =
+                if running.is_on() { RenderMode::Simulation(state) } else { RenderMode::Editor };
+            symbol::draw(painter, &self.view, component, mode, ink);
             let note = note(document, component, state, running.is_on(), texts);
             self.paint_label(painter, palette, component, note);
-            if simulation.is_none() {
+            if mode.marks_terminals() {
                 for (name, at) in terminals(component) {
                     let end = name.try_into().map(|name| Endpoint::Terminal(id.clone(), name));
                     if end.is_ok_and(|end| !wired.contains(&end)) {

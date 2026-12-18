@@ -57,7 +57,7 @@ Temporizadores, motores, proteções, eletrônica de potência, lógica program�
 | RF-01 | Criar, abrir, salvar e salvar como, em arquivos `.aio` | Reabrir preserva os componentes, parâmetros, rótulos, posições, orientações, fios, junções e associações. É possível salvar um esquema ainda incompleto. |
 | RF-02 | Montar o esquema em uma área 2D com grade, zoom e deslocamento | Inserir, selecionar, mover, girar e remover símbolos. Os fios acompanham os terminais ao mover ou girar um símbolo. |
 | RF-03 | Traçar fios com encaixe nos terminais e criar derivações | Uma junção visível une os fios. Inserir uma junção em um cruzamento divide os dois fios e os une em uma única operação reversível. Mover um segmento sobre outro fio não cria ligação acidental. |
-| RF-04 | Configurar componentes e associar contatos a uma bobina | Renomear K1 preserva os vínculos. Remover a bobina deixa os contatos afetados identificados para correção. |
+| RF-04 | Configurar componentes e associar contatos a uma bobina | Renomear K1 preserva os vínculos. Remover a bobina deixa os contatos afetados identificados para correção. O painel de propriedades diz de onde vem o desenho do símbolo e se ele já foi conferido com a IEC 60617. |
 | RF-05 | Desfazer e refazer edições | Desfazer uma remoção restaura o componente, os fios e os vínculos em uma única operação. Um arraste completo ocupa uma etapa no histórico. |
 | RF-06 | Verificar o esquema antes de simular | O aplicativo indica a causa e o local de cada erro. Terminais obrigatórios soltos, vínculos ausentes, elementos elétricos sem modelo, fonte ausente ou repetida e rótulos repetidos impedem a execução. |
 | RF-07 | Iniciar, interagir e parar | Durante a execução, os botões respondem ao usuário e a edição estrutural fica bloqueada. Shift+clique trava um botão pressionado até um novo clique, o que permite manter vários acionados. Perder o foco da janela ou soltar o ponteiro fora dela libera todos os botões não travados em um único evento. Parar descarta os estados simulados e libera a edição. |
@@ -230,6 +230,7 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | CA-51 | Montar bateria, interruptor NA e lâmpada. Na simulação, clicar no interruptor e soltar, depois clicar de novo. Repetir com o teclado, com o botão cogumelo, e perder o foco da janela com o interruptor acionado. | O interruptor fica acionado e a lâmpada acesa depois de soltar, e volta ao repouso no segundo acionamento. Perder o foco não o solta. O desenho e o leitor de tela dizem em que posição ele está. Na linha de comando e no assistente, um interruptor listado em um evento está acionado naquele evento. |
 | CA-52 | Montar bateria, uma lâmpada e, em cada circuito, um fusível, uma seccionadora, um fusível seccionável, um disjuntor e um disjuntor-motor, todos de um polo. Simular, acionar o dispositivo, perder o foco da janela e acioná-lo de novo. | Com o fusível, a lâmpada começa acesa, apaga ao atuar e acende ao acionar de novo. Com os outros, começa apagada e acende ao acionar. O desenho mostra a posição por forma, o fusível queimado aparece com a linha interrompida, e o leitor de tela diz íntegro, queimado, ligado, desligado, aberto ou fechado. |
 | CA-53 | Montar uma fonte, uma lâmpada e, em cada circuito, um interruptor manual, um fim de curso ou um detector de dois fios (termostato, vacuostato, pressostato, magnético, capacitivo, indutivo ou barreira fotoelétrica), NA ou NF. Simular, acionar o dispositivo, perder o foco da janela e acioná-lo de novo. | Os NA começam com a lâmpada apagada e acendem ao acionar. Os NF fazem o inverso. A posição se mantém ao perder o foco e volta ao acionar de novo. O detector acionado aparece como detectado, e o leitor de tela diz detectado ou não detectado. |
+| CA-54 | Selecionar a bobina K1 e depois um detector indutivo. | Para K1, o painel mostra "Em revisão", o identificador `coil.relay`, a norma IEC 60617, a referência anterior 07-15-01 e o identificador oficial pendente. Para o detector, mostra "Rascunho, sem referência" e nenhuma referência anterior. |
 
 ### Rastreabilidade
 
@@ -238,7 +239,7 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | RF-01 | CA-06, CA-18, CA-22, CA-27, CA-28 |
 | RF-02 | CA-24, CA-35 |
 | RF-03 | CA-03, CA-19 |
-| RF-04 | CA-04, CA-18, CA-24 |
+| RF-04 | CA-04, CA-18, CA-24, CA-54 |
 | RF-05 | CA-03, CA-04, CA-24 |
 | RF-06 | CA-04, CA-07, CA-26 |
 | RF-07 | CA-01, CA-02, CA-08, CA-09, CA-17, CA-23, CA-50, CA-51, CA-52, CA-53 |

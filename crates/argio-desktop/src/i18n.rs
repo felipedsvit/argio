@@ -194,6 +194,7 @@ messages! {
         components wire junction properties nothing_selected label coil no_coil
         unlinked energized lit locked
         drawing open_state closed pressed released not_energized unlit sounding silent actuated at_rest blown intact switched_on switched_off detected undetected
+        symbol_heading iec_60617 status_draft status_review status_verified pending none_given
         unconnected a_junction a_wire nothing_here simulation_started simulation_stopped
         menu_bar status_bar problem_list
         ready no_problems
@@ -211,6 +212,7 @@ messages! {
     filled:
         installed_version(version) update_last(time) offer_version(size, version) download_progress(percent)
         package_saved(path)
+        symbol_key(key) symbol_standard(name) symbol_legacy(reference) symbol_official(reference)
         unsaved_body(name)
         components_selected(count) wires_selected(count)
         connected_to(names) and_more(count, list) cursor_at(what, x, y)

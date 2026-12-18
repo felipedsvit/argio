@@ -92,7 +92,7 @@ Pontos que não se percebem lendo um arquivo só:
 
 ### Janela (`argio-desktop`)
 
-- `window.rs` tem menus, painéis, diálogos e o andamento dos pedidos. `window/focus.rs` decide para onde vão as teclas. `canvas.rs` tem gestos e desenho, `canvas/keys.rs`, o desenho pelo teclado, e `canvas/reader.rs`, o que o leitor de tela encontra nele. `view.rs` converte tela e desenho. `theme.rs` ajusta as cores. `main.rs` só liga isso ao sistema, e é a única parte sem teste.
+- `window.rs` tem menus, painéis, diálogos e o andamento dos pedidos. `window/focus.rs` decide para onde vão as teclas. `canvas.rs` tem gestos e desenho, `canvas/keys.rs`, o desenho pelo teclado, e `canvas/reader.rs`, o que o leitor de tela encontra nele. `symbol/` desenha os símbolos com uma caneta que também mede: a área sensível de `view::body` vem dessa medida, e não de uma tabela. `view.rs` converte tela e desenho. `theme.rs` ajusta as cores. `main.rs` só liga isso ao sistema, e é a única parte sem teste.
 - Os testes (`src/tests.rs`) usam a janela inteira sem tela, com cliques e teclas. Esperar a thread de E/S com `settle`.
 - Um quadro não pode pedir outro sem motivo: `send_viewport_cmd` sempre pede, então título e fechamento só são enviados quando mudam.
 - Todo comando tem caminho pelo teclado, com foco visível (RF-09, ADR-003). Os testes de `src/tests/keyboard.rs` falham se um ponteiro for usado ou se o foco sumir. Para uma novidade:

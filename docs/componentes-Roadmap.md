@@ -2,6 +2,8 @@
 
 Controle do que já existe e do que falta do [catálogo](componentes.md). O catálogo diz **quais** componentes o ArgIO quer ter; este arquivo diz **em que situação** cada um está. O que entra na primeira versão continua definido pelo [PRD](PRD.md#escopo-da-primeira-versão): este roadmap não cria requisito nem promete prazo.
 
+Os símbolos da fonte CC, da bateria, do fim de curso, dos detectores, da sirene e da cigarra são desenho próprio, sem referência normativa; os demais seguem a numeração anterior da UNE-EN 60617. Nenhum foi conferido com a base oficial atual da IEC 60617; o painel de propriedades mostra a situação de cada um.
+
 Nas linhas `Implementado` e `Parcial`, chave e terminais são os do código ([definitions.rs](../crates/argio-catalog/src/definitions.rs)). Nas demais, chave, terminais e propriedades são **propostas**: o catálogo só traz nomes. A numeração de terminais segue a prática IEC e precisa ser confirmada antes de implementar cada tipo.
 
 ## Visão geral

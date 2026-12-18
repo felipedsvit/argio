@@ -183,19 +183,13 @@ pub fn ends(id: &ComponentId, component: &Component) -> impl Iterator<Item = (En
         .filter_map(|(name, at)| Some((Endpoint::Terminal(id.clone(), name.try_into().ok()?), at)))
 }
 
-/// Área sensível de um símbolo, em unidades de grade. Cobre o acionamento, à esquerda do símbolo
-/// sem rotação, e gira com ele.
+/// Área sensível de um símbolo, em unidades de grade. Cobre o desenho e o acionamento, medidos
+/// pela caneta dos símbolos, e gira com o componente.
 pub fn body(component: &Component) -> Rect {
-    let reach = symbol::reach(component);
-    let (left, right, half_height) = (-reach, 1.2, 1.7);
-    let (min, max) = match component.rotation.degrees() {
-        90 => (vec2(-half_height, left), vec2(half_height, right)),
-        180 => (vec2(-right, -half_height), vec2(-left, half_height)),
-        270 => (vec2(-half_height, -right), vec2(half_height, -left)),
-        _ => (vec2(left, -half_height), vec2(right, half_height)),
-    };
+    let area = symbol::sensitive(component).turned(component.rotation);
     let at = vec((component.at.x(), component.at.y()));
-    Rect::from_min_max((at + min).to_pos2(), (at + max).to_pos2())
+    let corner = |x, y| (at + vec2(x, y)).to_pos2();
+    Rect::from_min_max(corner(area.min_x, area.min_y), corner(area.max_x, area.max_y))
 }
 
 /// O que está em um lugar do desenho.
