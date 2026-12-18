@@ -110,7 +110,7 @@ fn changes(
                 None => State::rest(component),
             };
             let order = match find(&component.kind)?.role {
-                ElectricalRole::Lamp { .. } => 0,
+                ElectricalRole::Lamp { .. } | ElectricalRole::Sounder { .. } => 0,
                 ElectricalRole::Coil { .. } => 1,
                 ElectricalRole::Button { .. } => 2,
                 ElectricalRole::Contact { .. } => 3,

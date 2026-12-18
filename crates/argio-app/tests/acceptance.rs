@@ -395,3 +395,20 @@ fn renaming_ids_to_reverse_their_order_should_not_change_results() {
         assert_eq!(run(&document, &renamed).unwrap().is_empty(), expected, "{events:?}");
     }
 }
+
+/// Cobre o motor. Falta automatizar a parte visível: desenho, leitor de tela e o campo `sounding`.
+#[test]
+fn ca_50_battery_should_supply_siren_and_buzzer_while_pressed() {
+    let circuit = schematic(
+        &[
+            ("g1", "source.battery", ""),
+            ("s1", PUSH, ""),
+            ("h1", "signal.siren", ""),
+            ("h2", "signal.buzzer", ""),
+        ],
+        &["g1.+ s1.1", "s1.2 h1.X1 h2.X1", "g1.- h1.X2 h2.X2"],
+    );
+    assert_eq!(run(&circuit, &[]), active(""));
+    assert_eq!(run(&circuit, &["s1"]), active("h1 h2"));
+    assert_eq!(run(&circuit, &["s1", ""]), active(""));
+}

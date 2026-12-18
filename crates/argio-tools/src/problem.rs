@@ -77,7 +77,7 @@ impl Problem {
         match blocker {
             Blocker::MissingSource => Self::new(
                 Code::MissingSource,
-                "the schematic has no source; insert one of type source.dc2",
+                "the schematic has no source; insert a source.dc2 or source.battery",
             ),
             Blocker::MultipleSources(ids) => {
                 Self::new(Code::MultipleSources, "the schematic must have exactly one source")
@@ -123,7 +123,7 @@ impl Problem {
             .about(document, ids),
             Halt::Series(ids) => Self::new(
                 Code::LoadsInSeries,
-                "these loads are in series, which the model does not support; each coil or lamp \
+                "these loads are in series, which the model does not support; each coil, lamp or sounder \
                  must be connected to both poles on its own",
             )
             .about(document, ids),

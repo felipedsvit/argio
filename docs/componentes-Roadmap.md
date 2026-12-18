@@ -8,7 +8,7 @@ Nas linhas `Implementado` e `Parcial`, chave e terminais são os do código ([de
 
 **79 componentes e 188 variações** acompanhados, nas categorias 1 a 11 e 19. As ferramentas de desenho ficam fora.
 
-Situação das variações: **9** `Implementado`, **8** `Parcial`, **138** `Proposto`, **5** `A definir`, **28** `Adiado`. O programa tem **7 tipos**, todos com dois terminais; além deles, fios e junções.
+Situação das variações: **12** `Implementado`, **8** `Parcial`, **135** `Proposto`, **5** `A definir`, **28** `Adiado`. O programa tem **10 tipos**, todos com dois terminais; além deles, fios e junções.
 
 **Adiadas** — As categorias 12 a 18 não são acompanhadas por enquanto: 12 Lógica, 13 Ladder, 14 GRAFCET, 15 Entrada/Saída e 16 Atuadores pneumáticos (39 componentes e 55 variações no catálogo), e 17 e 18, Símbolos 2D e 3D, que são formas de representar.
 
@@ -16,7 +16,7 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 
 | # | Categoria | Componentes | Variações | Implementado | Parcial | Adiado |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| 1 | Alimentações | 7 | 19 | 1 | 0 | 4 |
+| 1 | Alimentações | 7 | 19 | 2 | 0 | 4 |
 | 2 | Fusíveis, Seccionadoras | 3 | 15 | 0 | 0 | 0 |
 | 3 | Disjuntores | 5 | 15 | 0 | 0 | 0 |
 | 4 | Contatores, Interruptores | 3 | 9 | 0 | 0 | 1 |
@@ -25,10 +25,10 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 | 7 | Contatos | 4 | 16 | 2 | 0 | 0 |
 | 8 | Acionamentos | 5 | 20 | 4 | 0 | 0 |
 | 9 | Detectores | 7 | 31 | 0 | 0 | 0 |
-| 10 | Bobinas, Sinalizações | 8 | 10 | 1 | 3 | 1 |
+| 10 | Bobinas, Sinalizações | 8 | 10 | 3 | 3 | 1 |
 | 11 | Relés eletrônicos | 11 | 11 | 0 | 0 | 11 |
 | 19 | Cabos e Conexões | 6 | 16 | 1 | 5 | 0 |
-| | **Total** | **79** | **188** | **9** | **8** | **28** |
+| | **Total** | **79** | **188** | **12** | **8** | **28** |
 
 ### Regra de contagem e pontos a confirmar
 
@@ -61,7 +61,7 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 | Bobina vinculada | `Component::coil` | sim | referência pelo rótulo |
 | Rótulo, posição, rotação | `Component` | não | sim |
 
-Não há parâmetro elétrico (tensão, corrente, tempo, cor): `params`, no [formato v1](formato/aio-v1.schema.json), é sempre vazio.
+Não há parâmetro elétrico (tensão, corrente, tempo, cor): `params`, no [formato v2](formato/aio-v2.schema.json), é sempre vazio.
 
 ### Perfis
 
@@ -93,7 +93,7 @@ O que o programa precisa ganhar antes de cada variação. Uma linha pode ter mai
 | `AC` | Corrente alternada, fases e mais de uma fonte ou condutor. |
 | `C` | Lógica sequencial, contagem ou programa. |
 | `M` | Movimento: sentido, velocidade ou posição. |
-| `COR` | Parâmetro em `params` (cor, identificação). O formato v1 exige `params` vazio. |
+| `COR` | Parâmetro em `params` (cor, identificação). O formato atual exige `params` vazio. |
 | `BN` | Só ligação ou desenho; precisa de nós com vários terminais ou de vias. |
 
 ## Ondas de implementação
@@ -102,7 +102,7 @@ Ordem sugerida, do que exige menos ao que exige mais. Cada família nova precisa
 
 | Onda | Conteúdo | Resolve |
 | ---: | --- | --- |
-| 1 | Só catálogo: resistor, bateria, sirene, cigarra | `—` |
+| 1 | Bateria, sirene e cigarra (feito). O resistor ficou para depois: o motor aceita uma carga por caminho, e em série com outra ele encerra a simulação | `—` |
 | 2 | Papéis novos com dois terminais: interruptor, cogumelo, fim de curso, detectores de 2 fios | `P` |
 | 3 | Mais de dois terminais: NA+NF, comutado, contator, bornes, detectores de 3 fios | `T` |
 | 4 | Parâmetros: cores e identificação de fios | `COR` |
@@ -137,7 +137,7 @@ Perfil: FONTE.
 | C01-15 | Retificador | Retificador | `supply.rectifier` | L, N, +, − | saída CC com entrada CA | símbolo de ponte | AC, T | Adiado |
 | C01-16 | Fonte de alimentação | I | `supply.psu.1ph` | L, N, +, − | saída CC se houver L e N | tensão de saída no rótulo | AC, T | Adiado |
 | C01-17 | Fonte de alimentação | III | `supply.psu.3ph` | L1, L2, L3, +, − | saída CC se houver as três fases | tensão de saída no rótulo | AC, T | Adiado |
-| C01-18 | Bateria | Bateria | `source.battery` | +, − | fonte ideal, como `source.dc2` | símbolo de célula | — | Proposto |
+| C01-18 | Bateria | Bateria | `source.battery` | +, - | fonte ideal, como `source.dc2`; exatamente uma fonte por circuito | duas células; prefixo G | — | Implementado |
 | C01-19 | Tomada | Tomada | `supply.socket` | L, N, PE | repassa a alimentação | símbolo de tomada | AC, T | Proposto |
 
 ### 2. Fusíveis, Seccionadoras
@@ -341,8 +341,8 @@ Perfil: BOBINA e SINALIZAÇÃO.
 | C10-05 | Sinalizador | vermelho | `lamp.pilot` | X1, X2 | acesa quando alimentada (igual nas três) | cor vermelho: falta parâmetro; hoje o tipo não tem cor | COR | Parcial |
 | C10-06 | Sinalizador | verde | `lamp.pilot` | X1, X2 | acesa quando alimentada (igual nas três) | cor verde: falta parâmetro; hoje o tipo não tem cor | COR | Parcial |
 | C10-07 | Sinalizador | âmbar | `lamp.pilot` | X1, X2 | acesa quando alimentada (igual nas três) | cor âmbar: falta parâmetro; hoje o tipo não tem cor | COR | Parcial |
-| C10-08 | Sirene | Sirene | `signal.siren` | X1, X2 | ativa quando alimentada | símbolo próprio; prefixo H | — | Proposto |
-| C10-09 | Cigarra | Cigarra | `signal.buzzer` | X1, X2 | ativa quando alimentada | símbolo próprio; prefixo H | — | Proposto |
+| C10-08 | Sirene | Sirene | `signal.siren` | X1, X2 | toca quando alimentada | buzina; prefixo H | — | Implementado |
+| C10-09 | Cigarra | Cigarra | `signal.buzzer` | X1, X2 | toca quando alimentada | meia-lua; prefixo H | — | Implementado |
 | C10-10 | Contador de pulsos | Contador | `signal.pulse_counter` | A1, A2 | soma um a cada energização | mostra o valor | C, P | Proposto |
 
 ### 11. Relés eletrônicos

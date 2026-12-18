@@ -4,4 +4,6 @@ mod checked;
 mod definitions;
 
 pub use checked::{CatalogError, ChangeError, CheckedDocument, check};
-pub use definitions::{ContactState, Definition, ElectricalRole, definitions, find, terminals};
+pub use definitions::{
+    BATTERY, ContactState, Definition, ElectricalRole, SIREN, definitions, find, terminals,
+};

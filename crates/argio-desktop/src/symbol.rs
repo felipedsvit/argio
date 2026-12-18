@@ -1,7 +1,7 @@
 //! Símbolos no padrão IEC 60617, desenhados na vertical e girados conforme o componente.
 
 use crate::view::{View, vec};
-use argio_app::model::{Component, ContactState, ElectricalRole, Rotation, find};
+use argio_app::model::{BATTERY, Component, ContactState, ElectricalRole, Rotation, SIREN, find};
 use eframe::egui::{Color32, Painter, Pos2, Shape, Stroke, Vec2, vec2};
 
 /// Como um símbolo aparece durante a simulação. Cada estado muda a forma, além da cor.
@@ -27,7 +27,8 @@ impl State {
             Some(
                 ElectricalRole::Source { .. }
                 | ElectricalRole::Coil { .. }
-                | ElectricalRole::Lamp { .. },
+                | ElectricalRole::Lamp { .. }
+                | ElectricalRole::Sounder { .. },
             )
             | None => ContactState::Open,
         };
@@ -90,6 +91,7 @@ pub fn draw(painter: &Painter, view: &View, component: &Component, state: State,
     let stroke = Stroke::new((view.scale() * 0.11).clamp(1.0, 4.0), ink.line);
     let pen = Pen { painter, view, at, rotation: component.rotation, stroke };
     match definition.role {
+        ElectricalRole::Source { .. } if definition.key == BATTERY => battery(&pen),
         ElectricalRole::Source { .. } => source(&pen),
         ElectricalRole::Contact { rest, .. } => contact(&pen, rest, state.closed),
         ElectricalRole::Button { rest, .. } => {
@@ -98,6 +100,10 @@ pub fn draw(painter: &Painter, view: &View, component: &Component, state: State,
         }
         ElectricalRole::Coil { .. } => coil(&pen, state.active, ink.active),
         ElectricalRole::Lamp { .. } => lamp(&pen, state.active, ink.active),
+        ElectricalRole::Sounder { .. } if definition.key == SIREN => {
+            siren(&pen, state.active, ink.active);
+        }
+        ElectricalRole::Sounder { .. } => buzzer(&pen, state.active, ink.active),
     }
 }
 
@@ -110,6 +116,19 @@ fn source(pen: &Pen<'_>) {
     pen.line(&[(0.4, -1.1), (1.0, -1.1)]);
     pen.line(&[(0.7, -1.4), (0.7, -0.8)]);
     pen.line(&[(0.4, 1.1), (1.0, 1.1)]);
+}
+
+/// Duas células em série, ligadas por um tracejado, com o sinal no positivo.
+fn battery(pen: &Pen<'_>) {
+    pen.line(&[(0.0, -2.0), (0.0, -0.8)]);
+    pen.line(&[(0.0, 2.0), (0.0, 0.8)]);
+    for y in [-0.8, 0.4] {
+        pen.line(&[(-1.0, y), (1.0, y)]);
+        pen.thick(&[(-0.5, y + 0.4), (0.5, y + 0.4)]);
+    }
+    pen.dashed((0.0, -0.4), (0.0, 0.4));
+    pen.line(&[(0.4, -1.4), (1.0, -1.4)]);
+    pen.line(&[(0.7, -1.7), (0.7, -1.1)]);
 }
 
 /// O contato aberto tem a lâmina afastada. O normalmente fechado tem um batente, que a lâmina toca
@@ -173,4 +192,31 @@ fn lamp(pen: &Pen<'_>, active: bool, color: Color32) {
     pen.line(&[(0.0, 2.0), (0.0, RADIUS)]);
     pen.line(&[(-DIAGONAL, -DIAGONAL), (DIAGONAL, DIAGONAL)]);
     pen.line(&[(-DIAGONAL, DIAGONAL), (DIAGONAL, -DIAGONAL)]);
+}
+
+/// Buzina em trapézio. Tocando, fica preenchida e ganha os traços do som.
+fn siren(pen: &Pen<'_>, active: bool, color: Color32) {
+    sounder(pen, &[(-0.4, -0.5), (0.8, -0.9), (0.8, 0.9), (-0.4, 0.5)], 0.63, active, color);
+}
+
+/// Meia-lua. Tocando, fica preenchida e ganha os traços do som.
+fn buzzer(pen: &Pen<'_>, active: bool, color: Color32) {
+    let arc =
+        [(-0.3, -0.9), (0.2, -0.8), (0.55, -0.5), (0.7, 0.0), (0.55, 0.5), (0.2, 0.8), (-0.3, 0.9)];
+    sounder(pen, &arc, 0.84, active, color);
+}
+
+/// Corpo convexo entre os dois terminais. `edge` é a distância do centro ao contorno no eixo dos
+/// terminais.
+fn sounder(pen: &Pen<'_>, outline: &[(f32, f32)], edge: f32, active: bool, color: Color32) {
+    if active {
+        pen.fill(outline, color);
+        for y in [-0.6, 0.0, 0.6] {
+            pen.line(&[(1.1, y), (1.6, y * 1.5)]);
+        }
+    }
+    let closed: Vec<_> = outline.iter().chain(outline.first()).copied().collect();
+    pen.line(&closed);
+    pen.line(&[(0.0, -2.0), (0.0, -edge)]);
+    pen.line(&[(0.0, 2.0), (0.0, edge)]);
 }

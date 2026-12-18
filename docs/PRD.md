@@ -28,10 +28,10 @@ O [catálogo](componentes.md) reúne 19 categorias. O recorte abaixo cobre o exe
 
 | Categoria do catálogo | Elementos com simulação proposta | Comportamento observável |
 | --- | --- | --- |
-| 1 · Alimentações | Uma fonte ideal com polos `+` e `−` | Define a alimentação e o retorno dos ramos. |
+| 1 · Alimentações | Uma fonte ideal com polos `+` e `−`, como fonte CC ou bateria | Define a alimentação e o retorno dos ramos. |
 | 7 · Contatos | Auxiliares normalmente abertos (NA) e normalmente fechados (NF) | Mudam de posição conforme a bobina associada. |
 | 8 · Acionamentos | Botões momentâneos NA e NF | Mudam de posição enquanto pressionados e voltam ao repouso quando soltos. |
-| 10 · Bobinas e sinalizações | Bobina de relé monoestável e lâmpada piloto | Indicam se cada carga está alimentada. Uma bobina pode comandar vários contatos. |
+| 10 · Bobinas e sinalizações | Bobina de relé monoestável, lâmpada piloto, sirene e cigarra | Indicam se cada carga está alimentada. Uma bobina pode comandar vários contatos. |
 | 19 · Cabos e conexões | Fios e junções explícitas | Formam caminhos e derivações. Um cruzamento sem junção mantém os fios independentes. |
 
 A simulação inicial representa estados lógicos de comando. O modelo admite ramos em paralelo com uma carga por caminho e contatos em série ou em paralelo. Não calcula tensão, corrente, potência ou tempo de atuação.
@@ -43,7 +43,7 @@ Bobinas são atualizadas simultaneamente. Um circuito real que se resolveria por
 ### Regras de montagem
 
 - **Fonte** — A simulação exige exatamente uma fonte. Com nenhuma ou mais de uma, o esquema pode ser salvo, mas não executado.
-- **Terminais obrigatórios** — Os dois polos da fonte e os dois terminais de cada contato, botão, bobina e lâmpada precisam de pelo menos um fio. Uma ponta de fio solta em uma junção gera aviso e não impede a execução.
+- **Terminais obrigatórios** — Os dois polos da fonte e os dois terminais de cada contato, botão, bobina, lâmpada, sirene e cigarra precisam de pelo menos um fio. Uma ponta de fio solta em uma junção gera aviso e não impede a execução.
 - **Rótulos** — São únicos no projeto. O editor recusa uma renomeação repetida. Um arquivo com rótulos repetidos pode ser aberto, mas precisa de correção antes da simulação.
 - **Tamanho** — Um projeto comporta até 5.000 componentes, 10.000 junções, 20.000 fios, 256 pontos por fio e 100.000 pontos de fio no total. Uma edição que ultrapasse um limite é recusada com explicação.
 - **Vínculo de contato** — Um contato ainda sem bobina pode ser salvo e reaberto para edição. Se o arquivo informar um vínculo, ele deve apontar para uma bobina existente. Um vínculo inválido impede a abertura e preserva o projeto atual.
@@ -61,7 +61,7 @@ Temporizadores, motores, proteções, eletrônica de potência, lógica program�
 | RF-05 | Desfazer e refazer edições | Desfazer uma remoção restaura o componente, os fios e os vínculos em uma única operação. Um arraste completo ocupa uma etapa no histórico. |
 | RF-06 | Verificar o esquema antes de simular | O aplicativo indica a causa e o local de cada erro. Terminais obrigatórios soltos, vínculos ausentes, elementos elétricos sem modelo, fonte ausente ou repetida e rótulos repetidos impedem a execução. |
 | RF-07 | Iniciar, interagir e parar | Durante a execução, os botões respondem ao usuário e a edição estrutural fica bloqueada. Shift+clique trava um botão pressionado até um novo clique, o que permite manter vários acionados. Perder o foco da janela ou soltar o ponteiro fora dela libera todos os botões não travados em um único evento. Parar descarta os estados simulados e libera a edição. |
-| RF-08 | Interpretar os resultados | O desenho distingue contatos abertos e fechados, bobinas energizadas e lâmpadas acesas por forma ou texto, além da cor. A simulação informa quando não encontra um estado estável. |
+| RF-08 | Interpretar os resultados | O desenho distingue contatos abertos e fechados, bobinas energizadas, lâmpadas acesas e sirenes e cigarras tocando por forma ou texto, além da cor. A simulação informa quando não encontra um estado estável. |
 | RF-09 | Usar o editor somente com o teclado | Todas as operações de RF-01 a RF-08 têm caminho por teclado, com foco sempre visível. |
 | RF-10 | Recuperar trabalho após encerramento inesperado | Ao reiniciar, o aplicativo oferece a cópia de recuperação, inclusive de um projeto nunca salvo. |
 | RF-11 | Escolher o idioma da interface pelo teclado ou pelo mouse | A troca é imediata, funciona sem internet e vale nas próximas sessões. O usuário pode voltar a seguir o idioma do sistema. |
@@ -226,6 +226,7 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | CA-47 | Cancelar a instalação, interromper ou não confirmar o salvamento e editar durante a gravação. | O ArgIO continua aberto e não entrega o pacote ao instalador. |
 | CA-48 | Atualizar de uma versão anterior em cada formato, reabrir um .aio existente e repetir o exercício de referência. Simular falha. | Projeto, preferências e recuperação são preservados. A edição portátil anterior permanece disponível. |
 | CA-49 | Trocar chaves, renovar validade e repetir com metadados expirados ou raiz mal assinada. | Só uma cadeia válida permite continuar a consulta. |
+| CA-50 | Alimentar com uma bateria, por um botão NA, uma sirene e uma cigarra em paralelo. Pressionar e soltar o botão. | As duas tocam só com o botão pressionado. O estado é distinguível no desenho por forma ou texto, anunciado pelo leitor de tela, e sai em `sounding` na linha de comando e no MCP, separado de `lit`. |
 
 ### Rastreabilidade
 
@@ -237,7 +238,7 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | RF-04 | CA-04, CA-18, CA-24 |
 | RF-05 | CA-03, CA-04, CA-24 |
 | RF-06 | CA-04, CA-07, CA-26 |
-| RF-07 | CA-01, CA-02, CA-08, CA-09, CA-17, CA-23 |
+| RF-07 | CA-01, CA-02, CA-08, CA-09, CA-17, CA-23, CA-50 |
 | RF-08 | CA-05, CA-10, CA-25 |
 | RF-09 | CA-11, CA-19 |
 | RF-10 | CA-12, CA-21 |

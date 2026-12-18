@@ -192,7 +192,7 @@ messages! {
         show_all simulate stop simulating
         components wire junction properties nothing_selected label coil no_coil
         unlinked energized lit locked
-        drawing open_state closed pressed released not_energized unlit
+        drawing open_state closed pressed released not_energized unlit sounding silent
         unconnected a_junction a_wire nothing_here simulation_started simulation_stopped
         menu_bar status_bar problem_list
         ready no_problems

@@ -15,7 +15,7 @@ pub struct Kind {
     /// Chave usada ao inserir.
     #[serde(rename = "type")]
     pub key: &'static str,
-    /// `source`, `contact`, `button`, `coil` ou `lamp`.
+    /// `source`, `contact`, `button`, `coil`, `lamp` ou `sounder`.
     pub role: &'static str,
     /// Terminais. Todos precisam estar ligados para simular.
     pub terminals: [&'static str; 2],
@@ -33,6 +33,7 @@ pub fn catalog() -> Vec<Kind> {
         ElectricalRole::Button { rest, .. } => ("button", Some(rest)),
         ElectricalRole::Coil { .. } => ("coil", None),
         ElectricalRole::Lamp { .. } => ("lamp", None),
+        ElectricalRole::Sounder { .. } => ("sounder", None),
     };
     definitions()
         .iter()
@@ -145,6 +146,8 @@ pub struct State {
     pub energized: Vec<String>,
     /// Lâmpadas acesas.
     pub lit: Vec<String>,
+    /// Sirenes e cigarras tocando.
+    pub sounding: Vec<String>,
     /// Contatos e botões fechados.
     pub closed: Vec<String>,
 }
@@ -158,14 +161,17 @@ impl State {
             list
         };
         let components = document.document().components();
-        let is_coil = |id: &&ComponentId| {
-            let role = components.get(*id).and_then(|c| find(&c.kind)).map(|found| found.role);
-            matches!(role, Some(ElectricalRole::Coil { .. }))
-        };
+        let role =
+            |id: &ComponentId| components.get(id).and_then(|c| find(&c.kind)).map(|d| d.role);
+        let is_coil = |id: &&ComponentId| matches!(role(id), Some(ElectricalRole::Coil { .. }));
+        let is_lamp = |id: &&ComponentId| matches!(role(id), Some(ElectricalRole::Lamp { .. }));
+        let is_sounder =
+            |id: &&ComponentId| matches!(role(id), Some(ElectricalRole::Sounder { .. }));
         Self {
             pressed: list(&mut simulation.pressed().iter()),
             energized: list(&mut simulation.active().filter(is_coil)),
-            lit: list(&mut simulation.active().filter(|id| !is_coil(id))),
+            lit: list(&mut simulation.active().filter(is_lamp)),
+            sounding: list(&mut simulation.active().filter(is_sounder)),
             closed: list(&mut simulation.closed()),
         }
     }

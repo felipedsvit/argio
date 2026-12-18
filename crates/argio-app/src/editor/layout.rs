@@ -302,7 +302,10 @@ fn is_source(part: &Part) -> bool {
 }
 
 fn is_load(role: ElectricalRole) -> bool {
-    matches!(role, ElectricalRole::Coil { .. } | ElectricalRole::Lamp { .. })
+    matches!(
+        role,
+        ElectricalRole::Coil { .. } | ElectricalRole::Lamp { .. } | ElectricalRole::Sounder { .. }
+    )
 }
 
 /// Ordem dos ramos, da esquerda para a direita: primeiro o comando, depois a sinalização.
@@ -313,5 +316,6 @@ fn precedence(role: ElectricalRole) -> u8 {
         ElectricalRole::Contact { .. } => 2,
         ElectricalRole::Coil { .. } => 3,
         ElectricalRole::Lamp { .. } => 4,
+        ElectricalRole::Sounder { .. } => 5,
     }
 }

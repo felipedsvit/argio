@@ -119,9 +119,13 @@ pub fn spoken(component: &Component, state: State, running: &Running, texts: Tex
         Some(ElectricalRole::Lamp { .. }) if running.is_on() => {
             if state.active { texts.lit() } else { texts.unlit() }.to_owned()
         }
+        Some(ElectricalRole::Sounder { .. }) if running.is_on() => {
+            if state.active { texts.sounding() } else { texts.silent() }.to_owned()
+        }
         Some(
             ElectricalRole::Coil { .. }
             | ElectricalRole::Lamp { .. }
+            | ElectricalRole::Sounder { .. }
             | ElectricalRole::Source { .. },
         )
         | None => String::new(),

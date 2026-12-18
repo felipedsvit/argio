@@ -818,10 +818,14 @@ fn note(
         ElectricalRole::Lamp { .. } if running && state.active => {
             Some((texts.lit().to_owned(), false))
         }
+        ElectricalRole::Sounder { .. } if running && state.active => {
+            Some((texts.sounding().to_owned(), false))
+        }
         ElectricalRole::Button { .. } if state.locked => Some((texts.locked().to_owned(), false)),
         ElectricalRole::Button { .. }
         | ElectricalRole::Coil { .. }
         | ElectricalRole::Lamp { .. }
+        | ElectricalRole::Sounder { .. }
         | ElectricalRole::Source { .. } => None,
     }
 }

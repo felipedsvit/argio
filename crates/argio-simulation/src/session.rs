@@ -51,7 +51,7 @@ impl Session {
         Err(Halt::LimitReached(limit))
     }
 
-    /// Bobinas energizadas e lâmpadas acesas, em ordem de identificador.
+    /// Bobinas energizadas, lâmpadas acesas e avisos sonoros tocando, em ordem de identificador.
     pub fn active(&self) -> impl Iterator<Item = &ComponentId> {
         self.circuit.loads.iter().zip(&self.loads).filter(|(_, on)| **on).map(|(load, _)| &load.id)
     }

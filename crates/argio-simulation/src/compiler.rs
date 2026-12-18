@@ -79,7 +79,9 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
                     driver: Driver::Button,
                 });
             }
-            ElectricalRole::Coil { .. } | ElectricalRole::Lamp { .. } => {
+            ElectricalRole::Coil { .. }
+            | ElectricalRole::Lamp { .. }
+            | ElectricalRole::Sounder { .. } => {
                 loads.push(Load { id: id.clone(), nets: (a, b), coil: coils.get(id).copied() });
             }
         }

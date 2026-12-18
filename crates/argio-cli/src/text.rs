@@ -62,9 +62,12 @@ impl Text for Simulated {
                 (_, false) => state.pressed.join(", "),
             };
             line(&mut out, format_args!("{step}: {pressed}"));
-            for (name, list) in
-                [("energized", &state.energized), ("lit", &state.lit), ("closed", &state.closed)]
-            {
+            for (name, list) in [
+                ("energized", &state.energized),
+                ("lit", &state.lit),
+                ("sounding", &state.sounding),
+                ("closed", &state.closed),
+            ] {
                 let list = if list.is_empty() { "-".to_owned() } else { list.join(", ") };
                 line(&mut out, format_args!("   {name:<10} {list}"));
             }

@@ -40,6 +40,11 @@ pub enum ElectricalRole {
         /// Os dois terminais.
         poles: [&'static str; 2],
     },
+    /// Aviso sonoro, como sirene ou cigarra.
+    Sounder {
+        /// Os dois terminais.
+        poles: [&'static str; 2],
+    },
     /// Lâmpada piloto.
     Lamp {
         /// Os dois terminais.
@@ -56,7 +61,8 @@ impl ElectricalRole {
             Self::Contact { poles, .. }
             | Self::Button { poles, .. }
             | Self::Coil { poles }
-            | Self::Lamp { poles } => poles,
+            | Self::Lamp { poles }
+            | Self::Sounder { poles } => poles,
         }
     }
 
@@ -68,7 +74,7 @@ impl ElectricalRole {
             Self::Contact { .. } => "C",
             Self::Button { .. } => "S",
             Self::Coil { .. } => "K",
-            Self::Lamp { .. } => "H",
+            Self::Lamp { .. } | Self::Sounder { .. } => "H",
         }
     }
 }
@@ -84,8 +90,14 @@ pub struct Definition {
 
 use ContactState::{Closed, Open};
 
-static DEFINITIONS: [Definition; 7] = [
+/// Chave da bateria: uma fonte como a `source.dc2`, com outro símbolo.
+pub const BATTERY: &str = "source.battery";
+/// Chave da sirene, que tem símbolo diferente do da cigarra.
+pub const SIREN: &str = "signal.siren";
+
+static DEFINITIONS: [Definition; 10] = [
     Definition { key: "source.dc2", role: ElectricalRole::Source { positive: "+", negative: "-" } },
+    Definition { key: BATTERY, role: ElectricalRole::Source { positive: "+", negative: "-" } },
     Definition {
         key: "contact.aux.no",
         role: ElectricalRole::Contact { poles: ["1", "2"], rest: Open },
@@ -104,6 +116,8 @@ static DEFINITIONS: [Definition; 7] = [
     },
     Definition { key: "coil.relay", role: ElectricalRole::Coil { poles: ["A1", "A2"] } },
     Definition { key: "lamp.pilot", role: ElectricalRole::Lamp { poles: ["X1", "X2"] } },
+    Definition { key: SIREN, role: ElectricalRole::Sounder { poles: ["X1", "X2"] } },
+    Definition { key: "signal.buzzer", role: ElectricalRole::Sounder { poles: ["X1", "X2"] } },
 ];
 
 /// Posição dos terminais em relação à origem, na ordem de [`ElectricalRole::terminals`]. É a mesma
