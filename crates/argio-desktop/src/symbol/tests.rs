@@ -1,6 +1,6 @@
 use super::bounds::{SymbolBounds, bounds};
 use super::contacts::{contact_tip, link_x};
-use super::dimensions::{BODY_HALF_WIDTH, CONTACT_Y, DETECTOR_RADIUS, LINE_WIDTH, TERMINAL_Y};
+use super::dimensions::{BODY_HALF_WIDTH, CONTACT_Y, DETECTOR_RADIUS, LINE_WIDTH};
 use super::{ValidationStatus, metadata, sensitive};
 use argio_app::model::{
     Component, ContactState, Label, Point, Rotation, TypeKey, definitions, terminals,
@@ -11,17 +11,23 @@ fn sample(key: &str, rotation: Rotation) -> Component {
     Component { kind: TypeKey::from(key), label, at: Point::default(), rotation, coil: None }
 }
 
+/// Todo terminal fica sobre o desenho, e dois terminais nunca ficam no mesmo ponto.
 #[test]
-fn terminal_offset_should_be_the_one_of_the_catalog() {
+fn every_terminal_should_be_on_the_drawing() {
     for definition in definitions() {
+        let drawn = bounds(definition.key).unwrap();
         let found: Vec<_> = terminals(&sample(definition.key, Rotation::R0)).collect();
-        let offsets: Vec<_> = found.iter().map(|(_, at)| *at).collect();
-        // Os polos avulsos só têm o terminal de baixo.
-        let both = [(0, -2), (0, 2)];
-        assert!(offsets == both || offsets == both[1..], "{}: {offsets:?}", definition.key);
-        #[expect(clippy::cast_precision_loss, reason = "o deslocamento do catálogo é pequeno")]
-        let distance = offsets[offsets.len() - 1].1 as f32;
-        assert!((distance - TERMINAL_Y).abs() < f32::EPSILON);
+        for (name, (x, y)) in &found {
+            #[expect(clippy::cast_precision_loss, reason = "o deslocamento do catálogo é pequeno")]
+            let (x, y) = (*x as f32, *y as f32);
+            let inside = (drawn.min_x..=drawn.max_x).contains(&x)
+                && (drawn.min_y..=drawn.max_y).contains(&y);
+            assert!(inside, "{}.{name}: {drawn:?}", definition.key);
+        }
+        let mut places: Vec<_> = found.iter().map(|(_, at)| *at).collect();
+        places.sort_unstable();
+        places.dedup();
+        assert_eq!(places.len(), found.len(), "{}", definition.key);
     }
 }
 

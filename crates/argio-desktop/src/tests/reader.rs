@@ -344,6 +344,17 @@ fn ca_56_tripped_breaker_and_new_loads_should_be_spoken() {
     assert!(about(&screen, "B1, Emissor fotoelétrico").starts_with("emitindo. "));
 }
 
+/// Com mais de um caminho, o leitor diz se o componente está acionado, e não se está fechado.
+#[test]
+fn ca_57_components_with_several_paths_should_be_spoken_as_actuated_or_at_rest() {
+    let mut screen = changeover();
+    screen.press("Simular");
+    assert!(about(&screen, "S1, Botão comutado").starts_with("solto, em repouso. "));
+    let button = screen.symbol("S1");
+    screen.down(button);
+    assert!(about(&screen, "S1, Botão comutado").starts_with("pressionado, acionado. "));
+}
+
 fn node_names(screen: &Screen) -> Vec<String> {
     nodes(screen).into_iter().map(|node| node.name).collect()
 }

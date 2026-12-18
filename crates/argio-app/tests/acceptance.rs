@@ -452,6 +452,151 @@ fn ca_56_tripped_protection_should_stay_open_until_reset() {
     assert_eq!((lit(&project), tripped(&project)), ("h1".to_owned(), String::new()));
 }
 
+const PLUS: &str = "source.dc.plus";
+const MINUS: &str = "source.dc.minus";
+
+/// Duas lâmpadas ligadas a um componente de vários caminhos: uma em cada.
+fn two_lamps(kind: &str, coil: &str, wires: &[&str]) -> CheckedDocument {
+    schematic(
+        &[
+            ("p1", PLUS, ""),
+            ("n1", MINUS, ""),
+            ("x1", kind, coil),
+            ("h1", LAMP, ""),
+            ("h2", LAMP, ""),
+        ],
+        wires,
+    )
+}
+
+/// Pares que abrem e fecham juntos: NA+NF, comutado, polos de contator, dispositivos multipolares,
+/// bornes e detectores de três fios. Cobre o motor. O desenho e as palavras estão em
+/// `argio-desktop`.
+#[test]
+fn ca_57_paths_of_one_component_should_change_together() {
+    // NA+NF: o par NF conduz em repouso, e o NA, acionado.
+    let pairs = ["p1.+ x1.13 x1.21", "x1.14 h1.X1", "x1.22 h2.X1", "h1.X2 h2.X2 n1.-"];
+    let button = two_lamps("button.momentary.no_nc", "", &pairs);
+    assert_eq!(run(&button, &[]), active("h2"));
+    assert_eq!(run(&button, &["x1"]), active("h1"));
+    assert_eq!(run(&button, &["x1", ""]), active("h2"));
+    let mushroom = two_lamps("button.mushroom.no_nc", "", &pairs);
+    assert_eq!(run(&mushroom, &["x1"]), active("h1"));
+
+    // Comutado: o comum passa de 12 para 14.
+    let changeover = two_lamps(
+        "button.momentary.co",
+        "",
+        &["p1.+ x1.11", "x1.12 h1.X1", "x1.14 h2.X1", "h1.X2 h2.X2 n1.-"],
+    );
+    assert_eq!(run(&changeover, &[]), active("h1"));
+    assert_eq!(run(&changeover, &["x1"]), active("h2"));
+
+    // Contato comutado de uma bobina.
+    let relay = schematic(
+        &[
+            ("p1", PLUS, ""),
+            ("n1", MINUS, ""),
+            ("s1", PUSH, ""),
+            ("k1", COIL, ""),
+            ("x1", "contact.aux.co", "k1"),
+            ("h1", LAMP, ""),
+            ("h2", LAMP, ""),
+        ],
+        &[
+            "p1.+ s1.1 x1.11",
+            "s1.2 k1.A1",
+            "k1.A2 n1.-",
+            "x1.12 h1.X1",
+            "x1.14 h2.X1",
+            "h1.X2 h2.X2 n1.-",
+        ],
+    );
+    assert_eq!(run(&relay, &[]), active("h1"));
+    assert_eq!(run(&relay, &["s1"]), active("h2 k1"));
+
+    // Contator de três polos: uma bobina fecha os três juntos.
+    let contactor = schematic(
+        &[
+            ("p1", PLUS, ""),
+            ("n1", MINUS, ""),
+            ("s1", PUSH, ""),
+            ("k1", COIL, ""),
+            ("x1", "contactor.iii", "k1"),
+            ("h1", LAMP, ""),
+            ("h2", LAMP, ""),
+            ("h3", LAMP, ""),
+        ],
+        &[
+            "p1.+ s1.1 x1.1 x1.3 x1.5",
+            "s1.2 k1.A1",
+            "k1.A2 n1.-",
+            "x1.2 h1.X1",
+            "x1.4 h2.X1",
+            "x1.6 h3.X1",
+            "h1.X2 h2.X2 h3.X2 n1.-",
+        ],
+    );
+    assert_eq!(run(&contactor, &[]), active(""));
+    assert_eq!(run(&contactor, &["s1"]), active("h1 h2 h3 k1"));
+
+    // Dispositivo multipolar: os dois polos ligam e desligam juntos, e disparam juntos.
+    let breaker = two_lamps(
+        "protection.mcb.ii",
+        "",
+        &["p1.+ x1.1 x1.3", "x1.2 h1.X1", "x1.4 h2.X1", "h1.X2 h2.X2 n1.-"],
+    );
+    assert_eq!(run(&breaker, &[]), active(""));
+    assert_eq!(run(&breaker, &["x1"]), active("h1 h2"));
+    let mut project =
+        perform(&breaker, &[press("x1", Origin::Pointer), release("x1", Origin::Pointer)]);
+    assert_eq!(lit(&project), "h1 h2");
+    project.perform(&Action::Trip(cid("x1"))).unwrap();
+    assert_eq!(lit(&project), "");
+
+    // Fusível multipolar: fechado até atuar, e atua nos dois polos.
+    let fuse = two_lamps(
+        "protection.fuse.in",
+        "",
+        &["p1.+ x1.1 x1.N1", "x1.2 h1.X1", "x1.N2 h2.X1", "h1.X2 h2.X2 n1.-"],
+    );
+    assert_eq!(run(&fuse, &[]), active("h1 h2"));
+    assert_eq!(run(&fuse, &["x1"]), active(""));
+
+    // Borne: todas as conexões são o mesmo ponto.
+    let block = two_lamps(
+        "terminal_block.round.3",
+        "",
+        &["p1.+ x1.1", "x1.2 h1.X1", "x1.3 h2.X1", "h1.X2 h2.X2 n1.-"],
+    );
+    assert_eq!(run(&block, &[]), active("h1 h2"));
+}
+
+/// Detector de três fios: NPN comuta o negativo, e PNP, o positivo. Sem detecção, o NA não
+/// conduz, e o NF conduz. A alimentação do detector não é simulada.
+#[test]
+fn ca_57_three_wire_detector_should_switch_its_output_to_the_chosen_pole() {
+    let lit_by = |kind: &str, negative: bool| {
+        let (load, supply) =
+            if negative { ("p1.+ h1.X1", "h1.X2 b1.BK") } else { ("n1.- h1.X2", "h1.X1 b1.BK") };
+        let wires = [load, supply, "b1.BN p1.+", "b1.BU n1.-"];
+        let circuit = schematic(
+            &[("p1", PLUS, ""), ("n1", MINUS, ""), ("b1", kind, ""), ("h1", LAMP, "")],
+            &wires,
+        );
+        (run(&circuit, &[]).unwrap(), run(&circuit, &["b1"]).unwrap())
+    };
+    for principle in ["magnetic", "capacitive", "inductive", "photo"] {
+        let found = |tech: &str, state: &str, negative| {
+            lit_by(&format!("detector.{principle}.{tech}.{state}"), negative)
+        };
+        assert_eq!(found("npn", "no", true), (String::new(), "h1".to_owned()), "{principle}");
+        assert_eq!(found("npn", "nc", true), ("h1".to_owned(), String::new()), "{principle}");
+        assert_eq!(found("pnp", "no", false), (String::new(), "h1".to_owned()), "{principle}");
+        assert_eq!(found("pnp", "nc", false), ("h1".to_owned(), String::new()), "{principle}");
+    }
+}
+
 /// `Hold` define, em um único evento, o que está acionado e o que está disparado.
 #[test]
 fn ca_56_hold_should_set_pressed_and_tripped_in_one_event() {

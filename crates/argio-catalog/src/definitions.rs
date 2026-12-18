@@ -27,6 +27,9 @@ pub enum Actuator {
     FuseDisconnector,
     /// Disjuntor: desligado em repouso, ligado depois de acionado. O disparo não é simulado.
     Breaker,
+    /// Dispositivo diferencial residual: como o disjuntor, desligado em repouso, e o disparo é
+    /// indicado pela pessoa.
+    Residual,
     /// Interruptor manual de um polo: aberto em repouso, e fica na posição escolhida.
     Manual,
     /// Chave fim de curso: muda de posição quando o movimento a alcança, indicado pela pessoa.
@@ -75,6 +78,7 @@ impl Actuator {
             | Self::Disconnector
             | Self::FuseDisconnector
             | Self::Breaker
+            | Self::Residual
             | Self::Manual
             | Self::Limit
             | Self::Detector(_) => true,
@@ -85,7 +89,7 @@ impl Actuator {
     #[must_use]
     pub fn trips(self) -> bool {
         match self {
-            Self::Breaker | Self::FuseDisconnector => true,
+            Self::Breaker | Self::Residual | Self::FuseDisconnector => true,
             Self::Push
             | Self::Rotary
             | Self::Mushroom
@@ -96,6 +100,31 @@ impl Actuator {
             | Self::Detector(_) => false,
         }
     }
+}
+
+/// Um terminal: o nome e a posição em relação à origem, em unidades de grade (ADR-002).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pin {
+    /// Nome gravado nos fios.
+    pub name: &'static str,
+    /// Posição em relação à origem, sem rotação.
+    pub at: (i32, i32),
+}
+
+impl Pin {
+    const fn new(name: &'static str, x: i32, y: i32) -> Self {
+        Self { name, at: (x, y) }
+    }
+}
+
+/// Um caminho entre dois terminais, que abre ou fecha com o acionamento. Os caminhos de um mesmo
+/// componente são acionados juntos, como os polos de um contator.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Path {
+    /// Os dois terminais.
+    pub ends: [&'static str; 2],
+    /// Posição sem acionamento.
+    pub rest: ContactState,
 }
 
 /// O que um componente faz no circuito.
@@ -117,21 +146,31 @@ pub enum ElectricalRole {
         /// Sinal do polo.
         polarity: Polarity,
     },
-    /// Contato comandado por uma bobina.
+    /// Contatos comandados por uma bobina, que mudam todos juntos.
     Contact {
-        /// Os dois terminais.
-        poles: [&'static str; 2],
-        /// Posição com a bobina desenergizada.
-        rest: ContactState,
+        /// Os terminais, com a posição de cada um.
+        pins: &'static [Pin],
+        /// Os caminhos, na ordem em que o motor os avalia.
+        paths: &'static [Path],
     },
-    /// Comando acionado pela pessoa.
+    /// Comando acionado pela pessoa, com um ou mais caminhos acionados juntos.
     Button {
-        /// Os dois terminais.
-        poles: [&'static str; 2],
-        /// Posição sem acionamento.
-        rest: ContactState,
+        /// Os terminais, com a posição de cada um.
+        pins: &'static [Pin],
+        /// Os caminhos. Um terminal que não está em nenhum, como a alimentação de um detector,
+        /// não liga a nada.
+        paths: &'static [Path],
         /// Como é acionado.
         actuator: Actuator,
+    },
+    /// Borne: todos os terminais são o mesmo ponto.
+    Block {
+        /// Os terminais, com a posição de cada um.
+        pins: &'static [Pin],
+        /// Se o desenho é redondo, e não quadrado.
+        round: bool,
+        /// Raio ou meio lado do desenho, em décimos de unidade de grade. É só desenho.
+        size: u8,
     },
     /// Bobina de relé.
     Coil {
@@ -162,35 +201,52 @@ pub enum ElectricalRole {
 }
 
 impl ElectricalRole {
-    /// Os terminais, na ordem da definição. Todos são obrigatórios para simular.
-    pub fn terminals(&self) -> impl Iterator<Item = &'static str> + Clone + use<> {
-        let names = match *self {
-            Self::Source { positive, negative } => [Some(positive), Some(negative)],
-            Self::Pole { terminal, .. } => [Some(terminal), None],
-            Self::Contact { poles, .. }
-            | Self::Button { poles, .. }
-            | Self::Coil { poles }
+    /// Os terminais, com a posição de cada um sem rotação, na ordem da definição. Todos são
+    /// obrigatórios para simular.
+    pub fn pins(&self) -> impl Iterator<Item = Pin> + Clone + use<> {
+        let pair = |[top, bottom]: [&'static str; 2]| {
+            [Some(Pin::new(top, 0, -2)), Some(Pin::new(bottom, 0, 2))]
+        };
+        let (listed, ends): (&'static [Pin], _) = match *self {
+            Self::Contact { pins, .. } | Self::Button { pins, .. } | Self::Block { pins, .. } => {
+                (pins, [None, None])
+            }
+            Self::Source { positive, negative } => (&[], pair([positive, negative])),
+            Self::Pole { terminal, .. } => (&[], [Some(Pin::new(terminal, 0, 2)), None]),
+            Self::Coil { poles }
             | Self::Lamp { poles }
             | Self::Sounder { poles }
             | Self::Resistor { poles }
-            | Self::Emitter { poles } => poles.map(Some),
+            | Self::Emitter { poles } => (&[], pair(poles)),
         };
-        names.into_iter().flatten()
+        listed.iter().copied().chain(ends.into_iter().flatten())
     }
 
-    /// Posição de cada terminal em relação à origem, na ordem de [`Self::terminals`] (ADR-002).
-    fn offsets(&self) -> &'static [(i32, i32)] {
-        match self {
-            Self::Pole { .. } => &[(0, 2)],
+    /// Os nomes dos terminais, na ordem de [`Self::pins`].
+    pub fn terminals(&self) -> impl Iterator<Item = &'static str> + Clone + use<> {
+        self.pins().map(|pin| pin.name)
+    }
+
+    /// Os caminhos que o acionamento abre ou fecha. Vazio nos demais papéis.
+    #[must_use]
+    pub fn paths(&self) -> &'static [Path] {
+        match *self {
+            Self::Contact { paths, .. } | Self::Button { paths, .. } => paths,
             Self::Source { .. }
-            | Self::Contact { .. }
-            | Self::Button { .. }
+            | Self::Pole { .. }
+            | Self::Block { .. }
             | Self::Coil { .. }
-            | Self::Lamp { .. }
             | Self::Sounder { .. }
+            | Self::Lamp { .. }
             | Self::Resistor { .. }
-            | Self::Emitter { .. } => &[(0, -2), (0, 2)],
+            | Self::Emitter { .. } => &[],
         }
+    }
+
+    /// Posição do primeiro caminho sem acionamento, se houver caminhos.
+    #[must_use]
+    pub fn rest(&self) -> Option<ContactState> {
+        self.paths().first().map(|path| path.rest)
     }
 
     /// Letra usada nos rótulos sugeridos, como o `K` de `K1`.
@@ -201,11 +257,16 @@ impl ElectricalRole {
             Self::Contact { .. } => "C",
             Self::Button { actuator: Actuator::Fuse, .. } => "F",
             Self::Button {
-                actuator: Actuator::Disconnector | Actuator::FuseDisconnector | Actuator::Breaker,
+                actuator:
+                    Actuator::Disconnector
+                    | Actuator::FuseDisconnector
+                    | Actuator::Breaker
+                    | Actuator::Residual,
                 ..
             } => "Q",
             Self::Button { actuator: Actuator::Detector(_), .. } | Self::Emitter { .. } => "B",
             Self::Button { .. } => "S",
+            Self::Block { .. } => "X",
             Self::Coil { .. } => "K",
             Self::Lamp { .. } | Self::Sounder { .. } => "H",
             Self::Resistor { .. } => "R",
@@ -223,32 +284,111 @@ pub struct Definition {
 }
 
 use Actuator::{
-    Breaker, Detector, Disconnector, FuseDisconnector, Limit, Manual, Mushroom, Push, Rotary,
+    Breaker, Detector, Disconnector, FuseDisconnector, Limit, Manual, Mushroom, Push, Residual,
+    Rotary,
 };
 use ContactState::{Closed, Open};
+
+/// Um terminal. Os polos de um dispositivo multipolar ficam lado a lado, a 2 unidades de grade um
+/// do outro, e os terminais são numerados em sequência: 1 e 2 no primeiro, 3 e 4 no segundo.
+macro_rules! column {
+    ($name:literal, $x:expr, $y:expr) => {
+        Pin::new($name, $x, $y)
+    };
+}
+
+const P1: &[Pin] = &[column!("1", 0, -2), column!("2", 0, 2)];
+const P2: &[Pin] =
+    &[column!("1", -1, -2), column!("2", -1, 2), column!("3", 1, -2), column!("4", 1, 2)];
+const P3: &[Pin] = &[
+    column!("1", -2, -2),
+    column!("2", -2, 2),
+    column!("3", 0, -2),
+    column!("4", 0, 2),
+    column!("5", 2, -2),
+    column!("6", 2, 2),
+];
+const P4: &[Pin] = &[
+    column!("1", -3, -2),
+    column!("2", -3, 2),
+    column!("3", -1, -2),
+    column!("4", -1, 2),
+    column!("5", 1, -2),
+    column!("6", 1, 2),
+    column!("7", 3, -2),
+    column!("8", 3, 2),
+];
+/// Fase e neutro. O neutro é `N1` e `N2`, porque o apóstrofo de `N'` não passa bem pela linha de
+/// comando.
+const PN: &[Pin] =
+    &[column!("1", -1, -2), column!("2", -1, 2), column!("N1", 1, -2), column!("N2", 1, 2)];
+const P3N: &[Pin] = &[
+    column!("1", -3, -2),
+    column!("2", -3, 2),
+    column!("3", -1, -2),
+    column!("4", -1, 2),
+    column!("5", 1, -2),
+    column!("6", 1, 2),
+    column!("N1", 3, -2),
+    column!("N2", 3, 2),
+];
+const PAIR_NO_NC: &[Pin] =
+    &[column!("13", -1, -2), column!("14", -1, 2), column!("21", 1, -2), column!("22", 1, 2)];
+const PAIR_CO: &[Pin] = &[column!("11", 0, 2), column!("12", -1, -2), column!("14", 1, -2)];
+/// Detector de três fios que comuta o negativo: a saída fica em cima, à direita.
+const SENSOR_NPN: &[Pin] = &[column!("BN", -1, -2), column!("BK", 2, -1), column!("BU", -1, 2)];
+/// Detector de três fios que comuta o positivo: a saída fica embaixo, à direita.
+const SENSOR_PNP: &[Pin] = &[column!("BN", -1, -2), column!("BK", 2, 1), column!("BU", -1, 2)];
+const ROUND_2: &[Pin] = P1;
+const ROUND_3: &[Pin] = &[column!("1", 0, -2), column!("2", 0, 2), column!("3", 2, 0)];
+const ROUND_4: &[Pin] =
+    &[column!("1", 0, -2), column!("2", 0, 2), column!("3", -2, 0), column!("4", 2, 0)];
+
+/// Os caminhos de cada polo, todos com a mesma posição em repouso.
+macro_rules! paths {
+    ($rest:expr; $(($a:literal, $b:literal)),+) => {
+        &[$(Path { ends: [$a, $b], rest: $rest }),+]
+    };
+}
+
+const NO1: &[Path] = paths!(Open; ("1", "2"));
+const NC1: &[Path] = paths!(Closed; ("1", "2"));
+const NO2: &[Path] = paths!(Open; ("1", "2"), ("3", "4"));
+const NC2: &[Path] = paths!(Closed; ("1", "2"), ("3", "4"));
+const NO3: &[Path] = paths!(Open; ("1", "2"), ("3", "4"), ("5", "6"));
+const NC3: &[Path] = paths!(Closed; ("1", "2"), ("3", "4"), ("5", "6"));
+const NO4: &[Path] = paths!(Open; ("1", "2"), ("3", "4"), ("5", "6"), ("7", "8"));
+const NON: &[Path] = paths!(Open; ("1", "2"), ("N1", "N2"));
+const NCN: &[Path] = paths!(Closed; ("1", "2"), ("N1", "N2"));
+const NO3N: &[Path] = paths!(Open; ("1", "2"), ("3", "4"), ("5", "6"), ("N1", "N2"));
+const NC3N: &[Path] = paths!(Closed; ("1", "2"), ("3", "4"), ("5", "6"), ("N1", "N2"));
+/// Um par que abre quando o outro fecha.
+const NO_NC: &[Path] =
+    &[Path { ends: ["13", "14"], rest: Open }, Path { ends: ["21", "22"], rest: Closed }];
+/// Um comum que passa de um terminal para o outro.
+const CO: &[Path] =
+    &[Path { ends: ["11", "12"], rest: Closed }, Path { ends: ["11", "14"], rest: Open }];
+const SENSOR_NPN_NO: &[Path] = paths!(Open; ("BK", "BU"));
+const SENSOR_NPN_NC: &[Path] = paths!(Closed; ("BK", "BU"));
+const SENSOR_PNP_NO: &[Path] = paths!(Open; ("BN", "BK"));
+const SENSOR_PNP_NC: &[Path] = paths!(Closed; ("BN", "BK"));
 
 /// Chave da bateria: uma fonte como a `source.dc2`, com outro símbolo.
 pub const BATTERY: &str = "source.battery";
 /// Chave da sirene, que tem símbolo diferente do da cigarra.
 pub const SIREN: &str = "signal.siren";
 
-static DEFINITIONS: [Definition; 40] = [
+static DEFINITIONS: [Definition; 101] = [
     Definition { key: "source.dc2", role: ElectricalRole::Source { positive: "+", negative: "-" } },
-    Definition {
-        key: "contact.aux.no",
-        role: ElectricalRole::Contact { poles: ["1", "2"], rest: Open },
-    },
-    Definition {
-        key: "contact.aux.nc",
-        role: ElectricalRole::Contact { poles: ["1", "2"], rest: Closed },
-    },
+    Definition { key: "contact.aux.no", role: ElectricalRole::Contact { pins: P1, paths: NO1 } },
+    Definition { key: "contact.aux.nc", role: ElectricalRole::Contact { pins: P1, paths: NC1 } },
     Definition {
         key: "button.momentary.no",
-        role: ElectricalRole::Button { poles: ["1", "2"], rest: Open, actuator: Push },
+        role: ElectricalRole::Button { pins: P1, paths: NO1, actuator: Push },
     },
     Definition {
         key: "button.momentary.nc",
-        role: ElectricalRole::Button { poles: ["1", "2"], rest: Closed, actuator: Push },
+        role: ElectricalRole::Button { pins: P1, paths: NC1, actuator: Push },
     },
     Definition { key: "coil.relay", role: ElectricalRole::Coil { poles: ["A1", "A2"] } },
     Definition { key: "lamp.pilot", role: ElectricalRole::Lamp { poles: ["X1", "X2"] } },
@@ -264,163 +404,131 @@ static DEFINITIONS: [Definition; 40] = [
     },
     Definition {
         key: "switch.maintained.no",
-        role: ElectricalRole::Button { poles: ["1", "2"], rest: Open, actuator: Rotary },
+        role: ElectricalRole::Button { pins: P1, paths: NO1, actuator: Rotary },
     },
     Definition {
         key: "switch.maintained.nc",
-        role: ElectricalRole::Button { poles: ["1", "2"], rest: Closed, actuator: Rotary },
+        role: ElectricalRole::Button { pins: P1, paths: NC1, actuator: Rotary },
     },
     Definition {
         key: "button.mushroom.no",
-        role: ElectricalRole::Button { poles: ["1", "2"], rest: Open, actuator: Mushroom },
+        role: ElectricalRole::Button { pins: P1, paths: NO1, actuator: Mushroom },
     },
     Definition {
         key: "button.mushroom.nc",
-        role: ElectricalRole::Button { poles: ["1", "2"], rest: Closed, actuator: Mushroom },
+        role: ElectricalRole::Button { pins: P1, paths: NC1, actuator: Mushroom },
     },
     Definition {
         key: "protection.fuse.i",
-        role: ElectricalRole::Button { poles: ["1", "2"], rest: Closed, actuator: Actuator::Fuse },
+        role: ElectricalRole::Button { pins: P1, paths: NC1, actuator: Actuator::Fuse },
     },
     Definition {
         key: "switch.disconnector.i",
-        role: ElectricalRole::Button { poles: ["1", "2"], rest: Open, actuator: Disconnector },
+        role: ElectricalRole::Button { pins: P1, paths: NO1, actuator: Disconnector },
     },
     Definition {
         key: "protection.fuse_disconnector.i",
-        role: ElectricalRole::Button { poles: ["1", "2"], rest: Open, actuator: FuseDisconnector },
+        role: ElectricalRole::Button { pins: P1, paths: NO1, actuator: FuseDisconnector },
     },
     Definition {
         key: "protection.mcb.i",
-        role: ElectricalRole::Button { poles: ["1", "2"], rest: Open, actuator: Breaker },
+        role: ElectricalRole::Button { pins: P1, paths: NO1, actuator: Breaker },
     },
     Definition {
         key: "protection.motor_breaker.i",
-        role: ElectricalRole::Button { poles: ["1", "2"], rest: Open, actuator: Breaker },
+        role: ElectricalRole::Button { pins: P1, paths: NO1, actuator: Breaker },
     },
     Definition {
         key: "switch.manual.i",
-        role: ElectricalRole::Button { poles: ["1", "2"], rest: Open, actuator: Manual },
+        role: ElectricalRole::Button { pins: P1, paths: NO1, actuator: Manual },
     },
     Definition {
         key: "switch.limit.no",
-        role: ElectricalRole::Button { poles: ["1", "2"], rest: Open, actuator: Limit },
+        role: ElectricalRole::Button { pins: P1, paths: NO1, actuator: Limit },
     },
     Definition {
         key: "switch.limit.nc",
-        role: ElectricalRole::Button { poles: ["1", "2"], rest: Closed, actuator: Limit },
+        role: ElectricalRole::Button { pins: P1, paths: NC1, actuator: Limit },
     },
     Definition {
         key: "detector.thermostat.no",
         role: ElectricalRole::Button {
-            poles: ["1", "2"],
-            rest: Open,
+            pins: P1,
+            paths: NO1,
             actuator: Detector(Detects::Temperature),
         },
     },
     Definition {
         key: "detector.thermostat.nc",
         role: ElectricalRole::Button {
-            poles: ["1", "2"],
-            rest: Closed,
+            pins: P1,
+            paths: NC1,
             actuator: Detector(Detects::Temperature),
         },
     },
     Definition {
         key: "detector.vacuum.no",
-        role: ElectricalRole::Button {
-            poles: ["1", "2"],
-            rest: Open,
-            actuator: Detector(Detects::Vacuum),
-        },
+        role: ElectricalRole::Button { pins: P1, paths: NO1, actuator: Detector(Detects::Vacuum) },
     },
     Definition {
         key: "detector.vacuum.nc",
-        role: ElectricalRole::Button {
-            poles: ["1", "2"],
-            rest: Closed,
-            actuator: Detector(Detects::Vacuum),
-        },
+        role: ElectricalRole::Button { pins: P1, paths: NC1, actuator: Detector(Detects::Vacuum) },
     },
     Definition {
         key: "detector.pressure.no",
         role: ElectricalRole::Button {
-            poles: ["1", "2"],
-            rest: Open,
+            pins: P1,
+            paths: NO1,
             actuator: Detector(Detects::Pressure),
         },
     },
     Definition {
         key: "detector.pressure.nc",
         role: ElectricalRole::Button {
-            poles: ["1", "2"],
-            rest: Closed,
+            pins: P1,
+            paths: NC1,
             actuator: Detector(Detects::Pressure),
         },
     },
     Definition {
         key: "detector.magnetic.2w.no",
-        role: ElectricalRole::Button {
-            poles: ["1", "2"],
-            rest: Open,
-            actuator: Detector(Detects::Magnet),
-        },
+        role: ElectricalRole::Button { pins: P1, paths: NO1, actuator: Detector(Detects::Magnet) },
     },
     Definition {
         key: "detector.magnetic.2w.nc",
-        role: ElectricalRole::Button {
-            poles: ["1", "2"],
-            rest: Closed,
-            actuator: Detector(Detects::Magnet),
-        },
+        role: ElectricalRole::Button { pins: P1, paths: NC1, actuator: Detector(Detects::Magnet) },
     },
     Definition {
         key: "detector.capacitive.2w.no",
         role: ElectricalRole::Button {
-            poles: ["1", "2"],
-            rest: Open,
+            pins: P1,
+            paths: NO1,
             actuator: Detector(Detects::Material),
         },
     },
     Definition {
         key: "detector.capacitive.2w.nc",
         role: ElectricalRole::Button {
-            poles: ["1", "2"],
-            rest: Closed,
+            pins: P1,
+            paths: NC1,
             actuator: Detector(Detects::Material),
         },
     },
     Definition {
         key: "detector.inductive.2w.no",
-        role: ElectricalRole::Button {
-            poles: ["1", "2"],
-            rest: Open,
-            actuator: Detector(Detects::Metal),
-        },
+        role: ElectricalRole::Button { pins: P1, paths: NO1, actuator: Detector(Detects::Metal) },
     },
     Definition {
         key: "detector.inductive.2w.nc",
-        role: ElectricalRole::Button {
-            poles: ["1", "2"],
-            rest: Closed,
-            actuator: Detector(Detects::Metal),
-        },
+        role: ElectricalRole::Button { pins: P1, paths: NC1, actuator: Detector(Detects::Metal) },
     },
     Definition {
         key: "detector.photo.2w.no",
-        role: ElectricalRole::Button {
-            poles: ["1", "2"],
-            rest: Open,
-            actuator: Detector(Detects::Beam),
-        },
+        role: ElectricalRole::Button { pins: P1, paths: NO1, actuator: Detector(Detects::Beam) },
     },
     Definition {
         key: "detector.photo.2w.nc",
-        role: ElectricalRole::Button {
-            poles: ["1", "2"],
-            rest: Closed,
-            actuator: Detector(Detects::Beam),
-        },
+        role: ElectricalRole::Button { pins: P1, paths: NC1, actuator: Detector(Detects::Beam) },
     },
     Definition {
         key: "detector.photo.emitter",
@@ -428,6 +536,302 @@ static DEFINITIONS: [Definition; 40] = [
     },
     Definition { key: SIREN, role: ElectricalRole::Sounder { poles: ["X1", "X2"] } },
     Definition { key: "signal.buzzer", role: ElectricalRole::Sounder { poles: ["X1", "X2"] } },
+    Definition {
+        key: "protection.fuse.ii",
+        role: ElectricalRole::Button { pins: P2, paths: NC2, actuator: Actuator::Fuse },
+    },
+    Definition {
+        key: "protection.fuse.iii",
+        role: ElectricalRole::Button { pins: P3, paths: NC3, actuator: Actuator::Fuse },
+    },
+    Definition {
+        key: "protection.fuse.in",
+        role: ElectricalRole::Button { pins: PN, paths: NCN, actuator: Actuator::Fuse },
+    },
+    Definition {
+        key: "protection.fuse.iiin",
+        role: ElectricalRole::Button { pins: P3N, paths: NC3N, actuator: Actuator::Fuse },
+    },
+    Definition {
+        key: "switch.disconnector.ii",
+        role: ElectricalRole::Button { pins: P2, paths: NO2, actuator: Disconnector },
+    },
+    Definition {
+        key: "switch.disconnector.iii",
+        role: ElectricalRole::Button { pins: P3, paths: NO3, actuator: Disconnector },
+    },
+    Definition {
+        key: "switch.disconnector.in",
+        role: ElectricalRole::Button { pins: PN, paths: NON, actuator: Disconnector },
+    },
+    Definition {
+        key: "switch.disconnector.iiin",
+        role: ElectricalRole::Button { pins: P3N, paths: NO3N, actuator: Disconnector },
+    },
+    Definition {
+        key: "protection.fuse_disconnector.ii",
+        role: ElectricalRole::Button { pins: P2, paths: NO2, actuator: FuseDisconnector },
+    },
+    Definition {
+        key: "protection.fuse_disconnector.iii",
+        role: ElectricalRole::Button { pins: P3, paths: NO3, actuator: FuseDisconnector },
+    },
+    Definition {
+        key: "protection.fuse_disconnector.in",
+        role: ElectricalRole::Button { pins: PN, paths: NON, actuator: FuseDisconnector },
+    },
+    Definition {
+        key: "protection.fuse_disconnector.iiin",
+        role: ElectricalRole::Button { pins: P3N, paths: NO3N, actuator: FuseDisconnector },
+    },
+    Definition {
+        key: "protection.mcb.ii",
+        role: ElectricalRole::Button { pins: P2, paths: NO2, actuator: Breaker },
+    },
+    Definition {
+        key: "protection.mcb.iii",
+        role: ElectricalRole::Button { pins: P3, paths: NO3, actuator: Breaker },
+    },
+    Definition {
+        key: "protection.mcb.in",
+        role: ElectricalRole::Button { pins: PN, paths: NON, actuator: Breaker },
+    },
+    Definition {
+        key: "protection.mcb.iiin",
+        role: ElectricalRole::Button { pins: P3N, paths: NO3N, actuator: Breaker },
+    },
+    Definition {
+        key: "protection.motor_breaker.ii",
+        role: ElectricalRole::Button { pins: P2, paths: NO2, actuator: Breaker },
+    },
+    Definition {
+        key: "protection.motor_breaker.iii",
+        role: ElectricalRole::Button { pins: P3, paths: NO3, actuator: Breaker },
+    },
+    Definition {
+        key: "protection.motor_breaker.in",
+        role: ElectricalRole::Button { pins: PN, paths: NON, actuator: Breaker },
+    },
+    Definition {
+        key: "protection.motor_breaker.iiin",
+        role: ElectricalRole::Button { pins: P3N, paths: NO3N, actuator: Breaker },
+    },
+    Definition {
+        key: "protection.rcd.in",
+        role: ElectricalRole::Button { pins: PN, paths: NON, actuator: Residual },
+    },
+    Definition {
+        key: "protection.rcd.iiin",
+        role: ElectricalRole::Button { pins: P3N, paths: NO3N, actuator: Residual },
+    },
+    Definition {
+        key: "switch.manual.ii",
+        role: ElectricalRole::Button { pins: P2, paths: NO2, actuator: Manual },
+    },
+    Definition {
+        key: "switch.manual.iii",
+        role: ElectricalRole::Button { pins: P3, paths: NO3, actuator: Manual },
+    },
+    Definition {
+        key: "switch.manual.iiii",
+        role: ElectricalRole::Button { pins: P4, paths: NO4, actuator: Manual },
+    },
+    Definition { key: "contactor.i", role: ElectricalRole::Contact { pins: P1, paths: NO1 } },
+    Definition { key: "contactor.ii", role: ElectricalRole::Contact { pins: P2, paths: NO2 } },
+    Definition { key: "contactor.iii", role: ElectricalRole::Contact { pins: P3, paths: NO3 } },
+    Definition { key: "contactor.iiii", role: ElectricalRole::Contact { pins: P4, paths: NO4 } },
+    Definition {
+        key: "contact.aux.no_nc",
+        role: ElectricalRole::Contact { pins: PAIR_NO_NC, paths: NO_NC },
+    },
+    Definition {
+        key: "contact.aux.co",
+        role: ElectricalRole::Contact { pins: PAIR_CO, paths: CO },
+    },
+    Definition {
+        key: "button.momentary.no_nc",
+        role: ElectricalRole::Button { pins: PAIR_NO_NC, paths: NO_NC, actuator: Push },
+    },
+    Definition {
+        key: "button.momentary.co",
+        role: ElectricalRole::Button { pins: PAIR_CO, paths: CO, actuator: Push },
+    },
+    Definition {
+        key: "button.mushroom.no_nc",
+        role: ElectricalRole::Button { pins: PAIR_NO_NC, paths: NO_NC, actuator: Mushroom },
+    },
+    Definition {
+        key: "button.mushroom.co",
+        role: ElectricalRole::Button { pins: PAIR_CO, paths: CO, actuator: Mushroom },
+    },
+    Definition {
+        key: "switch.maintained.no_nc",
+        role: ElectricalRole::Button { pins: PAIR_NO_NC, paths: NO_NC, actuator: Rotary },
+    },
+    Definition {
+        key: "switch.maintained.co",
+        role: ElectricalRole::Button { pins: PAIR_CO, paths: CO, actuator: Rotary },
+    },
+    Definition {
+        key: "switch.limit.no_nc",
+        role: ElectricalRole::Button { pins: PAIR_NO_NC, paths: NO_NC, actuator: Limit },
+    },
+    Definition {
+        key: "switch.limit.co",
+        role: ElectricalRole::Button { pins: PAIR_CO, paths: CO, actuator: Limit },
+    },
+    Definition {
+        key: "detector.magnetic.npn.no",
+        role: ElectricalRole::Button {
+            pins: SENSOR_NPN,
+            paths: SENSOR_NPN_NO,
+            actuator: Detector(Detects::Magnet),
+        },
+    },
+    Definition {
+        key: "detector.magnetic.npn.nc",
+        role: ElectricalRole::Button {
+            pins: SENSOR_NPN,
+            paths: SENSOR_NPN_NC,
+            actuator: Detector(Detects::Magnet),
+        },
+    },
+    Definition {
+        key: "detector.magnetic.pnp.no",
+        role: ElectricalRole::Button {
+            pins: SENSOR_PNP,
+            paths: SENSOR_PNP_NO,
+            actuator: Detector(Detects::Magnet),
+        },
+    },
+    Definition {
+        key: "detector.magnetic.pnp.nc",
+        role: ElectricalRole::Button {
+            pins: SENSOR_PNP,
+            paths: SENSOR_PNP_NC,
+            actuator: Detector(Detects::Magnet),
+        },
+    },
+    Definition {
+        key: "detector.capacitive.npn.no",
+        role: ElectricalRole::Button {
+            pins: SENSOR_NPN,
+            paths: SENSOR_NPN_NO,
+            actuator: Detector(Detects::Material),
+        },
+    },
+    Definition {
+        key: "detector.capacitive.npn.nc",
+        role: ElectricalRole::Button {
+            pins: SENSOR_NPN,
+            paths: SENSOR_NPN_NC,
+            actuator: Detector(Detects::Material),
+        },
+    },
+    Definition {
+        key: "detector.capacitive.pnp.no",
+        role: ElectricalRole::Button {
+            pins: SENSOR_PNP,
+            paths: SENSOR_PNP_NO,
+            actuator: Detector(Detects::Material),
+        },
+    },
+    Definition {
+        key: "detector.capacitive.pnp.nc",
+        role: ElectricalRole::Button {
+            pins: SENSOR_PNP,
+            paths: SENSOR_PNP_NC,
+            actuator: Detector(Detects::Material),
+        },
+    },
+    Definition {
+        key: "detector.inductive.npn.no",
+        role: ElectricalRole::Button {
+            pins: SENSOR_NPN,
+            paths: SENSOR_NPN_NO,
+            actuator: Detector(Detects::Metal),
+        },
+    },
+    Definition {
+        key: "detector.inductive.npn.nc",
+        role: ElectricalRole::Button {
+            pins: SENSOR_NPN,
+            paths: SENSOR_NPN_NC,
+            actuator: Detector(Detects::Metal),
+        },
+    },
+    Definition {
+        key: "detector.inductive.pnp.no",
+        role: ElectricalRole::Button {
+            pins: SENSOR_PNP,
+            paths: SENSOR_PNP_NO,
+            actuator: Detector(Detects::Metal),
+        },
+    },
+    Definition {
+        key: "detector.inductive.pnp.nc",
+        role: ElectricalRole::Button {
+            pins: SENSOR_PNP,
+            paths: SENSOR_PNP_NC,
+            actuator: Detector(Detects::Metal),
+        },
+    },
+    Definition {
+        key: "detector.photo.npn.no",
+        role: ElectricalRole::Button {
+            pins: SENSOR_NPN,
+            paths: SENSOR_NPN_NO,
+            actuator: Detector(Detects::Beam),
+        },
+    },
+    Definition {
+        key: "detector.photo.npn.nc",
+        role: ElectricalRole::Button {
+            pins: SENSOR_NPN,
+            paths: SENSOR_NPN_NC,
+            actuator: Detector(Detects::Beam),
+        },
+    },
+    Definition {
+        key: "detector.photo.pnp.no",
+        role: ElectricalRole::Button {
+            pins: SENSOR_PNP,
+            paths: SENSOR_PNP_NO,
+            actuator: Detector(Detects::Beam),
+        },
+    },
+    Definition {
+        key: "detector.photo.pnp.nc",
+        role: ElectricalRole::Button {
+            pins: SENSOR_PNP,
+            paths: SENSOR_PNP_NC,
+            actuator: Detector(Detects::Beam),
+        },
+    },
+    Definition {
+        key: "terminal_block.round.2",
+        role: ElectricalRole::Block { pins: ROUND_2, round: true, size: 5 },
+    },
+    Definition {
+        key: "terminal_block.round.3",
+        role: ElectricalRole::Block { pins: ROUND_3, round: true, size: 5 },
+    },
+    Definition {
+        key: "terminal_block.round.4",
+        role: ElectricalRole::Block { pins: ROUND_4, round: true, size: 5 },
+    },
+    Definition {
+        key: "terminal_block.square.small",
+        role: ElectricalRole::Block { pins: P1, round: false, size: 4 },
+    },
+    Definition {
+        key: "terminal_block.square.medium",
+        role: ElectricalRole::Block { pins: P1, round: false, size: 6 },
+    },
+    Definition {
+        key: "terminal_block.square.large",
+        role: ElectricalRole::Block { pins: P1, round: false, size: 8 },
+    },
 ];
 
 /// Nome e posição no desenho de cada terminal, em unidades de grade. Vazio se o tipo não existir.
@@ -436,10 +840,36 @@ static DEFINITIONS: [Definition; 40] = [
 /// borda.
 pub fn terminals(component: &Component) -> impl Iterator<Item = (&'static str, (i32, i32))> {
     let role = find(&component.kind).map(|definition| definition.role);
-    let offsets = role.into_iter().flat_map(|role| role.offsets());
-    role.into_iter().flat_map(|role| role.terminals()).zip(offsets).map(|(name, &offset)| {
-        let (x, y) = component.rotation.apply(offset);
-        (name, (component.at.x() + x, component.at.y() + y))
+    role.into_iter().flat_map(|role| role.pins()).map(|pin| {
+        let (x, y) = component.rotation.apply(pin.at);
+        (pin.name, (component.at.x() + x, component.at.y() + y))
+    })
+}
+
+/// Meia largura do corpo: a dos terminais de cima e de baixo. Um terminal ao lado fica fora do
+/// corpo, para que o fio chegue a ele.
+fn half_width(role: ElectricalRole) -> i32 {
+    role.pins().filter(|pin| pin.at.1.abs() >= 2).map(|pin| pin.at.0.abs()).fold(1, i32::max)
+}
+
+/// Metade da largura e da altura do retângulo que o símbolo ocupa, com o componente girado. O
+/// retângulo tem 3 de altura e é tão largo quanto o desenho precisa.
+#[must_use]
+pub fn reach(component: &Component) -> (i32, i32) {
+    let half = find(&component.kind).map_or(1, |definition| half_width(definition.role));
+    let (x, y) = component.rotation.apply((half, 1));
+    (x.abs(), y.abs())
+}
+
+/// Os pontos da grade que o símbolo ocupa, sem os terminais.
+pub fn body(component: &Component) -> impl Iterator<Item = (i32, i32)> + use<> {
+    let half = find(&component.kind).map_or(1, |definition| half_width(definition.role));
+    let (rotation, at) = (component.rotation, (component.at.x(), component.at.y()));
+    (-1..=1).flat_map(move |dy| {
+        (-half..=half).map(move |dx| {
+            let (x, y) = rotation.apply((dx, dy));
+            (at.0 + x, at.1 + y)
+        })
     })
 }
 
@@ -453,4 +883,62 @@ pub fn definitions() -> &'static [Definition] {
 #[must_use]
 pub fn find(key: &TypeKey) -> Option<&'static Definition> {
     DEFINITIONS.iter().find(|d| d.key == key.as_str())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn every_type_should_have_distinct_keys_terminals_and_places() {
+        let mut keys = BTreeSet::new();
+        for definition in definitions() {
+            assert!(keys.insert(definition.key), "{}: chave repetida", definition.key);
+            let pins: Vec<_> = definition.role.pins().collect();
+            let names: BTreeSet<_> = pins.iter().map(|pin| pin.name).collect();
+            let places: BTreeSet<_> = pins.iter().map(|pin| pin.at).collect();
+            assert_eq!(names.len(), pins.len(), "{}: terminal repetido", definition.key);
+            assert_eq!(places.len(), pins.len(), "{}: terminais no mesmo lugar", definition.key);
+            let on_grid = pins.iter().all(|pin| pin.at.0.abs() <= 3 && pin.at.1.abs() <= 2);
+            assert!(on_grid, "{}: terminal fora da área esperada", definition.key);
+        }
+    }
+
+    #[test]
+    fn paths_should_join_terminals_of_the_same_type() {
+        for definition in definitions() {
+            let names: BTreeSet<_> = definition.role.terminals().collect();
+            let paths = definition.role.paths();
+            for path in paths {
+                for end in path.ends {
+                    assert!(names.contains(end), "{}: {end} não existe", definition.key);
+                }
+                assert_ne!(path.ends[0], path.ends[1], "{}", definition.key);
+            }
+            let switching = matches!(
+                definition.role,
+                ElectricalRole::Contact { .. } | ElectricalRole::Button { .. }
+            );
+            assert_eq!(!paths.is_empty(), switching, "{}", definition.key);
+        }
+    }
+
+    /// O corpo não cobre nenhum terminal, para que o fio chegue a todos.
+    #[test]
+    fn body_should_leave_every_terminal_free() {
+        for definition in definitions() {
+            let component = Component {
+                kind: definition.key.into(),
+                label: "X".try_into().unwrap(),
+                at: argio_domain::Point::default(),
+                rotation: argio_domain::Rotation::R0,
+                coil: None,
+            };
+            let body: BTreeSet<_> = body(&component).collect();
+            for (name, at) in terminals(&component) {
+                assert!(!body.contains(&at), "{}.{name} dentro do corpo", definition.key);
+            }
+        }
+    }
 }

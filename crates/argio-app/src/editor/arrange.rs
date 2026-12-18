@@ -6,7 +6,7 @@ use super::layout::{self, Part};
 use super::route::Xy;
 use super::router::{Canvas, Mark};
 use super::{EditError, Selection};
-use argio_catalog::{find, terminals};
+use argio_catalog::{body, find, reach, terminals};
 use argio_domain::{
     Component, ComponentId, Endpoint, JunctionId, Point, TerminalKey, Wire, WireId,
 };
@@ -109,6 +109,7 @@ impl<F: FnMut() -> Uuid> Draft<'_, F> {
             let Some(definition) = find(&component.kind) else { continue };
             let mut ends = [(0, (0, 0)); 2];
             let mut filled = 0;
+            let extra = terminals(component).count() > 2;
             for (slot, (name, at)) in ends.iter_mut().zip(terminals(component)) {
                 let end = Endpoint::Terminal((*id).clone(), name.try_into()?);
                 let count = numbers.len();
@@ -121,7 +122,8 @@ impl<F: FnMut() -> Uuid> Draft<'_, F> {
             }
             let fixed = (!moved.contains(*id))
                 .then(|| ((component.at.x(), component.at.y()), ends.map(|(_, at)| at)));
-            parts.push(Part { role: definition.role, nets: ends.map(|(net, _)| net), fixed });
+            let nets = ends.map(|(net, _)| net);
+            parts.push(Part { role: definition.role, nets, extra, fixed });
         }
         let wires: Vec<_> =
             self.wires.iter().map(|(_, wire)| self.line(wire)).collect::<Result<_, _>>()?;
@@ -296,13 +298,15 @@ impl<F: FnMut() -> Uuid> Draft<'_, F> {
         let Some(mut canvas) = Canvas::around(around, margin) else { return Ok(None) };
         for (id, component) in self.components.iter() {
             let (x, y) = (component.at.x(), component.at.y());
+            let (half_x, half_y) = reach(component);
+            let (wide, tall) = (half_x.max(2), half_y.max(2));
             // A maior parte do desenho costuma estar fora da área.
-            if !canvas.reaches((x - 2, y - 2), (x + 4, y + 2)) {
+            if !canvas.reaches((x - wide, y - tall), (x + wide + 3, y + tall)) {
                 continue;
             }
-            for (dx, dy) in (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| (dx, dy))) {
-                canvas.mark((x + dx, y + dy), Mark::Blocked);
-                canvas.mark((x + dx + 3, y + dy), Mark::Label);
+            for at in body(component) {
+                canvas.mark(at, Mark::Blocked);
+                canvas.mark((at.0 + half_x + 2, at.1), Mark::Label);
             }
             for (name, at) in terminals(component) {
                 if !own(&Endpoint::Terminal(id.clone(), name.try_into()?)) {

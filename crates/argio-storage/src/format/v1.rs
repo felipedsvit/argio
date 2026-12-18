@@ -1,4 +1,4 @@
-//! Estruturas do arquivo nas versões 1 a 6, separadas dos tipos do domínio.
+//! Estruturas do arquivo nas versões 1 a 7, separadas dos tipos do domínio.
 
 use super::ReadError;
 use argio_domain::{
@@ -122,7 +122,7 @@ fn end(file: &FileEnd<'_>) -> Result<Endpoint, DomainError> {
 }
 
 pub(super) fn write(document: &Document) -> serde_json::Result<Vec<u8>> {
-    let mut out = br#"{"format":"aio","version":6"#.to_vec();
+    let mut out = br#"{"format":"aio","version":7"#.to_vec();
     let components = document.components().iter().map(|(id, c)| FileComponent {
         id: id.as_str().into(),
         kind: c.kind.as_str().into(),

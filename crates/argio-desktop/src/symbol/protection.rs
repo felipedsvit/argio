@@ -5,6 +5,38 @@ use super::dimensions::{CONTACT_Y, TERMINAL_Y};
 use super::pen::Pen;
 use argio_app::model::ContactState;
 
+/// Um polo de um dispositivo, na posição horizontal dele, com a posição em repouso e o estado.
+#[derive(Clone, Copy)]
+pub(super) struct Column {
+    pub(super) x: f32,
+    pub(super) rest: ContactState,
+    pub(super) closed: bool,
+}
+
+impl Column {
+    /// Onde a lâmina cruza o eixo horizontal do símbolo.
+    pub(super) fn crossing(self) -> f32 {
+        self.x + link_x(contact_tip(self.rest, self.closed))
+    }
+}
+
+/// Tracejado que une as lâminas, do primeiro ao último polo. Sem efeito em um polo só.
+pub(super) fn join(pen: &Pen<'_>, columns: &[Column]) {
+    if let ([first, ..], [.., last]) = (columns, columns)
+        && columns.len() > 1
+    {
+        pen.dashed((first.crossing(), 0.0), (last.crossing(), 0.0));
+    }
+}
+
+/// Os polos de uma seccionadora ou fusível seccionável, ligados por um tracejado.
+pub(super) fn poles(pen: &Pen<'_>, columns: &[Column], mark: Mark) {
+    for column in columns {
+        pole(&pen.shifted(column.x), mark, column.closed);
+    }
+    join(pen, columns);
+}
+
 /// O que distingue o polo de um dispositivo de manobra (UNE-EN 60617-7).
 #[derive(Clone, Copy)]
 pub(super) enum Mark {
@@ -69,26 +101,27 @@ pub(super) fn pole(pen: &Pen<'_>, mark: Mark, closed: bool) {
     }
 }
 
-/// Disjuntor termomagnético (07-13-05): polo com cruz, ligado por um tracejado ao elemento térmico
-/// e ao disparador eletromagnético (02-13-25 e 02-13-24).
-pub(super) fn breaker(pen: &Pen<'_>, closed: bool) {
-    pole(pen, Mark::Cross, closed);
-    pen.dashed((-1.35, 0.0), (link_x(contact_tip(ContactState::Open, closed)), 0.0));
-    pen.line(&[
-        (-1.35, -0.9),
-        (-1.35, -0.63),
-        (-1.05, -0.63),
-        (-1.05, -0.27),
-        (-1.35, -0.27),
-        (-1.35, 0.0),
-    ]);
+/// Disjuntor termomagnético (07-13-05): polos com cruz, ligados por um tracejado ao elemento
+/// térmico e ao disparador eletromagnético (02-13-25 e 02-13-24). O diferencial residual leva
+/// ainda um anel em volta de cada condutor.
+pub(super) fn breaker(pen: &Pen<'_>, columns: &[Column], residual: bool) {
+    for column in columns {
+        pole(&pen.shifted(column.x), Mark::Cross, column.closed);
+        if residual {
+            pen.circle((column.x, -1.5), 0.3);
+        }
+    }
+    let (Some(first), Some(last)) = (columns.first(), columns.last()) else { return };
+    let x = first.x - 1.35;
+    pen.dashed((x, 0.0), (last.crossing(), 0.0));
+    pen.line(&[(x, -0.9), (x, -0.63), (x + 0.3, -0.63), (x + 0.3, -0.27), (x, -0.27), (x, 0.0)]);
     let bump: Vec<_> = (0..=10u8)
         .map(|step| {
             let angle = f32::from(step).mul_add(18.0, -90.0).to_radians();
-            (0.2f32.mul_add(angle.cos(), -1.35), 0.45 + 0.2 * angle.sin())
+            (0.2f32.mul_add(angle.cos(), x), 0.45 + 0.2 * angle.sin())
         })
         .collect();
-    pen.line(&[(-1.35, 0.0), (-1.35, 0.25)]);
+    pen.line(&[(x, 0.0), (x, 0.25)]);
     pen.line(&bump);
-    pen.line(&[(-1.35, 0.65), (-1.35, 0.9)]);
+    pen.line(&[(x, 0.65), (x, 0.9)]);
 }

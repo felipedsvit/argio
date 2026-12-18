@@ -10,7 +10,7 @@ Nas linhas `Implementado` e `Parcial`, chave e terminais são os do código ([de
 
 **79 componentes e 188 variações** acompanhados, nas categorias 1 a 11 e 19. As ferramentas de desenho ficam fora.
 
-Situação das variações: **35** `Implementado`, **16** `Parcial`, **106** `Proposto`, **3** `A definir`, **28** `Adiado`. O programa tem **40 tipos**: os polos avulsos têm um terminal, e os demais, dois. Além deles, fios e junções.
+Situação das variações: **82** `Implementado`, **32** `Parcial`, **43** `Proposto`, **3** `A definir`, **28** `Adiado`. O programa tem **101 tipos**, com de um a oito terminais. Além deles, fios e junções.
 
 **Adiadas** — As categorias 12 a 18 não são acompanhadas por enquanto: 12 Lógica, 13 Ladder, 14 GRAFCET, 15 Entrada/Saída e 16 Atuadores pneumáticos (39 componentes e 55 variações no catálogo), e 17 e 18, Símbolos 2D e 3D, que são formas de representar.
 
@@ -19,18 +19,18 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 | # | Categoria | Componentes | Variações | Implementado | Parcial | Adiado |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | 1 | Alimentações | 7 | 19 | 4 | 0 | 4 |
-| 2 | Fusíveis, Seccionadoras | 3 | 15 | 3 | 0 | 0 |
-| 3 | Disjuntores | 5 | 15 | 2 | 0 | 0 |
-| 4 | Contatores, Interruptores | 3 | 9 | 1 | 0 | 1 |
+| 2 | Fusíveis, Seccionadoras | 3 | 15 | 15 | 0 | 0 |
+| 3 | Disjuntores | 5 | 15 | 12 | 0 | 0 |
+| 4 | Contatores, Interruptores | 3 | 9 | 8 | 0 | 1 |
 | 5 | Motores | 12 | 12 | 0 | 0 | 0 |
 | 6 | Potência | 8 | 14 | 0 | 1 | 11 |
-| 7 | Contatos | 4 | 16 | 2 | 0 | 0 |
-| 8 | Acionamentos | 5 | 20 | 10 | 0 | 0 |
-| 9 | Detectores | 7 | 31 | 8 | 7 | 0 |
+| 7 | Contatos | 4 | 16 | 4 | 0 | 0 |
+| 8 | Acionamentos | 5 | 20 | 20 | 0 | 0 |
+| 9 | Detectores | 7 | 31 | 8 | 23 | 0 |
 | 10 | Bobinas, Sinalizações | 8 | 10 | 4 | 3 | 1 |
 | 11 | Relés eletrônicos | 11 | 11 | 0 | 0 | 11 |
-| 19 | Cabos e Conexões | 6 | 16 | 1 | 5 | 0 |
-| | **Total** | **79** | **188** | **35** | **16** | **28** |
+| 19 | Cabos e Conexões | 6 | 16 | 7 | 5 | 0 |
+| | **Total** | **79** | **188** | **82** | **32** | **28** |
 
 ### Regra de contagem e pontos a confirmar
 
@@ -58,12 +58,12 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 | Chave do tipo | `Component::kind` | escolhe o papel | escolhe o símbolo |
 | Papel elétrico | catálogo | decide o comportamento | prefixo do rótulo (G, C, S, K, H) |
 | Nomes dos terminais | catálogo | ligações | pontos de fio |
-| Posição dos terminais | catálogo | não | (0, −2) e (0, 2), em todos |
+| Posição dos terminais | catálogo | não | por tipo: polos a 2 unidades um do outro, com os de cima em y = −2 e os de baixo em y = 2 |
 | Repouso (NA ou NF) | catálogo | sim | desenho do contato |
 | Bobina vinculada | `Component::coil` | sim | referência pelo rótulo |
 | Rótulo, posição, rotação | `Component` | não | sim |
 
-Não há parâmetro elétrico (tensão, corrente, tempo, cor): `params`, no [formato v6](formato/aio-v6.schema.json), é sempre vazio.
+Não há parâmetro elétrico (tensão, corrente, tempo, cor): `params`, no [formato v7](formato/aio-v7.schema.json), é sempre vazio.
 
 ### Perfis
 
@@ -89,7 +89,7 @@ O que o programa precisa ganhar antes de cada variação. Uma linha pode ter mai
 | Código | O que falta |
 | --- | --- |
 | `—` | Nada no motor. Falta definição, símbolo, traduções e versão do formato. |
-| `T` | Mais de dois terminais. Hoje `ElectricalRole::terminals` devolve no máximo dois, e a posição deles é fixa. |
+| `T` | Mais de dois terminais. O catálogo lista os terminais de cada tipo com a posição de cada um, e os caminhos acionados juntos. |
 | `P` | Papel elétrico novo (comportamento que o motor não tem). |
 | `TEMPO` | Tempo na simulação. |
 | `AC` | Corrente alternada, fases e mais de uma fonte ou condutor. |
@@ -106,7 +106,7 @@ Ordem sugerida, do que exige menos ao que exige mais. Cada família nova precisa
 | ---: | --- | --- |
 | 1 | Bateria, sirene, cigarra e resistor (feito). O motor aceita uma carga por caminho: o resistor em série com outra carga encerra a simulação | `—` |
 | 2 | Papéis novos (feito): interruptor, cogumelo, proteções com disparo, fim de curso, detectores de 2 fios, emissor fotoelétrico e polos avulsos | `P` |
-| 3 | Mais de dois terminais: NA+NF, comutado, contator, bornes, detectores de 3 fios | `T` |
+| 3 | Mais de dois terminais (feito, menos o que está abaixo): polos de dispositivos de manobra e proteção, NA+NF, comutado, polos de contator, bornes e detectores de 3 fios. O contator é uma bobina e polos vinculados pelo rótulo. Faltam o relé térmico (`A definir`), os limitadores de sobretensão, a bobina biestável, o cabo multipolar e o conector, que pedem `n` vias, ligação ao PE ou memória da bobina | `T` |
 | 4 | Parâmetros: cores e identificação de fios | `COR` |
 | 5 | Tempo: contatos temporizados | `TEMPO` |
 | 6 | Contagem: contador de pulsos | `C` |
@@ -149,20 +149,20 @@ Perfil: PROTEÇÃO e MANOBRA.
 | ID | Componente | Variação | Chave | Terminais | Simulação | Esquema | Bloqueio | Situação |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | C02-01 | Fusível | I | `protection.fuse.i` | 1, 2 | fechado até atuar; atuado, fica aberto até ser acionado de novo | 1 polo(s) | P | Implementado |
-| C02-02 | Fusível | II | `protection.fuse.ii` | 1, 2, 3, 4 | fechado até atuar (atuação simulada pela pessoa) | 2 polo(s) | T, P | Proposto |
-| C02-03 | Fusível | III | `protection.fuse.iii` | 1, 2, 3, 4, 5, 6 | fechado até atuar (atuação simulada pela pessoa) | 3 polo(s) | T, P | Proposto |
-| C02-04 | Fusível | IN | `protection.fuse.in` | 1, 2, N, N′ | fechado até atuar (atuação simulada pela pessoa) | 2 polo(s) | T, P | Proposto |
-| C02-05 | Fusível | IIIN | `protection.fuse.iiin` | 1, 2, 3, 4, 5, 6, N, N′ | fechado até atuar (atuação simulada pela pessoa) | 4 polo(s) | T, P | Proposto |
+| C02-02 | Fusível | II | `protection.fuse.ii` | 1, 2, 3, 4 | fechado até atuar (atuação simulada pela pessoa) | 2 polo(s) | — | Implementado |
+| C02-03 | Fusível | III | `protection.fuse.iii` | 1, 2, 3, 4, 5, 6 | fechado até atuar (atuação simulada pela pessoa) | 3 polo(s) | — | Implementado |
+| C02-04 | Fusível | IN | `protection.fuse.in` | 1, 2, N1, N2 | fechado até atuar (atuação simulada pela pessoa) | 2 polo(s) | — | Implementado |
+| C02-05 | Fusível | IIIN | `protection.fuse.iiin` | 1, 2, 3, 4, 5, 6, N1, N2 | fechado até atuar (atuação simulada pela pessoa) | 4 polo(s) | — | Implementado |
 | C02-06 | Seccionadora | I | `switch.disconnector.i` | 1, 2 | aberta em repouso; fechada depois de acionada, e mantida | 1 polo(s) | P | Implementado |
-| C02-07 | Seccionadora | II | `switch.disconnector.ii` | 1, 2, 3, 4 | aberta ou fechada, mantida | 2 polo(s) | T, P | Proposto |
-| C02-08 | Seccionadora | III | `switch.disconnector.iii` | 1, 2, 3, 4, 5, 6 | aberta ou fechada, mantida | 3 polo(s) | T, P | Proposto |
-| C02-09 | Seccionadora | IN | `switch.disconnector.in` | 1, 2, N, N′ | aberta ou fechada, mantida | 2 polo(s) | T, P | Proposto |
-| C02-10 | Seccionadora | IIIN | `switch.disconnector.iiin` | 1, 2, 3, 4, 5, 6, N, N′ | aberta ou fechada, mantida | 4 polo(s) | T, P | Proposto |
+| C02-07 | Seccionadora | II | `switch.disconnector.ii` | 1, 2, 3, 4 | aberta ou fechada, mantida | 2 polo(s) | — | Implementado |
+| C02-08 | Seccionadora | III | `switch.disconnector.iii` | 1, 2, 3, 4, 5, 6 | aberta ou fechada, mantida | 3 polo(s) | — | Implementado |
+| C02-09 | Seccionadora | IN | `switch.disconnector.in` | 1, 2, N1, N2 | aberta ou fechada, mantida | 2 polo(s) | — | Implementado |
+| C02-10 | Seccionadora | IIIN | `switch.disconnector.iiin` | 1, 2, 3, 4, 5, 6, N1, N2 | aberta ou fechada, mantida | 4 polo(s) | — | Implementado |
 | C02-11 | Fusível seccionável | I | `protection.fuse_disconnector.i` | 1, 2 | aberta em repouso; manobra mantida; a pessoa indica a atuação do fusível com Shift, ou por `:tripped` no CLI e `tripped` no MCP, e o rearme a deixa aberta | 1 polo(s) | P | Implementado |
-| C02-12 | Fusível seccionável | II | `protection.fuse_disconnector.ii` | 1, 2, 3, 4 | manobra mantida e atuação do fusível | 2 polo(s) | T, P | Proposto |
-| C02-13 | Fusível seccionável | III | `protection.fuse_disconnector.iii` | 1, 2, 3, 4, 5, 6 | manobra mantida e atuação do fusível | 3 polo(s) | T, P | Proposto |
-| C02-14 | Fusível seccionável | IN | `protection.fuse_disconnector.in` | 1, 2, N, N′ | manobra mantida e atuação do fusível | 2 polo(s) | T, P | Proposto |
-| C02-15 | Fusível seccionável | IIIN | `protection.fuse_disconnector.iiin` | 1, 2, 3, 4, 5, 6, N, N′ | manobra mantida e atuação do fusível | 4 polo(s) | T, P | Proposto |
+| C02-12 | Fusível seccionável | II | `protection.fuse_disconnector.ii` | 1, 2, 3, 4 | manobra mantida e atuação do fusível | 2 polo(s) | — | Implementado |
+| C02-13 | Fusível seccionável | III | `protection.fuse_disconnector.iii` | 1, 2, 3, 4, 5, 6 | manobra mantida e atuação do fusível | 3 polo(s) | — | Implementado |
+| C02-14 | Fusível seccionável | IN | `protection.fuse_disconnector.in` | 1, 2, N1, N2 | manobra mantida e atuação do fusível | 2 polo(s) | — | Implementado |
+| C02-15 | Fusível seccionável | IIIN | `protection.fuse_disconnector.iiin` | 1, 2, 3, 4, 5, 6, N1, N2 | manobra mantida e atuação do fusível | 4 polo(s) | — | Implementado |
 
 ### 3. Disjuntores
 
@@ -171,18 +171,18 @@ Perfil: PROTEÇÃO e MANOBRA.
 | ID | Componente | Variação | Chave | Terminais | Simulação | Esquema | Bloqueio | Situação |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | C03-01 | Disjuntor termomagnético | I | `protection.mcb.i` | 1, 2 | desligado em repouso; ligado depois de acionado; a pessoa o dispara com Shift, por `:tripped` no CLI ou `tripped` no MCP, e o rearme o deixa desligado | 1 polo(s); curva e corrente no rótulo | P | Implementado |
-| C03-02 | Disjuntor termomagnético | II | `protection.mcb.ii` | 1, 2, 3, 4 | ligado, desligado ou disparado | 2 polo(s); curva e corrente no rótulo | T, P | Proposto |
-| C03-03 | Disjuntor termomagnético | III | `protection.mcb.iii` | 1, 2, 3, 4, 5, 6 | ligado, desligado ou disparado | 3 polo(s); curva e corrente no rótulo | T, P | Proposto |
-| C03-04 | Disjuntor termomagnético | IN | `protection.mcb.in` | 1, 2, N, N′ | ligado, desligado ou disparado | 2 polo(s); curva e corrente no rótulo | T, P | Proposto |
-| C03-05 | Disjuntor termomagnético | IIIN | `protection.mcb.iiin` | 1, 2, 3, 4, 5, 6, N, N′ | ligado, desligado ou disparado | 4 polo(s); curva e corrente no rótulo | T, P | Proposto |
-| C03-06 | Dispositivo diferencial residual | IN | `protection.rcd.in` | 1, 2, N, N′ | disparo simulado pela pessoa | sensibilidade no rótulo | T, P | Proposto |
-| C03-07 | Dispositivo diferencial residual | IIIN | `protection.rcd.iiin` | 1, 2, 3, 4, 5, 6, N, N′ | disparo simulado pela pessoa | sensibilidade no rótulo | T, P | Proposto |
+| C03-02 | Disjuntor termomagnético | II | `protection.mcb.ii` | 1, 2, 3, 4 | ligado, desligado ou disparado | 2 polo(s); curva e corrente no rótulo | — | Implementado |
+| C03-03 | Disjuntor termomagnético | III | `protection.mcb.iii` | 1, 2, 3, 4, 5, 6 | ligado, desligado ou disparado | 3 polo(s); curva e corrente no rótulo | — | Implementado |
+| C03-04 | Disjuntor termomagnético | IN | `protection.mcb.in` | 1, 2, N1, N2 | ligado, desligado ou disparado | 2 polo(s); curva e corrente no rótulo | — | Implementado |
+| C03-05 | Disjuntor termomagnético | IIIN | `protection.mcb.iiin` | 1, 2, 3, 4, 5, 6, N1, N2 | ligado, desligado ou disparado | 4 polo(s); curva e corrente no rótulo | — | Implementado |
+| C03-06 | Dispositivo diferencial residual | IN | `protection.rcd.in` | 1, 2, N1, N2 | disparo simulado pela pessoa | sensibilidade no rótulo | — | Implementado |
+| C03-07 | Dispositivo diferencial residual | IIIN | `protection.rcd.iiin` | 1, 2, 3, 4, 5, 6, N1, N2 | disparo simulado pela pessoa | sensibilidade no rótulo | — | Implementado |
 | C03-08 | Relé térmico | Relé térmico | `protection.overload` | 1, 2, 3, 4, 5, 6, 95, 96, 97, 98 | disparo muda 95-96 (NF) e 97-98 (NA) | elemento térmico e contatos auxiliares | T, P | A definir |
 | C03-09 | Disjuntor-motor | I | `protection.motor_breaker.i` | 1, 2 | desligado em repouso; ligado depois de acionado; a pessoa o dispara com Shift, por `:tripped` no CLI ou `tripped` no MCP, e o rearme o deixa desligado | faixa de ajuste no rótulo | P | Implementado |
-| C03-10 | Disjuntor-motor | II | `protection.motor_breaker.ii` | 1, 2, 3, 4 | ligado, desligado ou disparado | faixa de ajuste no rótulo | T, P | Proposto |
-| C03-11 | Disjuntor-motor | III | `protection.motor_breaker.iii` | 1, 2, 3, 4, 5, 6 | ligado, desligado ou disparado | faixa de ajuste no rótulo | T, P | Proposto |
-| C03-12 | Disjuntor-motor | IN | `protection.motor_breaker.in` | 1, 2, N, N′ | ligado, desligado ou disparado | faixa de ajuste no rótulo | T, P | Proposto |
-| C03-13 | Disjuntor-motor | IIIN | `protection.motor_breaker.iiin` | 1, 2, 3, 4, 5, 6, N, N′ | ligado, desligado ou disparado | faixa de ajuste no rótulo | T, P | Proposto |
+| C03-10 | Disjuntor-motor | II | `protection.motor_breaker.ii` | 1, 2, 3, 4 | ligado, desligado ou disparado | faixa de ajuste no rótulo | — | Implementado |
+| C03-11 | Disjuntor-motor | III | `protection.motor_breaker.iii` | 1, 2, 3, 4, 5, 6 | ligado, desligado ou disparado | faixa de ajuste no rótulo | — | Implementado |
+| C03-12 | Disjuntor-motor | IN | `protection.motor_breaker.in` | 1, 2, N1, N2 | ligado, desligado ou disparado | faixa de ajuste no rótulo | — | Implementado |
+| C03-13 | Disjuntor-motor | IIIN | `protection.motor_breaker.iiin` | 1, 2, 3, 4, 5, 6, N1, N2 | ligado, desligado ou disparado | faixa de ajuste no rótulo | — | Implementado |
 | C03-14 | Limitador de sobretensão | IN | `protection.spd.in` | 1, N, PE | não conduz em condição normal | ligação ao PE | T, BN | Proposto |
 | C03-15 | Limitador de sobretensão | IIIN | `protection.spd.iiin` | 1, 3, 5, N, PE | não conduz em condição normal | ligação ao PE | T, BN | Proposto |
 
@@ -192,14 +192,14 @@ Perfil: MANOBRA.
 
 | ID | Componente | Variação | Chave | Terminais | Simulação | Esquema | Bloqueio | Situação |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| C04-01 | Contator | I | `contactor.i` | A1, A2, 1, 2 | bobina fecha 1 polo(s) juntos | bobina e polos; vínculo pelo rótulo | T, P | Proposto |
-| C04-02 | Contator | II | `contactor.ii` | A1, A2, 1, 2, 3, 4 | bobina fecha 2 polo(s) juntos | bobina e polos; vínculo pelo rótulo | T, P | Proposto |
-| C04-03 | Contator | III | `contactor.iii` | A1, A2, 1, 2, 3, 4, 5, 6 | bobina fecha 3 polo(s) juntos | bobina e polos; vínculo pelo rótulo | T, P | Proposto |
-| C04-04 | Contator | IIII | `contactor.iiii` | A1, A2, 1, 2, 3, 4, 5, 6, 7, 8 | bobina fecha 4 polo(s) juntos | bobina e polos; vínculo pelo rótulo | T, P | Proposto |
+| C04-01 | Contator | I | `contactor.i` | 1, 2 | a bobina vinculada fecha 1 polo(s) juntos | só os polos; a bobina é `coil.relay`, e o vínculo é pelo rótulo | — | Implementado |
+| C04-02 | Contator | II | `contactor.ii` | 1, 2, 3, 4 | a bobina vinculada fecha 2 polo(s) juntos | só os polos; a bobina é `coil.relay`, e o vínculo é pelo rótulo | — | Implementado |
+| C04-03 | Contator | III | `contactor.iii` | 1, 2, 3, 4, 5, 6 | a bobina vinculada fecha 3 polo(s) juntos | só os polos; a bobina é `coil.relay`, e o vínculo é pelo rótulo | — | Implementado |
+| C04-04 | Contator | IIII | `contactor.iiii` | 1, 2, 3, 4, 5, 6, 7, 8 | a bobina vinculada fecha 4 polo(s) juntos | só os polos; a bobina é `coil.relay`, e o vínculo é pelo rótulo | — | Implementado |
 | C04-05 | Interruptor | I | `switch.manual.i` | 1, 2 | posição mantida pela pessoa | 1 polo(s) acoplado(s) | P | Implementado |
-| C04-06 | Interruptor | II | `switch.manual.ii` | 1, 2, 3, 4 | posição mantida pela pessoa | 2 polo(s) acoplado(s) | T, P | Proposto |
-| C04-07 | Interruptor | III | `switch.manual.iii` | 1, 2, 3, 4, 5, 6 | posição mantida pela pessoa | 3 polo(s) acoplado(s) | T, P | Proposto |
-| C04-08 | Interruptor | IIII | `switch.manual.iiii` | 1, 2, 3, 4, 5, 6, 7, 8 | posição mantida pela pessoa | 4 polo(s) acoplado(s) | T, P | Proposto |
+| C04-06 | Interruptor | II | `switch.manual.ii` | 1, 2, 3, 4 | posição mantida pela pessoa | 2 polo(s) acoplado(s) | — | Implementado |
+| C04-07 | Interruptor | III | `switch.manual.iii` | 1, 2, 3, 4, 5, 6 | posição mantida pela pessoa | 3 polo(s) acoplado(s) | — | Implementado |
+| C04-08 | Interruptor | IIII | `switch.manual.iiii` | 1, 2, 3, 4, 5, 6, 7, 8 | posição mantida pela pessoa | 4 polo(s) acoplado(s) | — | Implementado |
 | C04-09 | Intertravamento | Intertravamento | `contactor.interlock` | — | impede duas bobinas atuarem juntas | linha tracejada entre dois contatores | P | Adiado |
 
 ### 5. Motores
@@ -250,8 +250,8 @@ Perfil: CONTATO.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | C07-01 | Contato | NA | `contact.aux.no` | 1, 2 | aberto em repouso | vínculo com bobina; prefixo C | — | Implementado |
 | C07-02 | Contato | NF | `contact.aux.nc` | 1, 2 | fechado em repouso | vínculo com bobina; prefixo C | — | Implementado |
-| C07-03 | Contato | NA+NF | `contact.aux.no_nc` | 13, 14, 21, 22 | um par abre quando o outro fecha | vínculo com bobina; prefixo C | T | Proposto |
-| C07-04 | Contato | COM | `contact.aux.co` | 11, 12, 14 | comum passa de 12 para 14 | vínculo com bobina; prefixo C | T | Proposto |
+| C07-03 | Contato | NA+NF | `contact.aux.no_nc` | 13, 14, 21, 22 | um par abre quando o outro fecha | vínculo com bobina; prefixo C | — | Implementado |
+| C07-04 | Contato | COM | `contact.aux.co` | 11, 12, 14 | comum passa de 12 para 14 | vínculo com bobina; prefixo C | — | Implementado |
 | C07-05 | Temporizado na energização | NA | `contact.timed_on.no` | 1, 2 | aberto em repouso; atrasa ao energizar | símbolo de retardo; tempo definido no temporizador | TEMPO | Proposto |
 | C07-06 | Temporizado na energização | NF | `contact.timed_on.nc` | 1, 2 | fechado em repouso; atrasa ao energizar | símbolo de retardo; tempo definido no temporizador | TEMPO | Proposto |
 | C07-07 | Temporizado na energização | NA+NF | `contact.timed_on.no_nc` | 13, 14, 21, 22 | um par abre quando o outro fecha; atrasa ao energizar | símbolo de retardo; tempo definido no temporizador | T, TEMPO | Proposto |
@@ -273,24 +273,24 @@ Perfil: ACIONAMENTO.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | C08-01 | Auxiliar | NA | `contact.aux.no` | 1, 2 | aberto em repouso; segue a bobina | mesmo tipo de C07-01 | — | Implementado |
 | C08-02 | Auxiliar | NF | `contact.aux.nc` | 1, 2 | fechado em repouso; segue a bobina | mesmo tipo de C07-02 | — | Implementado |
-| C08-03 | Auxiliar | NA+NF | `contact.aux.no_nc` | 13, 14, 21, 22 | um par abre quando o outro fecha; segue a bobina | mesmo tipo de C07-03 | T | Proposto |
-| C08-04 | Auxiliar | COM | `contact.aux.co` | 11, 12, 14 | comum passa de 12 para 14; segue a bobina | mesmo tipo de C07-04 | T | Proposto |
+| C08-03 | Auxiliar | NA+NF | `contact.aux.no_nc` | 13, 14, 21, 22 | um par abre quando o outro fecha; segue a bobina | mesmo tipo de C07-03 | — | Implementado |
+| C08-04 | Auxiliar | COM | `contact.aux.co` | 11, 12, 14 | comum passa de 12 para 14; segue a bobina | mesmo tipo de C07-04 | — | Implementado |
 | C08-05 | Botão pulsador | NA | `button.momentary.no` | 1, 2 | aberto em repouso; muda só enquanto pressionado | atuador próprio no símbolo; prefixo S | — | Implementado |
 | C08-06 | Botão pulsador | NF | `button.momentary.nc` | 1, 2 | fechado em repouso; muda só enquanto pressionado | atuador próprio no símbolo; prefixo S | — | Implementado |
-| C08-07 | Botão pulsador | NA+NF | `button.momentary.no_nc` | 13, 14, 21, 22 | um par abre quando o outro fecha; muda só enquanto pressionado | atuador próprio no símbolo; prefixo S | T | Proposto |
-| C08-08 | Botão pulsador | COM | `button.momentary.co` | 11, 12, 14 | comum passa de 12 para 14; muda só enquanto pressionado | atuador próprio no símbolo; prefixo S | T | Proposto |
+| C08-07 | Botão pulsador | NA+NF | `button.momentary.no_nc` | 13, 14, 21, 22 | um par abre quando o outro fecha; muda só enquanto pressionado | atuador próprio no símbolo; prefixo S | — | Implementado |
+| C08-08 | Botão pulsador | COM | `button.momentary.co` | 11, 12, 14 | comum passa de 12 para 14; muda só enquanto pressionado | atuador próprio no símbolo; prefixo S | — | Implementado |
 | C08-09 | Botão cogumelo | NA | `button.mushroom.no` | 1, 2 | aberto em repouso; retém até destravar | atuador próprio no símbolo; prefixo S | P | Implementado |
 | C08-10 | Botão cogumelo | NF | `button.mushroom.nc` | 1, 2 | fechado em repouso; retém até destravar | atuador próprio no símbolo; prefixo S | P | Implementado |
-| C08-11 | Botão cogumelo | NA+NF | `button.mushroom.no_nc` | 13, 14, 21, 22 | um par abre quando o outro fecha; retém até destravar | atuador próprio no símbolo; prefixo S | T, P | Proposto |
-| C08-12 | Botão cogumelo | COM | `button.mushroom.co` | 11, 12, 14 | comum passa de 12 para 14; retém até destravar | atuador próprio no símbolo; prefixo S | T, P | Proposto |
+| C08-11 | Botão cogumelo | NA+NF | `button.mushroom.no_nc` | 13, 14, 21, 22 | um par abre quando o outro fecha; retém até destravar | atuador próprio no símbolo; prefixo S | — | Implementado |
+| C08-12 | Botão cogumelo | COM | `button.mushroom.co` | 11, 12, 14 | comum passa de 12 para 14; retém até destravar | atuador próprio no símbolo; prefixo S | — | Implementado |
 | C08-13 | Interruptor | NA | `switch.maintained.no` | 1, 2 | aberto em repouso; mantém a última posição | atuador próprio no símbolo; prefixo S | P | Implementado |
 | C08-14 | Interruptor | NF | `switch.maintained.nc` | 1, 2 | fechado em repouso; mantém a última posição | atuador próprio no símbolo; prefixo S | P | Implementado |
-| C08-15 | Interruptor | NA+NF | `switch.maintained.no_nc` | 13, 14, 21, 22 | um par abre quando o outro fecha; mantém a última posição | atuador próprio no símbolo; prefixo S | T, P | Proposto |
-| C08-16 | Interruptor | COM | `switch.maintained.co` | 11, 12, 14 | comum passa de 12 para 14; mantém a última posição | atuador próprio no símbolo; prefixo S | T, P | Proposto |
+| C08-15 | Interruptor | NA+NF | `switch.maintained.no_nc` | 13, 14, 21, 22 | um par abre quando o outro fecha; mantém a última posição | atuador próprio no símbolo; prefixo S | — | Implementado |
+| C08-16 | Interruptor | COM | `switch.maintained.co` | 11, 12, 14 | comum passa de 12 para 14; mantém a última posição | atuador próprio no símbolo; prefixo S | — | Implementado |
 | C08-17 | Chave fim de curso | NA | `switch.limit.no` | 1, 2 | aberto em repouso; acionada por movimento (ou pela pessoa) | atuador próprio no símbolo; prefixo S | P | Implementado |
 | C08-18 | Chave fim de curso | NF | `switch.limit.nc` | 1, 2 | fechado em repouso; acionada por movimento (ou pela pessoa) | atuador próprio no símbolo; prefixo S | P | Implementado |
-| C08-19 | Chave fim de curso | NA+NF | `switch.limit.no_nc` | 13, 14, 21, 22 | um par abre quando o outro fecha; acionada por movimento (ou pela pessoa) | atuador próprio no símbolo; prefixo S | T, P | Proposto |
-| C08-20 | Chave fim de curso | COM | `switch.limit.co` | 11, 12, 14 | comum passa de 12 para 14; acionada por movimento (ou pela pessoa) | atuador próprio no símbolo; prefixo S | T, P | Proposto |
+| C08-19 | Chave fim de curso | NA+NF | `switch.limit.no_nc` | 13, 14, 21, 22 | um par abre quando o outro fecha; acionada por movimento (ou pela pessoa) | atuador próprio no símbolo; prefixo S | — | Implementado |
+| C08-20 | Chave fim de curso | COM | `switch.limit.co` | 11, 12, 14 | comum passa de 12 para 14; acionada por movimento (ou pela pessoa) | atuador próprio no símbolo; prefixo S | — | Implementado |
 
 ### 9. Detectores
 
@@ -306,29 +306,29 @@ Perfil: DETECTOR.
 | C09-06 | Pressostato | NF | `detector.pressure.nc` | 1, 2 | muda quando a pressão passa do ajuste (indicado pela pessoa) | símbolo com grandeza e ajuste | P | Parcial |
 | C09-07 | Detector magnético | 2 fios NA | `detector.magnetic.2w.no` | 1, 2 | detecta ímã; em série com a carga | símbolo com princípio de detecção | P | Implementado |
 | C09-08 | Detector magnético | 2 fios NF | `detector.magnetic.2w.nc` | 1, 2 | detecta ímã; em série com a carga | símbolo com princípio de detecção | P | Implementado |
-| C09-09 | Detector magnético | 3 fios NPN NA | `detector.magnetic.npn.no` | BN, BK, BU | detecta ímã; saída comuta o negativo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
-| C09-10 | Detector magnético | 3 fios NPN NF | `detector.magnetic.npn.nc` | BN, BK, BU | detecta ímã; saída comuta o negativo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
-| C09-11 | Detector magnético | 3 fios PNP NA | `detector.magnetic.pnp.no` | BN, BK, BU | detecta ímã; saída comuta o positivo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
-| C09-12 | Detector magnético | 3 fios PNP NF | `detector.magnetic.pnp.nc` | BN, BK, BU | detecta ímã; saída comuta o positivo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
+| C09-09 | Detector magnético | 3 fios NPN NA | `detector.magnetic.npn.no` | BN, BK, BU | detecta ímã; saída comuta o negativo; a alimentação do detector não é simulada | símbolo com princípio de detecção; cores dos fios | — | Parcial |
+| C09-10 | Detector magnético | 3 fios NPN NF | `detector.magnetic.npn.nc` | BN, BK, BU | detecta ímã; saída comuta o negativo; a alimentação do detector não é simulada | símbolo com princípio de detecção; cores dos fios | — | Parcial |
+| C09-11 | Detector magnético | 3 fios PNP NA | `detector.magnetic.pnp.no` | BN, BK, BU | detecta ímã; saída comuta o positivo; a alimentação do detector não é simulada | símbolo com princípio de detecção; cores dos fios | — | Parcial |
+| C09-12 | Detector magnético | 3 fios PNP NF | `detector.magnetic.pnp.nc` | BN, BK, BU | detecta ímã; saída comuta o positivo; a alimentação do detector não é simulada | símbolo com princípio de detecção; cores dos fios | — | Parcial |
 | C09-13 | Detector capacitivo | 2 fios NA | `detector.capacitive.2w.no` | 1, 2 | detecta material; em série com a carga | símbolo com princípio de detecção | P | Implementado |
 | C09-14 | Detector capacitivo | 2 fios NF | `detector.capacitive.2w.nc` | 1, 2 | detecta material; em série com a carga | símbolo com princípio de detecção | P | Implementado |
-| C09-15 | Detector capacitivo | 3 fios NPN NA | `detector.capacitive.npn.no` | BN, BK, BU | detecta material; saída comuta o negativo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
-| C09-16 | Detector capacitivo | 3 fios NPN NF | `detector.capacitive.npn.nc` | BN, BK, BU | detecta material; saída comuta o negativo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
-| C09-17 | Detector capacitivo | 3 fios PNP NA | `detector.capacitive.pnp.no` | BN, BK, BU | detecta material; saída comuta o positivo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
-| C09-18 | Detector capacitivo | 3 fios PNP NF | `detector.capacitive.pnp.nc` | BN, BK, BU | detecta material; saída comuta o positivo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
+| C09-15 | Detector capacitivo | 3 fios NPN NA | `detector.capacitive.npn.no` | BN, BK, BU | detecta material; saída comuta o negativo; a alimentação do detector não é simulada | símbolo com princípio de detecção; cores dos fios | — | Parcial |
+| C09-16 | Detector capacitivo | 3 fios NPN NF | `detector.capacitive.npn.nc` | BN, BK, BU | detecta material; saída comuta o negativo; a alimentação do detector não é simulada | símbolo com princípio de detecção; cores dos fios | — | Parcial |
+| C09-17 | Detector capacitivo | 3 fios PNP NA | `detector.capacitive.pnp.no` | BN, BK, BU | detecta material; saída comuta o positivo; a alimentação do detector não é simulada | símbolo com princípio de detecção; cores dos fios | — | Parcial |
+| C09-18 | Detector capacitivo | 3 fios PNP NF | `detector.capacitive.pnp.nc` | BN, BK, BU | detecta material; saída comuta o positivo; a alimentação do detector não é simulada | símbolo com princípio de detecção; cores dos fios | — | Parcial |
 | C09-19 | Detector indutivo | 2 fios NA | `detector.inductive.2w.no` | 1, 2 | detecta metal; em série com a carga | símbolo com princípio de detecção | P | Implementado |
 | C09-20 | Detector indutivo | 2 fios NF | `detector.inductive.2w.nc` | 1, 2 | detecta metal; em série com a carga | símbolo com princípio de detecção | P | Implementado |
-| C09-21 | Detector indutivo | 3 fios NPN NA | `detector.inductive.npn.no` | BN, BK, BU | detecta metal; saída comuta o negativo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
-| C09-22 | Detector indutivo | 3 fios NPN NF | `detector.inductive.npn.nc` | BN, BK, BU | detecta metal; saída comuta o negativo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
-| C09-23 | Detector indutivo | 3 fios PNP NA | `detector.inductive.pnp.no` | BN, BK, BU | detecta metal; saída comuta o positivo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
-| C09-24 | Detector indutivo | 3 fios PNP NF | `detector.inductive.pnp.nc` | BN, BK, BU | detecta metal; saída comuta o positivo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
+| C09-21 | Detector indutivo | 3 fios NPN NA | `detector.inductive.npn.no` | BN, BK, BU | detecta metal; saída comuta o negativo; a alimentação do detector não é simulada | símbolo com princípio de detecção; cores dos fios | — | Parcial |
+| C09-22 | Detector indutivo | 3 fios NPN NF | `detector.inductive.npn.nc` | BN, BK, BU | detecta metal; saída comuta o negativo; a alimentação do detector não é simulada | símbolo com princípio de detecção; cores dos fios | — | Parcial |
+| C09-23 | Detector indutivo | 3 fios PNP NA | `detector.inductive.pnp.no` | BN, BK, BU | detecta metal; saída comuta o positivo; a alimentação do detector não é simulada | símbolo com princípio de detecção; cores dos fios | — | Parcial |
+| C09-24 | Detector indutivo | 3 fios PNP NF | `detector.inductive.pnp.nc` | BN, BK, BU | detecta metal; saída comuta o positivo; a alimentação do detector não é simulada | símbolo com princípio de detecção; cores dos fios | — | Parcial |
 | C09-25 | Barreira fotoelétrica | Emissor | `detector.photo.emitter` | BN, BU | carga: alimentado, emite; o feixe não comanda o receptor, em que a pessoa indica a detecção | par com o receptor não simulado; prefixo B | P | Parcial |
 | C09-26 | Barreira fotoelétrica | Receptor 2 fios NA | `detector.photo.2w.no` | 1, 2 | detecta interrupção do feixe; em série com a carga | símbolo com princípio de detecção | P | Implementado |
 | C09-27 | Barreira fotoelétrica | Receptor 2 fios NF | `detector.photo.2w.nc` | 1, 2 | detecta interrupção do feixe; em série com a carga | símbolo com princípio de detecção | P | Implementado |
-| C09-28 | Barreira fotoelétrica | Receptor 3 fios NPN NA | `detector.photo.npn.no` | BN, BK, BU | detecta interrupção do feixe; saída comuta o negativo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
-| C09-29 | Barreira fotoelétrica | Receptor 3 fios NPN NF | `detector.photo.npn.nc` | BN, BK, BU | detecta interrupção do feixe; saída comuta o negativo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
-| C09-30 | Barreira fotoelétrica | Receptor 3 fios PNP NA | `detector.photo.pnp.no` | BN, BK, BU | detecta interrupção do feixe; saída comuta o positivo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
-| C09-31 | Barreira fotoelétrica | Receptor 3 fios PNP NF | `detector.photo.pnp.nc` | BN, BK, BU | detecta interrupção do feixe; saída comuta o positivo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
+| C09-28 | Barreira fotoelétrica | Receptor 3 fios NPN NA | `detector.photo.npn.no` | BN, BK, BU | detecta interrupção do feixe; saída comuta o negativo; a alimentação do detector não é simulada | símbolo com princípio de detecção; cores dos fios | — | Parcial |
+| C09-29 | Barreira fotoelétrica | Receptor 3 fios NPN NF | `detector.photo.npn.nc` | BN, BK, BU | detecta interrupção do feixe; saída comuta o negativo; a alimentação do detector não é simulada | símbolo com princípio de detecção; cores dos fios | — | Parcial |
+| C09-30 | Barreira fotoelétrica | Receptor 3 fios PNP NA | `detector.photo.pnp.no` | BN, BK, BU | detecta interrupção do feixe; saída comuta o positivo; a alimentação do detector não é simulada | símbolo com princípio de detecção; cores dos fios | — | Parcial |
+| C09-31 | Barreira fotoelétrica | Receptor 3 fios PNP NF | `detector.photo.pnp.nc` | BN, BK, BU | detecta interrupção do feixe; saída comuta o positivo; a alimentação do detector não é simulada | símbolo com princípio de detecção; cores dos fios | — | Parcial |
 
 ### 10. Bobinas, Sinalizações
 
@@ -381,12 +381,12 @@ Perfil: LIGAÇÃO.
 | C19-08 | Cabo multipolar | Entrada de cabo multipolar | `cable.multicore.entry` | n vias | separa as vias | derivação do cabo | T, BN | Proposto |
 | C19-09 | Conector | Entrada | `connector.in` | n pinos | liga pinos de mesmo número | identificação do par | T, BN | Proposto |
 | C19-10 | Conector | Saída | `connector.out` | n pinos | liga pinos de mesmo número | identificação do par | T, BN | Proposto |
-| C19-11 | Borne redondo | 2 conexões | `terminal_block.round.2` | 1, 2 | todas as conexões no mesmo nó | número do borne; prefixo X | BN | Proposto |
-| C19-12 | Borne redondo | 3 conexões | `terminal_block.round.3` | 1, 2, 3 | todas as conexões no mesmo nó | número do borne; prefixo X | T, BN | Proposto |
-| C19-13 | Borne redondo | 4 conexões | `terminal_block.round.4` | 1, 2, 3, 4 | todas as conexões no mesmo nó | número do borne; prefixo X | T, BN | Proposto |
-| C19-14 | Borne quadrado | pequeno | `terminal_block.square.small` | 1, 2 | une os dois lados | o tamanho é só desenho; número do borne | BN | Proposto |
-| C19-15 | Borne quadrado | médio | `terminal_block.square.medium` | 1, 2 | une os dois lados | o tamanho é só desenho; número do borne | BN | Proposto |
-| C19-16 | Borne quadrado | grande | `terminal_block.square.large` | 1, 2 | une os dois lados | o tamanho é só desenho; número do borne | BN | Proposto |
+| C19-11 | Borne redondo | 2 conexões | `terminal_block.round.2` | 1, 2 | todas as conexões no mesmo nó | número do borne; prefixo X | — | Implementado |
+| C19-12 | Borne redondo | 3 conexões | `terminal_block.round.3` | 1, 2, 3 | todas as conexões no mesmo nó | número do borne; prefixo X | — | Implementado |
+| C19-13 | Borne redondo | 4 conexões | `terminal_block.round.4` | 1, 2, 3, 4 | todas as conexões no mesmo nó | número do borne; prefixo X | — | Implementado |
+| C19-14 | Borne quadrado | pequeno | `terminal_block.square.small` | 1, 2 | une os dois lados | o tamanho é só desenho; número do borne | — | Implementado |
+| C19-15 | Borne quadrado | médio | `terminal_block.square.medium` | 1, 2 | une os dois lados | o tamanho é só desenho; número do borne | — | Implementado |
+| C19-16 | Borne quadrado | grande | `terminal_block.square.large` | 1, 2 | une os dois lados | o tamanho é só desenho; número do borne | — | Implementado |
 
 ## Como manter
 

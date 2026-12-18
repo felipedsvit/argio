@@ -1,6 +1,6 @@
 //! O que muda a aparência de um símbolo: o estado na simulação, o modo de desenho e as cores.
 
-use argio_app::model::{Component, ContactState, ElectricalRole, find};
+use argio_app::model::{Component, ContactState, find};
 use eframe::egui::Color32;
 
 /// Como um símbolo aparece durante a simulação. Cada estado muda a forma, além da cor.
@@ -21,21 +21,8 @@ pub struct State {
 impl State {
     /// O estado de repouso, mostrado durante a edição.
     pub fn rest(component: &Component) -> Self {
-        let rest = match find(&component.kind).map(|definition| definition.role) {
-            Some(ElectricalRole::Contact { rest, .. } | ElectricalRole::Button { rest, .. }) => {
-                rest
-            }
-            Some(
-                ElectricalRole::Source { .. }
-                | ElectricalRole::Pole { .. }
-                | ElectricalRole::Coil { .. }
-                | ElectricalRole::Lamp { .. }
-                | ElectricalRole::Sounder { .. }
-                | ElectricalRole::Resistor { .. }
-                | ElectricalRole::Emitter { .. },
-            )
-            | None => ContactState::Open,
-        };
+        let rest = find(&component.kind).and_then(|definition| definition.role.rest());
+        let rest = rest.unwrap_or(ContactState::Open);
         let closed = rest == ContactState::Closed;
         Self { closed, active: false, pressed: false, locked: false, tripped: false }
     }

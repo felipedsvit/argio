@@ -24,6 +24,8 @@ pub(super) struct Pen<'a> {
     sink: Sink<'a>,
     at: Vec2,
     rotation: Rotation,
+    /// Deslocamento horizontal do desenho, na unidade de grade, antes de girar.
+    shift: f32,
     stroke: Stroke,
     /// Espessura do traço em unidades de grade, para a medida.
     width: f32,
@@ -39,7 +41,14 @@ impl<'a> Pen<'a> {
         color: Color32,
     ) -> Self {
         let stroke = Stroke::new((view.scale() * LINE_WIDTH).clamp(1.0, 4.0), color);
-        Self { sink: Sink::Paint { painter, view }, at, rotation, stroke, width: LINE_WIDTH }
+        Self {
+            sink: Sink::Paint { painter, view },
+            at,
+            rotation,
+            shift: 0.0,
+            stroke,
+            width: LINE_WIDTH,
+        }
     }
 
     /// Uma caneta que só mede.
@@ -49,12 +58,24 @@ impl<'a> Pen<'a> {
             sink: Sink::Measure(bounds),
             at: Vec2::ZERO,
             rotation: Rotation::R0,
+            shift: 0.0,
             stroke,
             width: LINE_WIDTH,
         }
     }
 
-    fn place(&self, view: &View, (x, y): (f32, f32)) -> Pos2 {
+    /// A mesma caneta, com o desenho `dx` unidades de grade à direita, para o polo seguinte de um
+    /// dispositivo multipolar.
+    pub(super) fn shifted(&self, dx: f32) -> Self {
+        Self { shift: self.shift + dx, ..*self }
+    }
+
+    fn moved(&self, (x, y): (f32, f32)) -> (f32, f32) {
+        (x + self.shift, y)
+    }
+
+    fn place(&self, view: &View, point: (f32, f32)) -> Pos2 {
+        let (x, y) = self.moved(point);
         let turned = match self.rotation {
             Rotation::R0 => vec2(x, y),
             Rotation::R90 => vec2(-y, x),
@@ -79,7 +100,10 @@ impl<'a> Pen<'a> {
                 let points = points.iter().map(|at| self.place(view, *at)).collect();
                 painter.line(points, self.stroke);
             }
-            Sink::Measure(bounds) => Self::reach(bounds, points, self.width / 2.0),
+            Sink::Measure(bounds) => {
+                let moved: Vec<_> = points.iter().map(|at| self.moved(*at)).collect();
+                Self::reach(bounds, &moved, self.width / 2.0);
+            }
         }
     }
 
@@ -95,7 +119,9 @@ impl<'a> Pen<'a> {
                 let path = [self.place(view, from), self.place(view, to)];
                 painter.extend(Shape::dashed_line(&path, self.stroke, dash, dash));
             }
-            Sink::Measure(bounds) => Self::reach(bounds, &[from, to], self.width / 2.0),
+            Sink::Measure(bounds) => {
+                Self::reach(bounds, &[self.moved(from), self.moved(to)], self.width / 2.0);
+            }
         }
     }
 
@@ -105,7 +131,10 @@ impl<'a> Pen<'a> {
                 let corners = corners.iter().map(|at| self.place(view, *at)).collect();
                 painter.add(Shape::convex_polygon(corners, color, Stroke::NONE));
             }
-            Sink::Measure(bounds) => Self::reach(bounds, corners, 0.0),
+            Sink::Measure(bounds) => {
+                let moved: Vec<_> = corners.iter().map(|at| self.moved(*at)).collect();
+                Self::reach(bounds, &moved, 0.0);
+            }
         }
     }
 
@@ -115,7 +144,9 @@ impl<'a> Pen<'a> {
                 let center = self.place(view, center);
                 painter.circle_stroke(center, radius * view.scale(), self.stroke);
             }
-            Sink::Measure(bounds) => Self::reach(bounds, &[center], radius + self.width / 2.0),
+            Sink::Measure(bounds) => {
+                Self::reach(bounds, &[self.moved(center)], radius + self.width / 2.0);
+            }
         }
     }
 
@@ -124,7 +155,7 @@ impl<'a> Pen<'a> {
             Sink::Paint { painter, view } => {
                 painter.circle_filled(self.place(view, center), radius * view.scale(), color);
             }
-            Sink::Measure(bounds) => Self::reach(bounds, &[center], radius),
+            Sink::Measure(bounds) => Self::reach(bounds, &[self.moved(center)], radius),
         }
     }
 }

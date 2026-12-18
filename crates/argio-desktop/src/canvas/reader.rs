@@ -8,7 +8,7 @@ use crate::symbol::State;
 use crate::view::{self, Hit, Spot, Xy, vec};
 use argio_app::editor::connections;
 use argio_app::model::{
-    Actuator, Component, ComponentId, Document, ElectricalRole, Endpoint, find,
+    Actuator, Component, ComponentId, ContactState, Document, ElectricalRole, Endpoint, find,
 };
 use argio_app::workspace::ActiveProject;
 use argio_app::{Action, ActionError, Origin, Version};
@@ -100,23 +100,33 @@ fn terminal_name(document: &Document, end: &Endpoint) -> String {
 
 /// O estado de um componente, em palavras. Durante a edição, só o de repouso dos contatos.
 pub fn spoken(component: &Component, state: State, running: &Running, texts: Texts) -> String {
-    let closed = if state.closed { texts.closed() } else { texts.open_state() };
     let role = find(&component.kind).map(|definition| definition.role);
+    // Com mais de um caminho, "fechado" não diz qual: diz-se se está acionado.
+    let first = role.and_then(|role| role.rest());
+    let several = role.is_some_and(|role| role.paths().len() > 1);
+    let closed = match (several, state.closed) {
+        (true, closed) => {
+            let operated = closed != (first == Some(ContactState::Closed));
+            if operated { texts.actuated() } else { texts.at_rest() }
+        }
+        (false, true) => texts.closed(),
+        (false, false) => texts.open_state(),
+    };
     match role {
         Some(ElectricalRole::Contact { .. }) => closed.to_owned(),
         Some(ElectricalRole::Button { actuator: Actuator::Fuse, .. }) if running.is_on() => {
             if state.locked { texts.blown() } else { texts.intact() }.to_owned()
         }
-        Some(ElectricalRole::Button { actuator: Actuator::Breaker, .. }) if running.is_on() => {
-            if state.tripped {
-                texts.tripped()
-            } else if state.locked {
-                texts.switched_on()
-            } else {
-                texts.switched_off()
-            }
-            .to_owned()
+        Some(ElectricalRole::Button {
+            actuator: Actuator::Breaker | Actuator::Residual, ..
+        }) if running.is_on() => if state.tripped {
+            texts.tripped()
+        } else if state.locked {
+            texts.switched_on()
+        } else {
+            texts.switched_off()
         }
+        .to_owned(),
         Some(ElectricalRole::Button { actuator: Actuator::FuseDisconnector, .. })
             if state.tripped =>
         {
@@ -169,6 +179,7 @@ pub fn spoken(component: &Component, state: State, running: &Running, texts: Tex
             | ElectricalRole::Sounder { .. }
             | ElectricalRole::Resistor { .. }
             | ElectricalRole::Emitter { .. }
+            | ElectricalRole::Block { .. }
             | ElectricalRole::Source { .. }
             | ElectricalRole::Pole { .. },
         )

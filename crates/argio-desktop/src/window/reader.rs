@@ -117,7 +117,9 @@ fn changes(
                 ElectricalRole::Coil { .. } => 1,
                 ElectricalRole::Button { .. } => 2,
                 ElectricalRole::Contact { .. } => 3,
-                ElectricalRole::Source { .. } | ElectricalRole::Pole { .. } => 4,
+                ElectricalRole::Source { .. }
+                | ElectricalRole::Pole { .. }
+                | ElectricalRole::Block { .. } => 4,
             };
             let label = component.label.as_str();
             let text = || format!("{label} {}", spoken(component, state, &running, texts));

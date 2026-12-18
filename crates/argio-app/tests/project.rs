@@ -44,7 +44,7 @@ fn active(project: &Project<fn() -> Uuid>) -> BTreeSet<ComponentId> {
 }
 
 fn closed(simulation: &Simulation) -> BTreeSet<ComponentId> {
-    simulation.closed().cloned().collect()
+    simulation.closed().map(|(id, _)| id.clone()).collect()
 }
 
 fn remove(id: &str) -> Edit {

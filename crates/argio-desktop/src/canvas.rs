@@ -124,7 +124,9 @@ pub struct Running<'a> {
 impl<'a> Running<'a> {
     pub fn new(simulation: Option<&'a Simulation>) -> Self {
         let active = simulation.iter().flat_map(|found| found.active()).collect();
-        let closed = simulation.iter().flat_map(|found| found.closed()).collect();
+        // O símbolo mostra o primeiro caminho, e os outros mudam com ele.
+        let closed = simulation.iter().flat_map(|found| found.closed());
+        let closed = closed.filter(|(_, path)| *path == 0).map(|(id, _)| id).collect();
         Self { simulation, active, closed }
     }
 
@@ -731,10 +733,21 @@ impl Canvas {
         }
         let center = vec((component.at.x(), component.at.y()));
         let vertical = component.rotation.degrees().is_multiple_of(180);
+        // O rótulo fica ao lado do desenho, ou acima dele, e não sobre ele.
+        let body = view::body(component);
+        let (right, up, down) =
+            (body.max.x - center.x, center.y - body.min.y, body.max.y - center.y);
         let (label, below) = if vertical {
-            ((vec2(1.4, -0.1), Align2::LEFT_BOTTOM), (vec2(1.4, 0.0), Align2::LEFT_TOP))
+            // Um terminal ao lado, como a saída de um detector, também pede espaço.
+            let side = terminals(component)
+                .map(|(_, at)| i16::try_from(at.0 - component.at.x()).unwrap_or(0))
+                .max()
+                .map_or(0.0, |dx| f32::from(dx) + 0.5);
+            let x = (right + 0.2).max(1.4).max(side);
+            ((vec2(x, -0.1), Align2::LEFT_BOTTOM), (vec2(x, 0.0), Align2::LEFT_TOP))
         } else {
-            ((vec2(0.0, -1.5), Align2::CENTER_BOTTOM), (vec2(0.0, 1.4), Align2::CENTER_TOP))
+            let (above, under) = ((up + 0.2).max(1.5), (down + 0.2).max(1.4));
+            ((vec2(0.0, -above), Align2::CENTER_BOTTOM), (vec2(0.0, under), Align2::CENTER_TOP))
         };
         let write = |(offset, align): (Vec2, Align2), text: &str, size: f32, color| {
             let font = FontId::proportional(size.clamp(9.0, 22.0));
@@ -830,7 +843,9 @@ fn note(
         ElectricalRole::Emitter { .. } if running && state.active => {
             Some((texts.emitting().to_owned(), false))
         }
-        ElectricalRole::Button { actuator: Actuator::Breaker, .. } if state.tripped => {
+        ElectricalRole::Button { actuator: Actuator::Breaker | Actuator::Residual, .. }
+            if state.tripped =>
+        {
             Some((texts.tripped().to_owned(), true))
         }
         ElectricalRole::Button { actuator: Actuator::FuseDisconnector, .. } if state.tripped => {
@@ -839,7 +854,9 @@ fn note(
         ElectricalRole::Button { actuator: Actuator::Fuse, .. } if state.locked => {
             Some((texts.blown().to_owned(), false))
         }
-        ElectricalRole::Button { actuator: Actuator::Breaker, .. } if state.locked => {
+        ElectricalRole::Button { actuator: Actuator::Breaker | Actuator::Residual, .. }
+            if state.locked =>
+        {
             Some((texts.switched_on().to_owned(), false))
         }
         ElectricalRole::Button {
@@ -855,6 +872,7 @@ fn note(
         }
         ElectricalRole::Button { .. } if state.locked => Some((texts.locked().to_owned(), false)),
         ElectricalRole::Button { .. }
+        | ElectricalRole::Block { .. }
         | ElectricalRole::Coil { .. }
         | ElectricalRole::Lamp { .. }
         | ElectricalRole::Sounder { .. }

@@ -648,6 +648,42 @@ fn ca_55_single_poles_should_supply_the_resistor_and_the_emitter() {
     assert_eq!(screen.active(), labels(&["B1", "H1", "R1"]));
 }
 
+/// Um botão comutado leva a alimentação de H1, em repouso, a H2, pressionado.
+fn changeover() -> Screen {
+    let mut screen = Screen::empty();
+    let mut desk = Desk::new(&screen.folder, true).unwrap();
+    let version = desk.call("describe", json!({})).unwrap()["version"].clone();
+    let operations = json!([
+        { "op": "insert", "type": "source.dc2", "label": "G1" },
+        { "op": "insert", "type": "button.momentary.co", "label": "S1" },
+        { "op": "insert", "type": "lamp.pilot", "label": "H1" },
+        { "op": "insert", "type": "lamp.pilot", "label": "H2" },
+        { "op": "connect", "from": "G1.+", "to": "S1.11" },
+        { "op": "connect", "from": "S1.12", "to": "H1.X1" },
+        { "op": "connect", "from": "S1.14", "to": "H2.X1" },
+        { "op": "connect", "from": "H1.X2", "to": "G1.-" },
+        { "op": "connect", "from": "H2.X2", "to": "G1.-" },
+    ]);
+    desk.call("edit", json!({ "version": version, "operations": operations })).unwrap();
+    desk.call("save", json!({ "path": "comutado.aio" })).unwrap();
+    let path = screen.path("comutado.aio");
+    screen.open(path);
+    screen
+}
+
+#[test]
+fn ca_57_changeover_button_should_swap_the_lamps() {
+    let mut screen = changeover();
+    screen.press("Simular");
+    assert_eq!(screen.active(), labels(&["H1"]));
+    let button = screen.symbol("S1");
+    screen.down(button);
+    assert_eq!(screen.active(), labels(&["H2"]));
+    assert!(screen.shows("acionado"));
+    screen.up(button);
+    assert_eq!(screen.active(), labels(&["H1"]));
+}
+
 /// Shift+clique dispara; o acionamento seguinte rearma ainda aberto, e o outro liga.
 #[test]
 fn ca_56_protection_should_trip_with_shift_click_and_reset_open() {

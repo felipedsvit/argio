@@ -2,6 +2,7 @@
 
 use super::dimensions::{CONTACT_GAP, CONTACT_Y, TERMINAL_Y};
 use super::pen::Pen;
+use super::protection::{Column, join};
 use argio_app::model::ContactState;
 
 /// Ponta da lâmina. Fechada por acionamento, a do normalmente aberto fica vertical, e a do
@@ -38,4 +39,24 @@ pub(super) fn contact(pen: &Pen<'_>, rest: ContactState, closed: bool) {
             pen.line(&[(0.0, -TERMINAL_Y), (0.0, -CONTACT_Y), (0.7, -CONTACT_Y)]);
         }
     }
+}
+
+/// Os contatos de um componente com um ou mais caminhos, lado a lado e ligados por um tracejado.
+pub(super) fn contacts(pen: &Pen<'_>, columns: &[Column]) {
+    for column in columns {
+        contact(&pen.shifted(column.x), column.rest, column.closed);
+    }
+    join(pen, columns);
+}
+
+/// Contato comutado: o comum embaixo e dois contatos fixos em cima, o da esquerda tocado em
+/// repouso. Devolve onde a lâmina cruza o eixo, para o tracejado do acionamento.
+pub(super) fn common(pen: &Pen<'_>, to_first: bool) -> f32 {
+    pen.line(&[(0.0, TERMINAL_Y), (0.0, CONTACT_Y)]);
+    for x in [-1.0, 1.0] {
+        pen.line(&[(x, -TERMINAL_Y), (x, -CONTACT_Y)]);
+    }
+    let tip = if to_first { -1.0 } else { 1.0 };
+    pen.line(&[(0.0, CONTACT_Y), (tip, -CONTACT_Y)]);
+    tip / 2.0
 }

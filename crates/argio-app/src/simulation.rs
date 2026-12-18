@@ -91,8 +91,8 @@ impl Simulation {
         self.session.active()
     }
 
-    /// Contatos e botões fechados.
-    pub fn closed(&self) -> impl Iterator<Item = &ComponentId> {
+    /// Caminhos de contatos e botões fechados, com a posição do caminho no componente.
+    pub fn closed(&self) -> impl Iterator<Item = (&ComponentId, usize)> {
         self.session.closed()
     }
 

@@ -2,7 +2,7 @@ use crate::Problem;
 use crate::reference::{self, Names};
 use argio_app::editor::connections;
 use argio_app::model::{
-    CheckedDocument, ComponentId, ContactState, ElectricalRole, definitions, find,
+    CheckedDocument, ComponentId, ContactState, ElectricalRole, Path, definitions, find,
 };
 use argio_app::{Action, ActionError, Project, Simulation};
 use serde::Serialize;
@@ -15,12 +15,13 @@ pub struct Kind {
     /// Chave usada ao inserir.
     #[serde(rename = "type")]
     pub key: &'static str,
-    /// `source`, `contact`, `button`, `coil`, `lamp`, `sounder`, `resistor` ou `emitter`.
+    /// `source`, `contact`, `button`, `block`, `coil`, `lamp`, `sounder`, `resistor` ou `emitter`.
     pub role: &'static str,
     /// Terminais. Todos precisam estar ligados para simular. Uma `source` de um terminal só é um
     /// polo avulso: todos os de mesmo nome são o mesmo ponto da fonte.
     pub terminals: Vec<&'static str>,
-    /// Posição sem acionamento, para contatos e botões: `open` ou `closed`.
+    /// Posição sem acionamento, para contatos e botões: `open`, `closed` ou `mixed`, se os
+    /// caminhos do componente tiverem posições diferentes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rest: Option<&'static str>,
 }
@@ -29,22 +30,28 @@ pub struct Kind {
 #[must_use]
 pub fn catalog() -> Vec<Kind> {
     let kind = |role: ElectricalRole| match role {
-        ElectricalRole::Source { .. } | ElectricalRole::Pole { .. } => ("source", None),
-        ElectricalRole::Contact { rest, .. } => ("contact", Some(rest)),
-        ElectricalRole::Button { rest, .. } => ("button", Some(rest)),
-        ElectricalRole::Coil { .. } => ("coil", None),
-        ElectricalRole::Lamp { .. } => ("lamp", None),
-        ElectricalRole::Sounder { .. } => ("sounder", None),
-        ElectricalRole::Resistor { .. } => ("resistor", None),
-        ElectricalRole::Emitter { .. } => ("emitter", None),
+        ElectricalRole::Source { .. } | ElectricalRole::Pole { .. } => "source",
+        ElectricalRole::Contact { .. } => "contact",
+        ElectricalRole::Button { .. } => "button",
+        ElectricalRole::Block { .. } => "block",
+        ElectricalRole::Coil { .. } => "coil",
+        ElectricalRole::Lamp { .. } => "lamp",
+        ElectricalRole::Sounder { .. } => "sounder",
+        ElectricalRole::Resistor { .. } => "resistor",
+        ElectricalRole::Emitter { .. } => "emitter",
     };
     definitions()
         .iter()
         .map(|definition| {
-            let (role, rest) = kind(definition.role);
-            let rest = rest.map(|rest| match rest {
-                ContactState::Open => "open",
-                ContactState::Closed => "closed",
+            let role = kind(definition.role);
+            let paths = definition.role.paths();
+            let rest = paths.first().map(|first| {
+                let same = paths.iter().all(|path| path.rest == first.rest);
+                match (same, first.rest) {
+                    (false, _) => "mixed",
+                    (true, ContactState::Open) => "open",
+                    (true, ContactState::Closed) => "closed",
+                }
             });
             let terminals = definition.role.terminals().collect();
             Kind { key: definition.key, role, terminals, rest }
@@ -161,7 +168,8 @@ pub struct State {
     /// Proteções disparadas e ainda não rearmadas. Omitida se vazia.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tripped: Vec<String>,
-    /// Contatos e botões fechados.
+    /// Contatos e botões fechados. Em um componente com mais de um caminho, cada caminho fechado
+    /// aparece como `rótulo.terminal-terminal`, como `Q1.1-2`.
     pub closed: Vec<String>,
 }
 
@@ -192,7 +200,22 @@ impl State {
             conducting: list(&mut simulation.active().filter(is_resistor)),
             emitting: list(&mut simulation.active().filter(is_emitter)),
             tripped: list(&mut simulation.tripped().iter()),
-            closed: list(&mut simulation.closed()),
+            closed: {
+                let mut closed: Vec<_> = simulation
+                    .closed()
+                    .map(|(id, path)| {
+                        let paths = role(id).map_or(&[][..], |role| role.paths());
+                        match paths.get(path) {
+                            Some(Path { ends: [a, b], .. }) if paths.len() > 1 => {
+                                format!("{}.{a}-{b}", names.of(id))
+                            }
+                            _ => names.of(id),
+                        }
+                    })
+                    .collect();
+                closed.sort_unstable();
+                closed
+            },
         }
     }
 }

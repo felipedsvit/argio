@@ -6,11 +6,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) struct Switch {
     pub(crate) id: ComponentId,
+    /// Posição do caminho entre os do componente.
+    pub(crate) path: usize,
     pub(crate) nets: (u32, u32),
     pub(crate) rest: ContactState,
     pub(crate) driver: Driver,
 }
 
+#[derive(Clone, Copy)]
 pub(crate) enum Driver {
     /// O próprio botão.
     Button,
@@ -68,20 +71,15 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
             ElectricalRole::Source { .. } => (positive, negative) = (Some(a), Some(b)),
             ElectricalRole::Pole { polarity: Polarity::Positive, .. } => positive = Some(a),
             ElectricalRole::Pole { polarity: Polarity::Negative, .. } => negative = Some(a),
-            ElectricalRole::Contact { rest, .. } => {
+            ElectricalRole::Button { .. } => {
+                paths(&mut switches, (id, role), &net_of, Driver::Button);
+            }
+            ElectricalRole::Contact { .. } => {
                 if let Some(&coil) = component.coil.as_ref().and_then(|c| coils.get(c)) {
-                    let driver = Driver::Coil(coil);
-                    switches.push(Switch { id: id.clone(), nets: (a, b), rest, driver });
+                    paths(&mut switches, (id, role), &net_of, Driver::Coil(coil));
                 }
             }
-            ElectricalRole::Button { rest, .. } => {
-                switches.push(Switch {
-                    id: id.clone(),
-                    nets: (a, b),
-                    rest,
-                    driver: Driver::Button,
-                });
-            }
+            ElectricalRole::Block { .. } => {}
             ElectricalRole::Coil { .. }
             | ElectricalRole::Lamp { .. }
             | ElectricalRole::Sounder { .. }
@@ -102,6 +100,20 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
     })
 }
 
+/// Um interruptor por caminho do componente, todos com o mesmo acionamento.
+fn paths(
+    switches: &mut Vec<Switch>,
+    (id, role): (&ComponentId, ElectricalRole),
+    net_of: &NetOf<'_>,
+    driver: Driver,
+) {
+    for (path, found) in role.paths().iter().enumerate() {
+        let [one, other] = found.ends.map(|end| net_of[&(id, end)]);
+        let (id, nets, rest) = (id.clone(), (one, other), found.rest);
+        switches.push(Switch { id, path, nets, rest, driver });
+    }
+}
+
 fn blockers(document: &CheckedDocument) -> Vec<Blocker> {
     let mut found = Vec::new();
     // Uma fonte de dois polos, ou polos avulsos dos dois sinais, mas não as duas formas.
@@ -119,6 +131,7 @@ fn blockers(document: &CheckedDocument) -> Vec<Blocker> {
             }
             ElectricalRole::Contact { .. }
             | ElectricalRole::Button { .. }
+            | ElectricalRole::Block { .. }
             | ElectricalRole::Coil { .. }
             | ElectricalRole::Lamp { .. }
             | ElectricalRole::Sounder { .. }
@@ -198,6 +211,15 @@ fn nets(document: &CheckedDocument) -> (u32, NetOf<'_>) {
     };
     for wire in document.document().wires().values() {
         sets.union(node(&wire.from), node(&wire.to));
+    }
+    // Todos os terminais de um borne são o mesmo ponto.
+    for (id, _, role) in document.roles() {
+        if matches!(role, ElectricalRole::Block { .. }) {
+            let mut ends = role.terminals().map(|t| terminals[&(id, t)]);
+            if let Some(first) = ends.next() {
+                ends.for_each(|other| sets.union(first, other));
+            }
+        }
     }
     // Os polos avulsos de mesmo sinal são o mesmo ponto da fonte.
     let mut first: [Option<u32>; 2] = [None, None];

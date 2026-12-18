@@ -464,7 +464,7 @@ fn f6_and_tab_should_reach_everything_and_come_back() {
         seen.push(keys.focused());
         assert!(!seen.last().unwrap().is_empty(), "elemento sem nome depois de {seen:?}");
         keys.key(Key::Tab);
-        assert!(seen.len() < 60, "{seen:?}");
+        assert!(seen.len() < 200, "{seen:?}");
     }
     for command in [
         "Arquivo",

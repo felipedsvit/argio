@@ -156,6 +156,48 @@ fn ca_55_single_poles_should_supply_the_resistor_and_the_emitter_in_json() {
     assert!(text.contains("conducting R1") && text.contains("emitting   B1"), "{text}");
 }
 
+/// Um contator de três polos, montado e organizado pela linha de comando, com os caminhos
+/// fechados listados um a um.
+#[test]
+fn ca_57_contactor_poles_should_be_listed_path_by_path() {
+    let folder = Folder::new();
+    let operations = json!([
+        { "op": "insert", "type": "source.dc2", "label": "G1" },
+        { "op": "insert", "type": "button.momentary.no", "label": "S1" },
+        { "op": "insert", "type": "coil.relay", "label": "K1" },
+        { "op": "insert", "type": "contactor.iii", "label": "K1.1", "coil": "K1" },
+        { "op": "insert", "type": "lamp.pilot", "label": "H1" },
+        { "op": "insert", "type": "lamp.pilot", "label": "H2" },
+        { "op": "insert", "type": "lamp.pilot", "label": "H3" },
+        { "op": "connect", "from": "G1.+", "to": "S1.1" },
+        { "op": "connect", "from": "S1.2", "to": "K1.A1" },
+        { "op": "connect", "from": "K1.A2", "to": "G1.-" },
+        { "op": "connect", "from": "G1.+", "to": "K1.1.1" },
+        { "op": "connect", "from": "G1.+", "to": "K1.1.3" },
+        { "op": "connect", "from": "G1.+", "to": "K1.1.5" },
+        { "op": "connect", "from": "K1.1.2", "to": "H1.X1" },
+        { "op": "connect", "from": "K1.1.4", "to": "H2.X1" },
+        { "op": "connect", "from": "K1.1.6", "to": "H3.X1" },
+        { "op": "connect", "from": "H1.X2", "to": "G1.-" },
+        { "op": "connect", "from": "H2.X2", "to": "G1.-" },
+        { "op": "connect", "from": "H3.X2", "to": "G1.-" },
+    ]);
+    let arguments = ["edit", "contator.aio", "--create", "--ops", "-"];
+    let (code, changed) = folder.json(&arguments, &operations.to_string());
+    assert_eq!((code, &changed["ready"]), (0, &json!(true)), "{changed}");
+    let (code, result) = folder.json(&["simulate", "contator.aio", "S1"], "");
+    assert_eq!(code, 0, "{result}");
+    let states = result["states"].as_array().unwrap();
+    assert_eq!(states[0]["lit"], json!([]));
+    assert_eq!(states[1]["lit"], json!(["H1", "H2", "H3"]));
+    assert_eq!(states[1]["closed"], json!(["K1.1.1-2", "K1.1.3-4", "K1.1.5-6", "S1"]));
+    let (code, kinds) = folder.json(&["catalog"], "");
+    assert_eq!(code, 0);
+    let kind = kinds.as_array().unwrap().iter().find(|kind| kind["type"] == "button.momentary.co");
+    let kind = kind.unwrap();
+    assert_eq!((&kind["terminals"], &kind["rest"]), (&json!(["11", "12", "14"]), &json!("mixed")));
+}
+
 /// `Q1:tripped` dispara a proteção, e o evento seguinte sem ela a rearma ainda aberta.
 #[test]
 fn ca_56_breaker_should_be_tripped_from_the_command_line() {

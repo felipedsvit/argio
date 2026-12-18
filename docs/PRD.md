@@ -62,7 +62,7 @@ Temporizadores, motores, proteções, eletrônica de potência, lógica program�
 | RF-05 | Desfazer e refazer edições | Desfazer uma remoção restaura o componente, os fios e os vínculos em uma única operação. Um arraste completo ocupa uma etapa no histórico. |
 | RF-06 | Verificar o esquema antes de simular | O aplicativo indica a causa e o local de cada erro. Terminais obrigatórios soltos, vínculos ausentes, elementos elétricos sem modelo, fonte ausente ou repetida e rótulos repetidos impedem a execução. |
 | RF-07 | Iniciar, interagir e parar | Durante a execução, os botões respondem ao usuário e a edição estrutural fica bloqueada. Shift+clique trava um botão pressionado até um novo clique, o que permite manter vários acionados. Em um disjuntor ou fusível seccionável, Shift+clique o dispara: ele abre e fica disparado até ser acionado de novo, o que o rearma ainda aberto. A linha de comando e o MCP também disparam, em cada evento. Perder o foco da janela ou soltar o ponteiro fora dela libera todos os botões não travados em um único evento. Parar descarta os estados simulados e libera a edição. |
-| RF-08 | Interpretar os resultados | O desenho distingue contatos abertos e fechados, bobinas energizadas, lâmpadas acesas, sirenes e cigarras tocando, resistores com corrente, emissores alimentados e proteções disparadas por forma ou texto, além da cor. A simulação informa quando não encontra um estado estável. |
+| RF-08 | Interpretar os resultados | O desenho distingue contatos abertos e fechados, bobinas energizadas, lâmpadas acesas, sirenes e cigarras tocando, resistores com corrente, emissores alimentados e proteções disparadas por forma ou texto, além da cor. Em um componente com vários caminhos, como um contator, cada polo mostra o seu. A simulação informa quando não encontra um estado estável. |
 | RF-09 | Usar o editor somente com o teclado | Todas as operações de RF-01 a RF-08 têm caminho por teclado, com foco sempre visível. |
 | RF-10 | Recuperar trabalho após encerramento inesperado | Ao reiniciar, o aplicativo oferece a cópia de recuperação, inclusive de um projeto nunca salvo. |
 | RF-11 | Escolher o idioma da interface pelo teclado ou pelo mouse | A troca é imediata, funciona sem internet e vale nas próximas sessões. O usuário pode voltar a seguir o idioma do sistema. |
@@ -234,6 +234,7 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | CA-54 | Selecionar a bobina K1 e depois um detector indutivo. | Para K1, o painel mostra "Em revisão", o identificador `coil.relay`, a norma IEC 60617, a referência anterior 07-15-01 e o identificador oficial pendente. Para o detector, mostra "Rascunho, sem referência" e nenhuma referência anterior. |
 | CA-55 | Montar dois polos `+` e um `−`, um botão NA com uma lâmpada, um resistor e um emissor fotoelétrico, cada carga em um ramo. Simular e pressionar o botão. Depois, juntar uma fonte de dois polos; tirar o `−`; ligar os polos entre si; e pôr o resistor em série com a lâmpada. | Os dois `+` são o mesmo ponto: o resistor tem corrente e o emissor emite desde a partida, e a lâmpada acende só com o botão. Com a fonte junto, a simulação é recusada com `multiple_sources`; sem o `−`, com `missing_source`. Os polos ligados dão curto, e o resistor em série encerra a simulação como ligação em série. O desenho e o leitor de tela dizem com corrente e emitindo, e a linha de comando e o MCP trazem `conducting` e `emitting`. |
 | CA-56 | Montar fonte, lâmpada e um disjuntor, um disjuntor-motor ou um fusível seccionável. Simular, ligar o dispositivo, dispará-lo com Shift+clique ou Shift+Espaço, perder o foco da janela e acioná-lo duas vezes. | Disparado, o dispositivo abre, a lâmpada apaga, e o desenho e o leitor de tela dizem disparado, ou queimado no fusível seccionável. O disparo se mantém ao perder o foco. O primeiro acionamento rearma e o deixa aberto, e o segundo o fecha. Enquanto disparado, o MCP o traz em `tripped`. Pela linha de comando, `Q1:tripped` em um evento o dispara, e o evento seguinte sem ele o rearma ainda aberto. Por MCP, o campo `tripped` de `simulate` e de `press` faz o mesmo. Pedir o disparo de um botão comum é recusado com `cannot_trip`. |
+| CA-57 | Montar um botão NA+NF e um comutado, cada um com duas lâmpadas; um contator de três polos vinculado a uma bobina; um disjuntor de dois polos, um fusível com neutro e um borne de três conexões; e detectores de três fios NPN e PNP, NA e NF. Simular e acionar cada um. Organizar tudo automaticamente. | Os caminhos de um componente mudam juntos: o par NF conduz em repouso e o NA, acionado; o comum passa de 12 para 14; os três polos do contator fecham com a bobina; os dois polos do disjuntor ligam e disparam juntos; o fusível atua nos dois polos; as conexões do borne são o mesmo ponto. O NPN comuta o negativo e o PNP, o positivo, e a alimentação do detector não é simulada. O desenho mostra todos os polos, o leitor de tela diz acionado ou em repouso, e a organização automática liga todos os terminais sem cruzar fios nem passar sobre símbolos. A linha de comando e o MCP trazem cada caminho fechado de um componente com vários como `K1.1.1-2`, e os tipos de dois polos continuam com o rótulo só. |
 
 ### Rastreabilidade
 
@@ -244,15 +245,15 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | RF-03 | CA-03, CA-19 |
 | RF-04 | CA-04, CA-18, CA-24, CA-54 |
 | RF-05 | CA-03, CA-04, CA-24 |
-| RF-06 | CA-04, CA-07, CA-26, CA-55 |
-| RF-07 | CA-01, CA-02, CA-08, CA-09, CA-17, CA-23, CA-50, CA-51, CA-52, CA-53, CA-56 |
-| RF-08 | CA-05, CA-10, CA-25, CA-55, CA-56 |
+| RF-06 | CA-04, CA-07, CA-26, CA-55, CA-57 |
+| RF-07 | CA-01, CA-02, CA-08, CA-09, CA-17, CA-23, CA-50, CA-51, CA-52, CA-53, CA-56, CA-57 |
+| RF-08 | CA-05, CA-10, CA-25, CA-55, CA-56, CA-57 |
 | RF-09 | CA-11, CA-19 |
 | RF-10 | CA-12, CA-21 |
 | RF-11 | CA-14, CA-15, CA-16 |
-| RF-12 | CA-30, CA-31, CA-56 |
+| RF-12 | CA-30, CA-31, CA-56, CA-57 |
 | RF-13 | CA-32, CA-33, CA-56 |
-| RF-14 | CA-34 |
+| RF-14 | CA-34, CA-57 |
 | RF-15 | CA-35 |
 | RF-16 | CA-36, CA-37, CA-38, CA-39 |
 | RF-17 | CA-41 |

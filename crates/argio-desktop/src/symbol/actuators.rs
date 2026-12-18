@@ -1,11 +1,10 @@
 //! Acionamentos (UNE-EN 60617, 02-13): à esquerda da lâmina, ligados a ela por um tracejado.
 
-use super::contacts::{contact_tip, link_x};
 use super::detectors::detector;
 use super::dimensions::{ACTUATOR_HALF_HEIGHT, ACTUATOR_X, DETECTOR_RADIUS, OPERATED_ACTUATOR_X};
 use super::pen::Pen;
-use super::protection::{Mark, pole};
-use argio_app::model::{Actuator, ContactState};
+use super::protection::{Column, Mark, poles};
+use argio_app::model::Actuator;
 
 /// Cabeça do acionamento e o tracejado até a lâmina, que termina onde ela cruza o eixo.
 pub(super) fn head(pen: &Pen<'_>, actuator: Actuator, operated: bool, link: f32) {
@@ -18,7 +17,8 @@ pub(super) fn head(pen: &Pen<'_>, actuator: Actuator, operated: bool, link: f32)
         | Actuator::Manual
         | Actuator::Disconnector
         | Actuator::FuseDisconnector
-        | Actuator::Breaker => {}
+        | Actuator::Breaker
+        | Actuator::Residual => {}
         Actuator::Limit => {
             // Alavanca com rolete, acionada pelo movimento.
             pen.line(&[(x + 0.45, 0.0), (x, 0.0)]);
@@ -49,11 +49,13 @@ pub(super) fn head(pen: &Pen<'_>, actuator: Actuator, operated: bool, link: f32)
     }
 }
 
-/// Interruptor manual (07-13-01): polo com o acionamento rotativo ligado à lâmina por um tracejado.
-pub(super) fn manual(pen: &Pen<'_>, closed: bool) {
-    pole(pen, Mark::Plain, closed);
-    let x = -1.4;
+/// Interruptor manual (07-13-01): polos com o acionamento rotativo ligado às lâminas por um
+/// tracejado.
+pub(super) fn manual(pen: &Pen<'_>, columns: &[Column]) {
+    poles(pen, columns, Mark::Plain);
+    let (Some(first), Some(last)) = (columns.first(), columns.last()) else { return };
+    let x = first.x - 1.4;
     let half = ACTUATOR_HALF_HEIGHT;
-    pen.dashed((x, 0.0), (link_x(contact_tip(ContactState::Open, closed)), 0.0));
+    pen.dashed((x, 0.0), (last.crossing(), 0.0));
     pen.line(&[(x - 0.35, half), (x, half), (x, -half), (x + 0.35, -half)]);
 }

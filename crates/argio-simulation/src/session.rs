@@ -56,10 +56,11 @@ impl Session {
         self.circuit.loads.iter().zip(&self.loads).filter(|(_, on)| **on).map(|(load, _)| &load.id)
     }
 
-    /// Contatos e botões fechados, em ordem de identificador.
-    pub fn closed(&self) -> impl Iterator<Item = &ComponentId> {
+    /// Caminhos de contatos e botões fechados, em ordem de identificador e de caminho. O número é
+    /// a posição do caminho entre os do componente, que tem um só se não for multipolar.
+    pub fn closed(&self) -> impl Iterator<Item = (&ComponentId, usize)> {
         let switches = self.circuit.switches.iter().zip(&self.switches);
-        switches.filter(|(_, on)| **on).map(|(switch, _)| &switch.id)
+        switches.filter(|(_, on)| **on).map(|(switch, _)| (&switch.id, switch.path))
     }
 
     /// Bobinas cujo estado varia dentro do ciclo iniciado no passo `first`.

@@ -9,7 +9,7 @@ use super::arrange::Nets;
 use super::draft::{Draft, inner};
 use super::route::{Xy, conflict, on_segment, simplify};
 use super::router::Mark;
-use argio_catalog::terminals;
+use argio_catalog::{body, reach, terminals};
 use argio_domain::{Component, ComponentId, Endpoint, JunctionId, Wire, WireId};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
@@ -325,7 +325,9 @@ impl<F: FnMut() -> Uuid> Draft<'_, F> {
             Endpoint::Junction(_) => vec![(1, 0), (0, 1), (-1, 0), (0, -1)],
             Endpoint::Terminal(id, _) => {
                 let center = self.component(id)?.at;
-                vec![((at.0 - center.x()).signum(), (at.1 - center.y()).signum())]
+                let (dx, dy) = (at.0 - center.x(), at.1 - center.y());
+                // Sai pelo lado a que o terminal está mais longe do centro.
+                vec![if dx.abs() > dy.abs() { (dx.signum(), 0) } else { (0, dy.signum()) }]
             }
         };
         let further = (1..=3).flat_map(|distance| {
@@ -337,13 +339,13 @@ impl<F: FnMut() -> Uuid> Draft<'_, F> {
 
 /// Os pontos que um componente ocupa: o símbolo e os terminais.
 fn cells(component: &Component) -> impl Iterator<Item = Xy> {
-    let (x, y) = (component.at.x(), component.at.y());
-    let body = (-1..=1).flat_map(move |dy| (-1..=1).map(move |dx| (x + dx, y + dy)));
-    body.chain(terminals(component).map(|(_, at)| at))
+    body(component).chain(terminals(component).map(|(_, at)| at))
 }
 
 fn overlap(a: &Component, b: &Component) -> bool {
-    let near = a.at.x().abs_diff(b.at.x()) <= 4 && a.at.y().abs_diff(b.at.y()) <= 4;
+    let (one, other) = (reach(a), reach(b));
+    let near = i64::from(a.at.x().abs_diff(b.at.x())) <= i64::from(one.0 + other.0 + 2)
+        && i64::from(a.at.y().abs_diff(b.at.y())) <= i64::from(one.1 + other.1 + 2);
     near && cells(a).any(|cell| cells(b).any(|other| other == cell))
 }
 
@@ -356,25 +358,27 @@ fn is_over(
     component: &Component,
 ) -> bool {
     let (x, y) = (component.at.x(), component.at.y());
-    let touches = |reach: i32| {
+    let (half_x, half_y) = reach(component);
+    let touches = |(rx, ry): (i32, i32)| {
         line.windows(2).any(|pair| {
             let (a, b) = (pair[0], pair[1]);
-            a.0.min(b.0) <= x + reach
-                && a.0.max(b.0) >= x - reach
-                && a.1.min(b.1) <= y + reach
-                && a.1.max(b.1) >= y - reach
+            a.0.min(b.0) <= x + rx
+                && a.0.max(b.0) >= x - rx
+                && a.1.min(b.1) <= y + ry
+                && a.1.max(b.1) >= y - ry
         })
     };
     // A maioria dos componentes está longe da linha.
-    if !touches(2) {
+    let far = half_x.max(half_y).max(2);
+    if !touches((far, far)) {
         return false;
     }
     let slanted = |pair: &[Xy]| pair[0].0 != pair[1].0 && pair[0].1 != pair[1].1;
     let over_body = if line.windows(2).any(slanted) {
-        let mut body = cells(component).take(9);
-        body.any(|at| line.windows(2).any(|pair| on_segment(pair[0], pair[1], at)))
+        let mut cells = body(component);
+        cells.any(|at| line.windows(2).any(|pair| on_segment(pair[0], pair[1], at)))
     } else {
-        touches(1)
+        touches((half_x, half_y))
     };
     over_body || is_on_terminal(nets, net, line, id, component)
 }

@@ -72,5 +72,7 @@ fn short_path<'a>(circuit: &Circuit, closed: impl Iterator<Item = &'a Switch>) -
     let closed: Vec<_> = closed.collect();
     let edges: Vec<_> = closed.iter().map(|s| s.nets).collect();
     let on_path = edges_between(circuit.nets, &edges, positive, negative);
-    closed.iter().zip(on_path).filter(|(_, on)| *on).map(|(s, _)| s.id.clone()).collect()
+    let found: BTreeSet<_> =
+        closed.iter().zip(on_path).filter(|(_, on)| *on).map(|(s, _)| s.id.clone()).collect();
+    found.into_iter().collect()
 }

@@ -216,6 +216,7 @@ impl<F: FnMut() -> Uuid> Project<F> {
             ElectricalRole::Source { .. }
             | ElectricalRole::Pole { .. }
             | ElectricalRole::Contact { .. }
+            | ElectricalRole::Block { .. }
             | ElectricalRole::Coil { .. }
             | ElectricalRole::Lamp { .. }
             | ElectricalRole::Sounder { .. }

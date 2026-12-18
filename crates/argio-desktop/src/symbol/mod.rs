@@ -4,6 +4,7 @@
 //! e a área sensível de [`bounds`] vem dessa medida.
 
 mod actuators;
+mod blocks;
 mod bounds;
 mod coils;
 mod contacts;
@@ -14,6 +15,7 @@ mod loads;
 mod metadata;
 mod pen;
 mod protection;
+mod sensors;
 mod sources;
 mod state;
 #[cfg(test)]
@@ -25,14 +27,18 @@ pub use state::{Ink, RenderMode, State};
 
 use crate::view::{View, vec};
 use actuators::{head, manual};
-use argio_app::model::{Actuator, BATTERY, Component, Definition, ElectricalRole, SIREN, find};
+use argio_app::model::{
+    Actuator, BATTERY, Component, ContactState, Definition, ElectricalRole, SIREN, find,
+};
+use blocks::block;
 use coils::coil;
-use contacts::{contact, contact_tip, link_x};
+use contacts::{common, contacts};
 use eframe::egui::{Color32, Painter};
 use indicators::{buzzer, lamp, siren};
 use loads::{emitter, resistor};
 use pen::Pen;
-use protection::{Mark, breaker, fuse, pole};
+use protection::{Column, Mark, breaker, fuse, poles};
+use sensors::sensor;
 use sources::{battery, single_pole, source};
 
 /// Desenha um componente.
@@ -49,23 +55,14 @@ fn shape(pen: &Pen<'_>, definition: &Definition, state: State, active: Color32) 
         ElectricalRole::Source { .. } if definition.key == BATTERY => battery(pen),
         ElectricalRole::Source { .. } => source(pen),
         ElectricalRole::Pole { polarity, .. } => single_pole(pen, polarity),
-        ElectricalRole::Contact { rest, .. } => contact(pen, rest, state.closed),
-        ElectricalRole::Button { rest, actuator, .. } => match actuator {
-            Actuator::Push
-            | Actuator::Rotary
-            | Actuator::Mushroom
-            | Actuator::Limit
-            | Actuator::Detector(_) => {
-                contact(pen, rest, state.closed);
-                let link = link_x(contact_tip(rest, state.closed));
-                head(pen, actuator, state.pressed || state.locked, link);
-            }
-            Actuator::Manual => manual(pen, state.closed),
-            Actuator::Fuse => fuse(pen, state.closed),
-            Actuator::Disconnector => pole(pen, Mark::Bar, state.closed),
-            Actuator::FuseDisconnector => pole(pen, Mark::Body, state.closed),
-            Actuator::Breaker => breaker(pen, state.closed),
-        },
+        ElectricalRole::Contact { .. } if is_common(definition.role) => {
+            common(pen, columns(definition.role, state).first().is_some_and(|c| c.closed));
+        }
+        ElectricalRole::Contact { .. } => contacts(pen, &columns(definition.role, state)),
+        ElectricalRole::Button { actuator, .. } => button(pen, definition, actuator, state),
+        ElectricalRole::Block { pins, round, size } => {
+            block(pen, pins, round, f32::from(size) / 10.0);
+        }
         ElectricalRole::Coil { .. } => coil(pen, state.active, active),
         ElectricalRole::Lamp { .. } => lamp(pen, state.active, active),
         ElectricalRole::Sounder { .. } if definition.key == SIREN => {
@@ -74,5 +71,67 @@ fn shape(pen: &Pen<'_>, definition: &Definition, state: State, active: Color32) 
         ElectricalRole::Sounder { .. } => buzzer(pen, state.active, active),
         ElectricalRole::Resistor { .. } => resistor(pen, state.active, active),
         ElectricalRole::Emitter { .. } => emitter(pen, state.active, active),
+    }
+}
+
+/// Os polos de um componente com caminhos acionados juntos. O acionamento é o que o primeiro
+/// caminho mostra, e cada um dos outros muda com ele.
+fn columns(role: ElectricalRole, state: State) -> Vec<Column> {
+    let paths = role.paths();
+    let operated =
+        paths.first().is_some_and(|first| state.closed != (first.rest == ContactState::Closed));
+    let pins: Vec<_> = role.pins().collect();
+    paths
+        .iter()
+        .map(|path| {
+            let at = pins.iter().find(|pin| pin.name == path.ends[0]).map_or(0, |pin| pin.at.0);
+            let x = f32::from(i16::try_from(at).unwrap_or(0));
+            Column { x, rest: path.rest, closed: (path.rest == ContactState::Closed) != operated }
+        })
+        .collect()
+}
+
+/// Se o contato é comutado: dois caminhos que partem do mesmo terminal.
+fn is_common(role: ElectricalRole) -> bool {
+    matches!(role.paths(), [one, other] if one.ends[0] == other.ends[0])
+}
+
+fn button(pen: &Pen<'_>, definition: &Definition, actuator: Actuator, state: State) {
+    let role = definition.role;
+    let columns = columns(role, state);
+    let head_at = |link: f32| {
+        let first = columns.first().map_or(0.0, |column| column.x);
+        head(&pen.shifted(first), actuator, state.pressed || state.locked, link - first);
+    };
+    match actuator {
+        Actuator::Detector(detects) if role.pins().count() == 3 => {
+            // A saída fica à direita: em cima, o detector comuta o negativo.
+            let negative = role.pins().any(|pin| pin.at.0 > 1 && pin.at.1 < 0);
+            let first = columns.first();
+            let (rest, closed) = first.map_or((ContactState::Open, false), |c| (c.rest, c.closed));
+            sensor(pen, detects, negative, (rest, closed));
+        }
+        Actuator::Push
+        | Actuator::Rotary
+        | Actuator::Mushroom
+        | Actuator::Limit
+        | Actuator::Detector(_) => {
+            if is_common(role) {
+                head_at(common(pen, columns.first().is_some_and(|column| column.closed)));
+            } else {
+                contacts(pen, &columns);
+                head_at(columns.last().map_or(0.0, |column| column.crossing()));
+            }
+        }
+        Actuator::Manual => manual(pen, &columns),
+        Actuator::Fuse => {
+            for column in &columns {
+                fuse(&pen.shifted(column.x), column.closed);
+            }
+        }
+        Actuator::Disconnector => poles(pen, &columns, Mark::Bar),
+        Actuator::FuseDisconnector => poles(pen, &columns, Mark::Body),
+        Actuator::Breaker => breaker(pen, &columns, false),
+        Actuator::Residual => breaker(pen, &columns, true),
     }
 }

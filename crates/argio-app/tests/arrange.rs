@@ -281,6 +281,33 @@ fn failed_batch_should_change_nothing() {
 /// Circuitos ao acaso, com semente fixa: as ligações pedidas são as do desenho.
 #[test]
 fn any_circuit_should_be_drawn_with_its_own_connections() {
+    drawn_with_its_own_connections(&[PUSH, STOP, COIL, LAMP, NO, NC], 14);
+}
+
+/// Dispositivos multipolares, contatos comutados, detectores de três fios e bornes.
+#[test]
+fn ca_57_components_with_many_terminals_should_be_drawn_readably() {
+    // Cada um tem muitos terminais, então o desenho enche com menos componentes.
+    drawn_with_its_own_connections(
+        &[
+            "protection.mcb.iii",
+            "protection.fuse.in",
+            "contactor.ii",
+            "button.momentary.co",
+            "contact.aux.no_nc",
+            "detector.inductive.npn.no",
+            "detector.photo.pnp.nc",
+            "terminal_block.round.4",
+            "switch.manual.iiii",
+            LAMP,
+            COIL,
+            PUSH,
+        ],
+        5,
+    );
+}
+
+fn drawn_with_its_own_connections(kinds: &[&str], most: usize) {
     let mut state = 0x2545_F491_4F6C_DD1D_u64;
     let mut below = |limit: usize| {
         state ^= state << 13;
@@ -288,9 +315,8 @@ fn any_circuit_should_be_drawn_with_its_own_connections() {
         state ^= state << 17;
         usize::try_from(state % u64::try_from(limit).unwrap()).unwrap()
     };
-    let kinds = [PUSH, STOP, COIL, LAMP, NO, NC];
     for round in 0..60 {
-        let count = 2 + below(14);
+        let count = 2 + below(most);
         let labels: Vec<_> = (0..count).map(|n| format!("X{n}")).collect();
         let mut parts: Vec<Part<'_>> = vec![SOURCE];
         parts.extend(labels.iter().map(|label| (label.as_str(), kinds[below(kinds.len())])));

@@ -17,12 +17,15 @@ const REACH: i32 = 24;
 /// Maior quantidade de posições comparadas.
 const MAX_CANDIDATES: i32 = 40_000;
 
-/// Um componente, com as redes dos dois terminais. Um polo avulso repete a do único terminal.
+/// Um componente, com as redes dos dois primeiros terminais. Um polo avulso repete a do único
+/// terminal.
 ///
 /// A ordem da lista resolve os empates, portanto não deve depender de identificadores aleatórios.
 pub(super) struct Part {
     pub(super) role: ElectricalRole,
     pub(super) nets: [usize; 2],
+    /// Se tem mais de dois terminais. Esses ficam na fileira dos soltos, e o traçado os liga.
+    pub(super) extra: bool,
     /// Posições da origem e dos terminais, se o componente não puder sair do lugar.
     pub(super) fixed: Option<(Xy, [Xy; 2])>,
 }
@@ -60,7 +63,9 @@ fn sketch(parts: &[Part]) -> Vec<Place> {
     let (wired, loose): (Vec<_>, Vec<_>) = (0..parts.len())
         .filter(|index| movable(index) && Some(*index) != source && !is_pole(&parts[*index]))
         .partition(|&index| {
-            !is_source(&parts[index]) && parts[index].nets.iter().any(|&n| uses[n] > 1)
+            !is_source(&parts[index])
+                && !parts[index].extra
+                && parts[index].nets.iter().any(|&n| uses[n] > 1)
         });
 
     let order = net_order(parts, count, plus, minus);
@@ -173,7 +178,7 @@ fn net_order(
     minus: Option<usize>,
 ) -> Vec<usize> {
     let mut beside: Vec<Vec<usize>> = vec![vec![]; count];
-    for part in parts.iter().filter(|part| !is_source(part) && !is_pole(part)) {
+    for part in parts.iter().filter(|part| !is_source(part) && !is_pole(part) && !part.extra) {
         let [a, b] = part.nets;
         beside[a].push(b);
         beside[b].push(a);
@@ -351,5 +356,6 @@ fn precedence(role: ElectricalRole) -> u8 {
         ElectricalRole::Sounder { .. } => 5,
         ElectricalRole::Resistor { .. } => 6,
         ElectricalRole::Emitter { .. } => 7,
+        ElectricalRole::Block { .. } => 8,
     }
 }

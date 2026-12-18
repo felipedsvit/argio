@@ -58,6 +58,7 @@ const fn reviewing(legacy: &'static str) -> SymbolMetadata {
 /// acionamento novo não fique sem decisão.
 pub fn metadata(kind: &TypeKey) -> Option<SymbolMetadata> {
     let role = find(kind)?.role;
+    let rest = role.rest().unwrap_or(ContactState::Open);
     let by_rest = |rest, open, closed| match rest {
         ContactState::Open => reviewing(open),
         ContactState::Closed => reviewing(closed),
@@ -66,10 +67,11 @@ pub fn metadata(kind: &TypeKey) -> Option<SymbolMetadata> {
         ElectricalRole::Source { .. }
         | ElectricalRole::Pole { .. }
         | ElectricalRole::Sounder { .. }
+        | ElectricalRole::Block { .. }
         | ElectricalRole::Resistor { .. }
         | ElectricalRole::Emitter { .. } => draft(),
-        ElectricalRole::Contact { rest, .. } => by_rest(rest, "07-02-01", "07-02-03"),
-        ElectricalRole::Button { rest, actuator, .. } => match actuator {
+        ElectricalRole::Contact { .. } => by_rest(rest, "07-02-01", "07-02-03"),
+        ElectricalRole::Button { actuator, .. } => match actuator {
             Actuator::Push => by_rest(rest, "07-02-01, 02-13-05", "07-02-03, 02-13-05"),
             Actuator::Rotary => by_rest(rest, "07-02-01, 02-13-04", "07-02-03, 02-13-04"),
             Actuator::Mushroom => {
@@ -79,6 +81,7 @@ pub fn metadata(kind: &TypeKey) -> Option<SymbolMetadata> {
             Actuator::Disconnector => reviewing("07-13-06"),
             Actuator::FuseDisconnector => reviewing("07-21-07"),
             Actuator::Breaker => reviewing("07-13-05, 02-13-24, 02-13-25"),
+            Actuator::Residual => draft(),
             Actuator::Manual => reviewing("07-13-01, 02-13-04"),
             Actuator::Limit | Actuator::Detector(_) => draft(),
         },
