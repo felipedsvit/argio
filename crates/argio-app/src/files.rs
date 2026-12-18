@@ -123,8 +123,10 @@ pub fn notices() -> Option<String> {
     let mut result = String::new();
     for file in ["LICENCAS-DE-TERCEIROS.txt", "LICENCAS-DO-APPIMAGE.txt"] {
         let path = path.join(file);
-        if path.metadata().is_ok_and(|m| m.is_file() && m.len() <= 4 * 1024 * 1024) {
-            result.push_str(&std::fs::read_to_string(path).ok()?);
+        if path.metadata().is_ok_and(|m| m.is_file() && m.len() <= 4 * 1024 * 1024)
+            && let Ok(text) = std::fs::read_to_string(path)
+        {
+            result.push_str(&text);
             result.push('\n');
         }
     }
