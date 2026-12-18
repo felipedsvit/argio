@@ -211,6 +211,7 @@ problem.simulation_running = Pare a simulação para mudar o desenho.
 problem.simulation_not_running = A simulação não está em andamento.
 problem.simulation_in_use = A simulação está em uso pela pessoa na janela.
 problem.not_a_button = Só botões podem ser pressionados.
+problem.cannot_trip = Só disjuntores e fusíveis seccionáveis podem ser disparados.
 problem.label_in_use = Outro componente já tem este rótulo.
 problem.invalid_label = O rótulo precisa ter de 1 a 64 caracteres, sem espaços nas pontas.
 problem.invalid_rotation = A rotação precisa ser de 0, 90, 180 ou 270 graus.

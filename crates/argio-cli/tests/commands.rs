@@ -156,6 +156,47 @@ fn ca_55_single_poles_should_supply_the_resistor_and_the_emitter_in_json() {
     assert!(text.contains("conducting R1") && text.contains("emitting   B1"), "{text}");
 }
 
+/// `Q1:tripped` dispara a proteção, e o evento seguinte sem ela a rearma ainda aberta.
+#[test]
+fn ca_56_breaker_should_be_tripped_from_the_command_line() {
+    let folder = Folder::new();
+    let operations = json!([
+        { "op": "insert", "type": "source.dc2", "label": "G1" },
+        { "op": "insert", "type": "protection.mcb.i", "label": "Q1" },
+        { "op": "insert", "type": "button.momentary.no", "label": "S1" },
+        { "op": "insert", "type": "lamp.pilot", "label": "H1" },
+        { "op": "connect", "from": "G1.+", "to": "Q1.1" },
+        { "op": "connect", "from": "Q1.2", "to": "S1.1" },
+        { "op": "connect", "from": "S1.2", "to": "H1.X1" },
+        { "op": "connect", "from": "H1.X2", "to": "G1.-" },
+    ]);
+    let arguments = ["edit", "disjuntor.aio", "--create", "--ops", "-"];
+    let (code, _) = folder.json(&arguments, &operations.to_string());
+    assert_eq!(code, 0);
+
+    let events = ["Q1,S1", "S1,Q1:tripped", "S1", "Q1,S1"];
+    let (code, result) = folder.json(&[&["simulate", "disjuntor.aio"], &events[..]].concat(), "");
+    assert_eq!(code, 0, "{result}");
+    let states = result["states"].as_array().unwrap();
+    let lit: Vec<_> = states.iter().map(|state| state["lit"].clone()).collect();
+    let none = json!([]);
+    assert_eq!(lit, [none.clone(), json!(["H1"]), none.clone(), none.clone(), json!(["H1"])]);
+    let tripped: Vec<_> = states.iter().map(|state| state.get("tripped").is_some()).collect();
+    assert_eq!(tripped, [false, false, true, false, false]);
+    assert_eq!(states[2]["tripped"], json!(["Q1"]));
+
+    let output = folder.run(&["simulate", "disjuntor.aio", "Q1,S1", "S1,Q1:tripped"], "");
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("tripped    Q1"), "{text}");
+
+    // Um botão que não admite disparo é um problema do circuito, com o código próprio.
+    let (code, result) = folder.json(&["simulate", "disjuntor.aio", "S1:tripped"], "");
+    assert_eq!((code, &result["problems"][0]["code"]), (1, &json!("cannot_trip")));
+    // Uma lâmpada não é botão, e isso é recusa do pedido.
+    let (code, result) = folder.json(&["simulate", "disjuntor.aio", "H1:tripped"], "");
+    assert_eq!((code, &result["error"]["code"]), (2, &json!("not_a_button")));
+}
+
 #[test]
 fn refused_edit_should_leave_the_file_unchanged() {
     let folder = Folder::new();

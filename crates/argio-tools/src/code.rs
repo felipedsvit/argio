@@ -71,6 +71,8 @@ codes! {
     SimulationInUse = "simulation_in_use", "";
     /// Só botões podem ser pressionados.
     NotAButton = "not_a_button", "O componente citado";
+    /// Só disjuntores e fusíveis seccionáveis podem ser disparados.
+    CannotTrip = "cannot_trip", "O componente citado";
 
     // Edição
     /// Outro componente já tem o rótulo.

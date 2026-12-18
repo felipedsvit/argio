@@ -36,7 +36,7 @@ fn set(text: &str) -> BTreeSet<ComponentId> {
 }
 
 fn hold(text: &str) -> Action {
-    Action::Hold(set(text))
+    Action::Hold { pressed: set(text), tripped: BTreeSet::new() }
 }
 
 fn active(project: &Project<fn() -> Uuid>) -> BTreeSet<ComponentId> {

@@ -158,7 +158,7 @@ Perfil: PROTEÇÃO e MANOBRA.
 | C02-08 | Seccionadora | III | `switch.disconnector.iii` | 1, 2, 3, 4, 5, 6 | aberta ou fechada, mantida | 3 polo(s) | T, P | Proposto |
 | C02-09 | Seccionadora | IN | `switch.disconnector.in` | 1, 2, N, N′ | aberta ou fechada, mantida | 2 polo(s) | T, P | Proposto |
 | C02-10 | Seccionadora | IIIN | `switch.disconnector.iiin` | 1, 2, 3, 4, 5, 6, N, N′ | aberta ou fechada, mantida | 4 polo(s) | T, P | Proposto |
-| C02-11 | Fusível seccionável | I | `protection.fuse_disconnector.i` | 1, 2 | aberta em repouso; manobra mantida; a pessoa indica a atuação do fusível com Shift, e o rearme a deixa aberta | 1 polo(s) | P | Implementado |
+| C02-11 | Fusível seccionável | I | `protection.fuse_disconnector.i` | 1, 2 | aberta em repouso; manobra mantida; a pessoa indica a atuação do fusível com Shift, ou por `:tripped` no CLI e `tripped` no MCP, e o rearme a deixa aberta | 1 polo(s) | P | Implementado |
 | C02-12 | Fusível seccionável | II | `protection.fuse_disconnector.ii` | 1, 2, 3, 4 | manobra mantida e atuação do fusível | 2 polo(s) | T, P | Proposto |
 | C02-13 | Fusível seccionável | III | `protection.fuse_disconnector.iii` | 1, 2, 3, 4, 5, 6 | manobra mantida e atuação do fusível | 3 polo(s) | T, P | Proposto |
 | C02-14 | Fusível seccionável | IN | `protection.fuse_disconnector.in` | 1, 2, N, N′ | manobra mantida e atuação do fusível | 2 polo(s) | T, P | Proposto |
@@ -170,7 +170,7 @@ Perfil: PROTEÇÃO e MANOBRA.
 
 | ID | Componente | Variação | Chave | Terminais | Simulação | Esquema | Bloqueio | Situação |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| C03-01 | Disjuntor termomagnético | I | `protection.mcb.i` | 1, 2 | desligado em repouso; ligado depois de acionado; a pessoa o dispara com Shift, e o rearme o deixa desligado | 1 polo(s); curva e corrente no rótulo | P | Implementado |
+| C03-01 | Disjuntor termomagnético | I | `protection.mcb.i` | 1, 2 | desligado em repouso; ligado depois de acionado; a pessoa o dispara com Shift, por `:tripped` no CLI ou `tripped` no MCP, e o rearme o deixa desligado | 1 polo(s); curva e corrente no rótulo | P | Implementado |
 | C03-02 | Disjuntor termomagnético | II | `protection.mcb.ii` | 1, 2, 3, 4 | ligado, desligado ou disparado | 2 polo(s); curva e corrente no rótulo | T, P | Proposto |
 | C03-03 | Disjuntor termomagnético | III | `protection.mcb.iii` | 1, 2, 3, 4, 5, 6 | ligado, desligado ou disparado | 3 polo(s); curva e corrente no rótulo | T, P | Proposto |
 | C03-04 | Disjuntor termomagnético | IN | `protection.mcb.in` | 1, 2, N, N′ | ligado, desligado ou disparado | 2 polo(s); curva e corrente no rótulo | T, P | Proposto |
@@ -178,7 +178,7 @@ Perfil: PROTEÇÃO e MANOBRA.
 | C03-06 | Dispositivo diferencial residual | IN | `protection.rcd.in` | 1, 2, N, N′ | disparo simulado pela pessoa | sensibilidade no rótulo | T, P | Proposto |
 | C03-07 | Dispositivo diferencial residual | IIIN | `protection.rcd.iiin` | 1, 2, 3, 4, 5, 6, N, N′ | disparo simulado pela pessoa | sensibilidade no rótulo | T, P | Proposto |
 | C03-08 | Relé térmico | Relé térmico | `protection.overload` | 1, 2, 3, 4, 5, 6, 95, 96, 97, 98 | disparo muda 95-96 (NF) e 97-98 (NA) | elemento térmico e contatos auxiliares | T, P | A definir |
-| C03-09 | Disjuntor-motor | I | `protection.motor_breaker.i` | 1, 2 | desligado em repouso; ligado depois de acionado; a pessoa o dispara com Shift, e o rearme o deixa desligado | faixa de ajuste no rótulo | P | Implementado |
+| C03-09 | Disjuntor-motor | I | `protection.motor_breaker.i` | 1, 2 | desligado em repouso; ligado depois de acionado; a pessoa o dispara com Shift, por `:tripped` no CLI ou `tripped` no MCP, e o rearme o deixa desligado | faixa de ajuste no rótulo | P | Implementado |
 | C03-10 | Disjuntor-motor | II | `protection.motor_breaker.ii` | 1, 2, 3, 4 | ligado, desligado ou disparado | faixa de ajuste no rótulo | T, P | Proposto |
 | C03-11 | Disjuntor-motor | III | `protection.motor_breaker.iii` | 1, 2, 3, 4, 5, 6 | ligado, desligado ou disparado | faixa de ajuste no rótulo | T, P | Proposto |
 | C03-12 | Disjuntor-motor | IN | `protection.motor_breaker.in` | 1, 2, N, N′ | ligado, desligado ou disparado | faixa de ajuste no rótulo | T, P | Proposto |

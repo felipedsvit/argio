@@ -182,9 +182,12 @@ impl<F: FnMut() -> Uuid> Project<F> {
                 }
             }
             Action::ReleaseUnlocked => self.act(Held::release_unlocked)?,
-            Action::Hold(buttons) => {
-                self.require_buttons(buttons)?;
-                self.act(|held| held.hold(buttons))?;
+            Action::Hold { pressed, tripped } => {
+                self.require_buttons(pressed.iter().chain(tripped))?;
+                if let Some(id) = tripped.iter().find(|id| !self.trips(id)) {
+                    return Err(ActionError::CannotTrip(id.clone()));
+                }
+                self.act(|held| held.hold(pressed, tripped))?;
             }
         }
         Ok(Selection::default())

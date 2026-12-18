@@ -10,7 +10,7 @@ mod text;
 use argio_app::Project;
 use argio_app::files;
 use argio_app::model::CheckedDocument;
-use argio_tools::{Code, Operation, Problem, catalog, check, describe, edit, simulate};
+use argio_tools::{Code, Moment, Operation, Problem, catalog, check, describe, edit, simulate};
 use clap::{Parser, Subcommand};
 use serde::Serialize;
 use std::io::{self, Read, Write};
@@ -57,7 +57,9 @@ enum Command {
     Simulate {
         /// Project file.
         file: PathBuf,
-        /// All buttons held down at each moment, such as `S1` or `S0,S1`. Use `-` for none.
+        /// All buttons held down at each moment, such as `S1` or `S0,S1`. Use `-` for none. Add
+        /// `:tripped` to a breaker or fuse-disconnector to trip it, as in `Q1:tripped` or
+        /// `S1,Q1:tripped`.
         events: Vec<String>,
     },
     /// Apply a list of operations, all or none, and save.
@@ -96,8 +98,8 @@ fn main() -> ExitCode {
             Output { json }.show(&report, report.ready)
         }),
         Command::Simulate { file, events } => open(&file).and_then(|(document, _)| {
-            let events: Vec<_> = events.iter().map(|event| buttons(event)).collect();
-            let simulated = simulate(&document, &events)?;
+            let moments: Vec<_> = events.iter().map(|event| moment(event)).collect();
+            let simulated = simulate(&document, &moments)?;
             Output { json }.show(&simulated, simulated.problems.is_empty())
         }),
         Command::Edit { file, ops, create } => {
@@ -154,12 +156,23 @@ fn open(path: &Path) -> Result<(CheckedDocument, files::ProjectFile), Problem> {
     files::open(path).map_err(|error| Problem::open(&error))
 }
 
-/// `S0,S1` são dois botões pressionados ao mesmo tempo, e `-` é nenhum.
-fn buttons(event: &str) -> Vec<String> {
+/// Texto que, depois de um rótulo, indica a proteção disparada.
+const TRIPPED: &str = ":tripped";
+
+/// `S0,S1` são dois botões acionados ao mesmo tempo, `Q1:tripped` é uma proteção disparada, e `-` é
+/// nada.
+fn moment(event: &str) -> Moment {
+    let mut moment = Moment::default();
     if event == "-" {
-        return vec![];
+        return moment;
     }
-    event.split(',').map(|label| label.trim().to_owned()).collect()
+    for label in event.split(',').map(str::trim) {
+        match label.strip_suffix(TRIPPED) {
+            Some(label) => moment.tripped.push(label.trim_end().to_owned()),
+            None => moment.held.push(label.to_owned()),
+        }
+    }
+    moment
 }
 
 fn change(path: &Path, operations: &Path, create: bool) -> Result<argio_tools::Changed, Problem> {

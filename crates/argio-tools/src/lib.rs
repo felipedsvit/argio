@@ -20,6 +20,6 @@ pub use edit::{Changed, MAX_OPERATIONS, Operation, edit};
 pub use folder::Desk;
 pub use problem::{Element, Problem};
 pub use query::{
-    Component, Description, Kind, Net, Report, Simulated, State, catalog, check, describe,
+    Component, Description, Kind, Moment, Net, Report, Simulated, State, catalog, check, describe,
     problems, simulate,
 };

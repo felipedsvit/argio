@@ -161,7 +161,7 @@ A aplicação mantém, para cada botão, o conjunto de origens ativas (ponteiro,
 
 - **Trava** — Um clique ou tecla comum em um botão travado desfaz a trava. Ele continua pressionado enquanto alguma origem o mantiver.
 - **Fim por diagnóstico** — Um curto, uma série ou uma oscilação encerra a simulação e libera a edição na própria ação. Soltar um botão depois disso não tem efeito nem gera erro. Pressioná-lo sem simulação é recusado.
-- **Conjunto de botões** — `Action::Hold` define todos os botões pressionados em um único evento. Serve à linha de comando e ao MCP, que não têm ponteiro nem teclado.
+- **Conjunto de botões** — `Action::Hold` define, em um único evento, todos os botões acionados e todas as proteções disparadas. Serve à linha de comando e ao MCP, que não têm ponteiro nem teclado. Uma proteção em ambas as listas vale como disparada, e um botão que não admite disparo é recusado com `ActionError::CannotTrip`, sem mudar nada.
 
 **Edições** — O módulo `editor` expõe `enum Edit`, com uma variante por operação, e `Editor`, que reúne o documento e o histórico. Cada `Edit` é planejado em um rascunho, que guarda só as diferenças e gera um único `Change`.
 
@@ -584,13 +584,13 @@ Se aparecer um aviso de segurança ou a versão for retirada antes da data, perm
 | `argio catalog` | Lista tipos, terminais e papéis. |
 | `argio describe <arquivo>` | Descreve componentes, vínculos e o que está ligado a quê, sem coordenadas. |
 | `argio check <arquivo>` | Informa os impedimentos e os avisos. |
-| `argio simulate <arquivo> <evento>...` | Aplica os eventos e mostra o estado estável após cada um. Um evento lista os botões pressionados: `S1`, `S0,S1` ou `-` para nenhum. |
+| `argio simulate <arquivo> <evento>...` | Aplica os eventos e mostra o estado estável após cada um. Um evento lista os botões pressionados: `S1`, `S0,S1` ou `-` para nenhum. `:tripped` depois do rótulo dispara uma proteção, como em `Q1:tripped`; no evento seguinte sem ela, a proteção é rearmada ainda aberta. Um rótulo que termina em `:tripped` não pode ser escrito aqui. |
 | `argio edit <arquivo> --ops <arquivo>` | Aplica um lote de operações em JSON e salva. `-` lê da entrada padrão, e `--create` começa um projeto novo. |
 | `argio mcp [--folder <pasta>] [--write]` | Inicia o servidor MCP sobre os arquivos da pasta. Sem `--folder`, sobre o projeto aberto na janela ([ADR-015](#adr-015--assistente-no-projeto-aberto-na-janela)). |
 
 - **Saída** — Texto por padrão e JSON com `--json`. Códigos de saída: 0 para sucesso, 1 para problema no circuito e 2 para falha de uso, leitura ou gravação. O JSON usa tipos próprios de `argio-tools`, para que uma mudança interna não altere o contrato. Com `--json`, uma falha também sai em JSON, no campo `error`. Um erro de digitação do comando sai sempre em texto.
 - **Diagnósticos** — Cada variante de `Blocker`, `Warning`, `Halt` e dos erros de edição tem um código fixo em texto, como `unlinked_contact`, acompanhado dos identificadores e rótulos. O código não é traduzido.
-- **Ferramentas MCP** — Com `--folder`, são `catalog`, `list`, `new`, `open`, `describe`, `edit`, `undo`, `redo`, `check`, `simulate` e `save`: as mesmas funções dos comandos, sobre um projeto ativo mantido em memória. Elas ficam em `argio-tools`, sem depender do protocolo, e o esquema de cada uma é gerado a partir dos tipos.
+- **Ferramentas MCP** — Com `--folder`, são `catalog`, `list`, `new`, `open`, `describe`, `edit`, `undo`, `redo`, `check`, `simulate` e `save`: as mesmas funções dos comandos, sobre um projeto ativo mantido em memória. `simulate` aceita, além de `events`, a lista opcional `tripped`, com uma lista de rótulos por evento, como `events`. Os campos novos só acrescentam: pedidos antigos continuam valendo. Elas ficam em `argio-tools`, sem depender do protocolo, e o esquema de cada uma é gerado a partir dos tipos.
 - **Edição** — Um pedido leva uma lista de até 1.000 operações (`insert`, `connect`, `disconnect`, `remove`, `rename`, `link`, `move`, `rotate` e `arrange`), aplicadas como uma única etapa do histórico ou recusadas em conjunto, com a posição da operação inválida. Um terminal é escrito como `K1.A1`. Sem posição informada, o componente é colocado e os fios são traçados automaticamente no fim do lote. Uma posição pedida depois, no mesmo lote, vale mais que a automática. Remover um componente mantém ligado entre si o que passava pelos terminais dele.
 - **Versão** — `describe` e cada mudança devolvem a versão do desenho. `edit`, `undo` e `redo` precisam recebê-la de volta e são recusados com `stale_version` se o desenho já mudou. Um projeto aberto de novo tem outra versão, mesmo com o conteúdo igual.
 - **Desistência** — Uma chamada cancelada pelo assistente antes de começar não é executada. A que já começou vai até o fim.
@@ -631,7 +631,7 @@ Se aparecer um aviso de segurança ou a versão for retirada antes da data, perm
 - **Recusar ou desconectar** — Encerra a conexão e impede novos pedidos até a pessoa marcar de novo *Aceitar assistentes*, no menu *Assistente*. Assim, o assistente não insiste. O menu também permite desligar a conexão antes de qualquer pedido.
 - **Um por vez** — Enquanto um está conectado, outro é recusado. A janela mostra o nome dele e o botão *Desconectar*.
 - **Execução** — As threads da conversa só entregam o pedido e acordam a interface. Ela o executa no quadro seguinte, inclusive com a janela minimizada, por `Project::perform` ou `Project::batch`, como um gesto da pessoa.
-- **Ferramentas** — `catalog`, `describe`, `edit`, `undo`, `redo`, `check`, `press` e `stop`, e `save` com `--write`. Criar e abrir projetos continua sendo da pessoa.
+- **Ferramentas** — `catalog`, `describe`, `edit`, `undo`, `redo`, `check`, `press` e `stop`, e `save` com `--write`. Criar e abrir projetos continua sendo da pessoa. `press` aceita, além de `buttons`, a lista opcional `tripped` com as proteções que ficam disparadas. Uma janela de versão anterior recusa esse campo com `invalid_arguments`.
 
 **Para não atrapalhar a pessoa**
 

@@ -211,6 +211,7 @@ problem.simulation_running = Detenga la simulación para modificar el dibujo.
 problem.simulation_not_running = La simulación no está en marcha.
 problem.simulation_in_use = La simulación está en uso por la persona en la ventana.
 problem.not_a_button = Solo se pueden accionar los pulsadores.
+problem.cannot_trip = Solo se pueden disparar los disyuntores y los fusibles seccionables.
 problem.label_in_use = Otro componente ya tiene esta etiqueta.
 problem.invalid_label = La etiqueta debe tener de 1 a 64 caracteres, sin espacios en los extremos.
 problem.invalid_rotation = La rotación debe ser de 0, 90, 180 o 270 grados.

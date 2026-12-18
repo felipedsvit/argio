@@ -43,11 +43,20 @@ pub enum Action {
     Trip(ComponentId),
     /// Solta, em um único evento, todos os botões não travados. Usada quando a janela perde o foco.
     ReleaseUnlocked,
-    /// Deixa pressionados exatamente estes botões, em um único evento.
+    /// Deixa acionados exatamente estes botões e disparadas exatamente estas proteções, em um
+    /// único evento.
     ///
     /// Destina-se a quem não tem ponteiro nem teclado, como a linha de comando. Os botões ficam
-    /// travados.
-    Hold(BTreeSet<ComponentId>),
+    /// travados. Uma proteção disparada fica aberta e não conta como acionada: se também estiver
+    /// em `pressed`, vale o disparo. Só admite disparo quem tem [`Actuator::trips`].
+    ///
+    /// [`Actuator::trips`]: crate::model::Actuator::trips
+    Hold {
+        /// Botões acionados.
+        pressed: BTreeSet<ComponentId>,
+        /// Proteções disparadas.
+        tripped: BTreeSet<ComponentId>,
+    },
 }
 
 /// Motivo pelo qual uma ação não foi concluída.
@@ -66,6 +75,9 @@ pub enum ActionError {
     /// O componente não existe ou não é um botão.
     #[error("component {0} is not a button")]
     NotAButton(ComponentId),
+    /// O componente é um botão, mas não admite disparo.
+    #[error("component {0} cannot be tripped")]
+    CannotTrip(ComponentId),
     /// O esquema tem impedimentos e a simulação não começou.
     #[error("the schematic is not ready to be simulated")]
     Blocked(Vec<Blocker>),

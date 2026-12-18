@@ -39,10 +39,14 @@ impl Held {
         self.origins.clear();
     }
 
-    pub(crate) fn hold(&mut self, buttons: &BTreeSet<ComponentId>) {
+    pub(crate) fn hold(
+        &mut self,
+        pressed: &BTreeSet<ComponentId>,
+        tripped: &BTreeSet<ComponentId>,
+    ) {
         self.origins.clear();
-        self.locked.clone_from(buttons);
-        self.tripped.retain(|id| !buttons.contains(id));
+        self.locked = pressed.difference(tripped).cloned().collect();
+        self.tripped.clone_from(tripped);
     }
 
     fn pressed(&self) -> BTreeSet<ComponentId> {

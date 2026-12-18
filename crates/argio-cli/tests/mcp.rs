@@ -81,6 +81,46 @@ fn ca_32_circuit_should_be_built_fixed_and_saved_over_the_protocol() {
     assert_eq!(checked.status.code(), Some(0));
 }
 
+/// Um disjuntor é ligado, disparado, rearmado aberto e ligado de novo, só pelo protocolo.
+#[test]
+fn ca_56_breaker_should_be_tripped_over_the_protocol() {
+    let folder = Folder::new();
+    let mut client = client(&folder, &[]);
+    let empty = client.ok("describe", json!({}));
+    let operations = json!([
+        { "op": "insert", "type": "source.dc2", "label": "G1" },
+        { "op": "insert", "type": "protection.mcb.i", "label": "Q1" },
+        { "op": "insert", "type": "button.momentary.no", "label": "S1" },
+        { "op": "insert", "type": "lamp.pilot", "label": "H1" },
+        { "op": "connect", "from": "G1.+", "to": "Q1.1" },
+        { "op": "connect", "from": "Q1.2", "to": "S1.1" },
+        { "op": "connect", "from": "S1.2", "to": "H1.X1" },
+        { "op": "connect", "from": "H1.X2", "to": "G1.-" },
+    ]);
+    client.ok("edit", json!({ "version": empty["version"], "operations": operations }));
+    let events =
+        json!({ "events": [["Q1", "S1"], ["S1"], ["S1"], ["Q1", "S1"]], "tripped": [[], ["Q1"]] });
+    let result = client.ok("simulate", events);
+    let shown = |name: &str| -> Value {
+        let states = result["states"].as_array().unwrap();
+        // As listas vazias de `tripped` não saem.
+        states.iter().map(|state| state.get(name).cloned().unwrap_or(json!([]))).collect()
+    };
+    assert_eq!(shown("lit"), json!([[], ["H1"], [], [], ["H1"]]));
+    assert_eq!(shown("tripped"), json!([[], [], ["Q1"], [], []]));
+    assert_eq!(result["problems"], json!([]));
+
+    let refused = client.ok("simulate", json!({ "events": [["S1"]], "tripped": [["S1"]] }));
+    assert_eq!(refused["problems"][0]["code"], "cannot_trip");
+    assert_eq!(refused["problems"][0]["elements"][0]["label"], "S1");
+    assert_eq!(
+        client.refusal("simulate", json!({ "events": [[]], "tripped": [["H1"]] })),
+        "not_a_button"
+    );
+    let longer = json!({ "events": [[]], "tripped": [[], ["Q1"]] });
+    assert_eq!(client.refusal("simulate", longer), "invalid_arguments");
+}
+
 /// Os links simbólicos e os demais caminhos são testados em `argio-tools`.
 #[test]
 fn ca_33_refusals_should_reach_the_assistant_with_the_reason() {

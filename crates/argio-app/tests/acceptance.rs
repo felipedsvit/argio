@@ -452,6 +452,38 @@ fn ca_56_tripped_protection_should_stay_open_until_reset() {
     assert_eq!((lit(&project), tripped(&project)), ("h1".to_owned(), String::new()));
 }
 
+/// `Hold` define, em um único evento, o que está acionado e o que está disparado.
+#[test]
+fn ca_56_hold_should_set_pressed_and_tripped_in_one_event() {
+    let circuit = schematic(
+        &[SOURCE, ("q1", "protection.mcb.i", ""), ("s1", PUSH, ""), ("h1", LAMP, "")],
+        &["v.+ q1.1", "q1.2 s1.1", "s1.2 h1.X1", "h1.X2 v.-"],
+    );
+    let hold = |pressed: &str, tripped: &str| Action::Hold {
+        pressed: ids(pressed).into_iter().collect(),
+        tripped: ids(tripped).into_iter().collect(),
+    };
+    let tripped = |project: &Project<fn() -> Uuid>| {
+        let simulation = project.simulation().expect("a simulação deveria continuar");
+        simulation.tripped().iter().map(ComponentId::as_str).collect::<Vec<_>>().join(" ")
+    };
+    let mut project = perform(&circuit, &[hold("q1 s1", "")]);
+    assert_eq!((lit(&project), tripped(&project)), ("h1".to_owned(), String::new()));
+    project.perform(&hold("s1", "q1")).unwrap();
+    assert_eq!((lit(&project), tripped(&project)), (String::new(), "q1".to_owned()));
+    project.perform(&hold("s1", "")).unwrap();
+    assert_eq!((lit(&project), tripped(&project)), (String::new(), String::new()));
+    // Na lista dos dois, vale o disparo.
+    project.perform(&hold("q1 s1", "q1")).unwrap();
+    assert_eq!((lit(&project), tripped(&project)), (String::new(), "q1".to_owned()));
+    // Só quem admite disparo pode ser disparado, e a recusa não deixa nada pela metade.
+    let refused = project.perform(&hold("q1 s1", "s1")).unwrap_err();
+    assert_eq!(refused, ActionError::CannotTrip(cid("s1")));
+    assert_eq!(tripped(&project), "q1");
+    let lamp = project.perform(&hold("", "h1")).unwrap_err();
+    assert_eq!(lamp, ActionError::NotAButton(cid("h1")));
+}
+
 #[test]
 fn loose_junction_should_warn_without_blocking() {
     let text = SEAL.replacen(

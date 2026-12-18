@@ -1,5 +1,7 @@
 use crate::edit::{Changed, Operation, edit};
-use crate::query::{Description, State, buttons, catalog, check, describe, problems, simulate};
+use crate::query::{
+    Description, Moment, State, buttons, catalog, check, describe, problems, simulate,
+};
 use crate::{Code, Problem};
 use argio_app::{Action, Project, Version};
 use schemars::{JsonSchema, schema_for};
@@ -57,6 +59,36 @@ pub struct Simulate {
     /// One list per event, with the labels of ALL buttons held down at that moment. An empty list
     /// releases them all. Example: `[["S1"], [], ["S0"]]`.
     pub events: Vec<Vec<String>>,
+    /// Optional. One list per event, like `events`, with the labels of ALL breakers and
+    /// fuse-disconnectors tripped at that moment. A tripped device is open, and is reset still open
+    /// at the first event that leaves it out of this list and out of `events`. A device listed in
+    /// both counts as tripped. Missing lists at the end mean none. Example, a breaker that is
+    /// switched on, tripped, reset and switched on again: `events: [["Q1"], [], [], ["Q1"]]`,
+    /// `tripped: [[], ["Q1"]]`.
+    #[serde(default)]
+    pub tripped: Vec<Vec<String>>,
+}
+
+impl Simulate {
+    /// Junta cada evento ao que foi disparado nele.
+    ///
+    /// # Errors
+    ///
+    /// [`Problem`] se `tripped` tiver mais listas que `events`.
+    pub fn moments(&self) -> Result<Vec<Moment>, Problem> {
+        if self.tripped.len() > self.events.len() {
+            return Err(Problem::new(
+                Code::InvalidArguments,
+                "tripped has more lists than events; use one list per event",
+            ));
+        }
+        let none = std::iter::repeat(&[][..]);
+        let tripped = self.tripped.iter().map(Vec::as_slice).chain(none);
+        let moments = self.events.iter().zip(tripped);
+        Ok(moments
+            .map(|(held, tripped)| Moment { held: held.clone(), tripped: tripped.to_vec() })
+            .collect())
+    }
 }
 
 /// Argumentos de `edit`.
@@ -83,6 +115,11 @@ pub struct AtVersion {
 pub struct Press {
     /// Labels of ALL buttons to keep held down. An empty list releases them all.
     pub buttons: Vec<String>,
+    /// Optional. Labels of ALL breakers and fuse-disconnectors to keep tripped. A tripped device is
+    /// open; leaving it out of `tripped` and `buttons` resets it still open. A device listed in
+    /// both counts as tripped.
+    #[serde(default)]
+    pub tripped: Vec<String>,
 }
 
 /// Argumentos de `new`.
@@ -320,7 +357,7 @@ impl Assistant {
                 })
             }
             Request::Check => value(&check(&document)),
-            Request::Simulate(Simulate { events }) => value(&simulate(&document, events)?),
+            Request::Simulate(arguments) => value(&simulate(&document, &arguments.moments()?)?),
             Request::Edit(EditDrawing { version, operations }) => {
                 require(project, version)?;
                 let before = project.version();
@@ -358,7 +395,7 @@ impl Assistant {
                 self.undone.remove(&before);
                 value(&Changed::of(project, vec![]))
             }
-            Request::Press(Press { buttons: labels }) => self.press(project, labels),
+            Request::Press(Press { buttons: held, tripped }) => self.press(project, held, tripped),
             Request::Stop => {
                 self.require_own_simulation(project)?;
                 perform(project, &Action::Stop)?;
@@ -373,10 +410,11 @@ impl Assistant {
     fn press<F: FnMut() -> Uuid>(
         &mut self,
         project: &mut Project<F>,
-        labels: &[String],
+        held: &[String],
+        tripped: &[String],
     ) -> Result<Value, Problem> {
         let document = project.editor().document().clone();
-        let buttons = buttons(&document, labels)?;
+        let (pressed, tripped) = (buttons(&document, held)?, buttons(&document, tripped)?);
         if project.simulation().is_some() {
             self.require_own_simulation(project)?;
         }
@@ -385,7 +423,7 @@ impl Assistant {
             result = project.perform(&Action::Start);
             self.simulating = current_simulation(project);
         }
-        let result = result.and_then(|_| project.perform(&Action::Hold(buttons)));
+        let result = result.and_then(|_| project.perform(&Action::Hold { pressed, tripped }));
         let problems = result.err().map(|error| problems(&document, &error)).unwrap_or_default();
         let state = project.simulation().map(|simulation| State::of(&document, simulation));
         Ok(json!({ "running": state.is_some(), "state": state, "problems": problems }))

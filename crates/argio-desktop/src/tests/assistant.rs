@@ -177,6 +177,40 @@ fn ca_36_assistant_should_build_and_operate_the_circuit_in_the_open_window() {
     assert_eq!(screen.document().components().len(), 6);
 }
 
+/// O assistente dispara o disjuntor na janela aberta, e a pessoa vê o texto e o estado.
+#[test]
+fn ca_56_assistant_should_trip_a_breaker_in_the_open_window() {
+    let (mut screen, mut outside) = connected(Screen::empty(), false);
+    let operations = json!([
+        { "op": "insert", "type": "source.dc2", "label": "G1" },
+        { "op": "insert", "type": "protection.mcb.i", "label": "Q1" },
+        { "op": "insert", "type": "button.momentary.no", "label": "S1" },
+        { "op": "insert", "type": "lamp.pilot", "label": "H1" },
+        { "op": "connect", "from": "G1.+", "to": "Q1.1" },
+        { "op": "connect", "from": "Q1.2", "to": "S1.1" },
+        { "op": "connect", "from": "S1.2", "to": "H1.X1" },
+        { "op": "connect", "from": "H1.X2", "to": "G1.-" },
+    ]);
+    outside.edit(&mut screen, &operations).unwrap();
+    let hold =
+        |buttons: &[&str], tripped: &[&str]| json!({ "buttons": buttons, "tripped": tripped });
+    outside.call(&mut screen, "press", hold(&["Q1", "S1"], &[])).unwrap();
+    assert_eq!(screen.active(), labels(&["H1"]));
+    let answer = outside.call(&mut screen, "press", hold(&["S1"], &["Q1"])).unwrap();
+    assert_eq!(answer["state"]["tripped"], json!(["Q1"]));
+    assert_eq!(screen.active(), labels(&[]));
+    assert!(screen.shows("disparado"));
+    outside.call(&mut screen, "press", hold(&["S1"], &[])).unwrap();
+    assert!(!screen.shows("disparado"));
+    assert_eq!(screen.active(), labels(&[]));
+    outside.call(&mut screen, "press", hold(&["Q1", "S1"], &[])).unwrap();
+    assert_eq!(screen.active(), labels(&["H1"]));
+    // Um botão comum não dispara: o pedido não muda o que a pessoa vê.
+    let answer = outside.call(&mut screen, "press", hold(&["Q1"], &["S1"])).unwrap();
+    assert_eq!(answer["problems"][0]["code"], "cannot_trip");
+    assert_eq!(screen.active(), labels(&["H1"]));
+}
+
 #[test]
 fn ca_37_nothing_should_happen_without_permission() {
     let mut screen = Screen::seal();

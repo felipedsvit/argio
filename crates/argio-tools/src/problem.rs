@@ -154,6 +154,10 @@ impl Problem {
             ActionError::NotAButton(id) => {
                 Self::new(Code::NotAButton, "only buttons can be pressed").about(document, [id])
             }
+            ActionError::CannotTrip(id) => {
+                Self::new(Code::CannotTrip, "only breakers and fuse-disconnectors can be tripped")
+                    .about(document, [id])
+            }
             ActionError::Blocked(_) => Self::new(
                 Code::NotReady,
                 "the schematic is not ready to be simulated; use check to see why",

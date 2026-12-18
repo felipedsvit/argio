@@ -208,15 +208,27 @@ pub struct Simulated {
     pub warnings: Vec<Problem>,
 }
 
-/// Simula a partir do repouso. Cada evento lista todos os botões pressionados naquele momento.
+/// O que a pessoa faz em um momento da simulação.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Moment {
+    /// Rótulos de TODOS os botões acionados naquele momento.
+    pub held: Vec<String>,
+    /// Rótulos de TODAS as proteções disparadas naquele momento.
+    pub tripped: Vec<String>,
+}
+
+/// Simula a partir do repouso. Cada momento lista todos os botões acionados e todas as proteções
+/// disparadas.
 ///
 /// # Errors
 ///
-/// [`Problem`] se um evento citar algo que não existe ou não é um botão.
-pub fn simulate(document: &CheckedDocument, events: &[Vec<String>]) -> Result<Simulated, Problem> {
-    let events =
-        events.iter().map(|event| buttons(document, event)).collect::<Result<Vec<_>, _>>()?;
-    Ok(run(document, &events))
+/// [`Problem`] se um momento citar algo que não existe, não é um botão ou não admite disparo.
+pub fn simulate(document: &CheckedDocument, moments: &[Moment]) -> Result<Simulated, Problem> {
+    let moments = moments
+        .iter()
+        .map(|moment| Ok((buttons(document, &moment.held)?, buttons(document, &moment.tripped)?)))
+        .collect::<Result<Vec<_>, Problem>>()?;
+    Ok(run(document, &moments))
 }
 
 /// Converte rótulos em botões do documento.
@@ -237,10 +249,16 @@ pub(crate) fn buttons(
 }
 
 /// Executa em um projeto à parte, para não afetar a simulação que o usuário estiver vendo.
-fn run(document: &CheckedDocument, events: &[BTreeSet<ComponentId>]) -> Simulated {
+fn run(
+    document: &CheckedDocument,
+    moments: &[(BTreeSet<ComponentId>, BTreeSet<ComponentId>)],
+) -> Simulated {
     let mut project = Project::new(document.clone(), Uuid::nil);
     let mut result = Simulated { states: vec![], problems: vec![], warnings: vec![] };
-    let holds = events.iter().map(|buttons| Action::Hold(buttons.clone()));
+    let holds = moments.iter().map(|(pressed, tripped)| Action::Hold {
+        pressed: pressed.clone(),
+        tripped: tripped.clone(),
+    });
     for action in std::iter::once(Action::Start).chain(holds) {
         if let Err(error) = project.perform(&action) {
             result.problems = problems(document, &error);
