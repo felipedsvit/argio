@@ -359,6 +359,8 @@ fn precedence(role: ElectricalRole) -> u8 {
         ElectricalRole::Sounder { .. } => 6,
         ElectricalRole::Resistor { .. } => 7,
         ElectricalRole::Emitter { .. } => 8,
-        ElectricalRole::Block { .. } | ElectricalRole::Through { .. } => 9,
+        ElectricalRole::Block { .. }
+        | ElectricalRole::Through { .. }
+        | ElectricalRole::Mains { .. } => 9,
     }
 }

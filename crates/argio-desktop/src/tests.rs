@@ -102,6 +102,15 @@ impl Screen {
         screen
     }
 
+    /// Uma janela com a alimentação de corrente alternada, a tomada e o limitador de sobretensão.
+    fn mains() -> Self {
+        let mut screen = Self::empty();
+        let path = screen.path("alternada.aio");
+        fs::write(&path, include_str!("../../../fuzz/seeds/aio-v12-mains.aio")).unwrap();
+        screen.open(path);
+        screen
+    }
+
     /// A partir daqui, a janela pode ser encontrada por assistentes.
     fn welcome_assistants(&mut self) {
         let host = Host::start(&self.path("encontro"), Arc::new(|| ())).unwrap();
@@ -804,6 +813,24 @@ fn ca_59_overload_should_trip_and_reset_with_the_pointer() {
     screen.click(device);
     assert_eq!(screen.active(), labels(&["H1", "H2", "H3", "H4"]));
     assert!(!screen.shows("disparado"));
+}
+
+/// A lâmpada acende entre L e N, e o limitador, quando a sobretensão é indicada com Shift+clique,
+/// leva a fase ao PE: a simulação termina com a explicação em vez de continuar.
+#[test]
+fn ca_66_surge_protector_should_end_the_simulation_with_an_earth_short() {
+    let mut screen = Screen::mains();
+    screen.press("Simular");
+    assert_eq!(screen.active(), labels(&[]));
+    let button = screen.symbol("S1");
+    screen.down(button);
+    assert_eq!(screen.active(), labels(&["H1"]));
+    screen.up(button);
+    let device = screen.symbol("Q1");
+    screen.button(device, true, Modifiers::SHIFT);
+    screen.button(device, false, Modifiers::SHIFT);
+    assert_eq!(screen.active(), None);
+    assert!(screen.shows("Curto com a terra"));
 }
 
 #[test]

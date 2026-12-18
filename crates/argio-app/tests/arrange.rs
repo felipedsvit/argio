@@ -357,3 +357,32 @@ fn drawn_with_its_own_connections(kinds: &[&str], most: usize) {
         assert_readable(editor.document().document());
     }
 }
+
+/// Alimentação de corrente alternada, tomada e limitador de sobretensão: componentes de mais de
+/// dois terminais, ou de um só, que a organização deixa com os soltos e liga pelo roteador.
+#[test]
+fn ca_64_alternating_sources_should_be_drawn_readably() {
+    let cases: [(&str, &[&str]); 3] = [
+        ("source.ac.3lnpe", &["G1.L1 S1.1 Q1.1", "S1.2 H1.X1", "H1.X2 G1.N Q1.N", "G1.PE Q1.PE"]),
+        ("source.ac.ln", &["G1.L S1.1", "S1.2 H1.X1", "H1.X2 G1.N"]),
+        ("source.ac.l", &["G1.L S1.1", "S1.2 H1.X1"]),
+    ];
+    for (source, nets) in cases {
+        let mut parts = vec![("G1", source), ("S1", PUSH), ("H1", LAMP)];
+        if source == "source.ac.3lnpe" {
+            parts.push(("Q1", "protection.spd.in"));
+        }
+        let wanted: Vec<_> = nets.iter().map(|net| (*net).to_owned()).collect();
+        let editor = build(&parts, &wanted);
+        assert_eq!(nets_of(&editor), expected(&wanted), "{source}");
+        assert_readable(editor.document().document());
+    }
+    let socket = ["G1.L X1.L", "G1.N X1.N", "G1.PE X1.PE"];
+    let editor = build(&[("G1", "source.ac.lnpe"), ("X1", "supply.socket")], &socket);
+    assert_eq!(nets_of(&editor), expected(&socket));
+    assert_readable(editor.document().document());
+}
+
+fn nets_of(editor: &Open) -> Nets {
+    nets(editor.document().document())
+}

@@ -940,6 +940,7 @@ fn state_note(
         | ElectricalRole::Resistor { .. }
         | ElectricalRole::Emitter { .. }
         | ElectricalRole::Source { .. }
+        | ElectricalRole::Mains { .. }
         | ElectricalRole::Pole { .. } => None,
     }
 }

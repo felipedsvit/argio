@@ -41,7 +41,9 @@ fn slice_is_empty<T>(slice: &&[T]) -> bool {
 #[must_use]
 pub fn catalog() -> Vec<Kind> {
     let kind = |role: ElectricalRole| match role {
-        ElectricalRole::Source { .. } | ElectricalRole::Pole { .. } => "source",
+        ElectricalRole::Source { .. }
+        | ElectricalRole::Mains { .. }
+        | ElectricalRole::Pole { .. } => "source",
         ElectricalRole::Contact { .. } => "contact",
         ElectricalRole::Button { .. } => "button",
         ElectricalRole::Block { .. } => "block",
@@ -385,7 +387,11 @@ fn run(
         }
         if let Some(simulation) = project.simulation() {
             result.states.push(State::of(document, simulation));
-            result.warnings = simulation.warnings().iter().map(Problem::warning).collect();
+            result.warnings = simulation
+                .warnings()
+                .iter()
+                .map(|warning| Problem::warning(document.document(), warning))
+                .collect();
         }
     }
     result

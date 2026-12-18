@@ -12,13 +12,16 @@ ARGIO_ATUALIZAR=1 cargo test --locked -p argio-tools --lib code
 
 | Código | Significado | Elementos |
 | --- | --- | --- |
-| `missing_source` | O esquema não tem fonte, ou só tem polos avulsos de um sinal. | — |
+| `missing_source` | O esquema não tem fonte completa: faltam polos, ou condutores vivos de corrente alternada. | — |
 | `multiple_sources` | O esquema tem mais de uma fonte de dois polos, ou mistura uma com polos avulsos. | As fontes e os polos |
+| `mixed_supplies` | O esquema mistura alimentação de corrente contínua e de corrente alternada. | As fontes e os polos |
 | `duplicate_label` | Componentes diferentes têm o mesmo rótulo. | Os componentes com o rótulo |
 | `loose_terminal` | Um terminal obrigatório não tem nenhum fio. | O componente, com o terminal |
 | `unlinked_contact` | Um contato não está associado a uma bobina. | O contato |
 | `loose_junction` | Uma junção une menos de dois fios. É um aviso e não impede a simulação. | A junção |
-| `short_circuit` | Os polos da fonte estão ligados entre si. Encerra a simulação. | Os contatos e botões do caminho, se houver |
+| `earth_load` | Uma carga tem um terminal no condutor de proteção (PE) e nunca é alimentada. É um aviso. | A carga |
+| `short_circuit` | Os polos da fonte, ou dois condutores vivos da alimentação, estão ligados. Encerra a simulação. | Os contatos e botões do caminho, se houver |
+| `earth_short` | Um condutor da alimentação está ligado ao condutor de proteção (PE). Encerra a simulação. | Os contatos e botões do caminho, se houver |
 | `loads_in_series` | Há cargas em série, o que o modelo não representa. Encerra a simulação. | As bobinas e lâmpadas em série |
 | `oscillation` | As bobinas não param de alternar, e não há estado estável. Encerra a simulação. | As bobinas que alternam |
 | `limit_reached` | A estabilidade não foi confirmada no limite de passos. Encerra a simulação. | — |

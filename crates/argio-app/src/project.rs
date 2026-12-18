@@ -233,6 +233,7 @@ impl<F: FnMut() -> Uuid> Project<F> {
         match component.and_then(|component| find(&component.kind))?.role {
             ElectricalRole::Button { actuator, .. } => Some(actuator),
             ElectricalRole::Source { .. }
+            | ElectricalRole::Mains { .. }
             | ElectricalRole::Pole { .. }
             | ElectricalRole::Contact { .. }
             | ElectricalRole::Block { .. }

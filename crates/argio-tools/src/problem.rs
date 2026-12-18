@@ -78,8 +78,15 @@ impl Problem {
             Blocker::MissingSource => Self::new(
                 Code::MissingSource,
                 "the schematic has no complete source; insert a source.dc2 or source.battery, \
-                 or a source.dc.plus and a source.dc.minus",
+                 or a source.dc.plus and a source.dc.minus, or an alternating-current source \
+                 with at least two live conductors, such as source.ac.ln",
             ),
+            Blocker::MixedSupplies(ids) => Self::new(
+                Code::MixedSupplies,
+                "direct-current and alternating-current sources cannot be in the same schematic; \
+                 keep one kind",
+            )
+            .about(document, ids),
             Blocker::MultipleSources(ids) => Self::new(
                 Code::MultipleSources,
                 "the schematic must have exactly one source: a two-pole one, or single poles",
@@ -106,12 +113,18 @@ impl Problem {
         }
     }
 
-    pub(crate) fn warning(warning: &Warning) -> Self {
+    pub(crate) fn warning(document: &Document, warning: &Warning) -> Self {
         match warning {
             Warning::LooseJunction(id) => Self {
                 elements: vec![Element::junction(id)],
                 ..Self::new(Code::LooseJunction, "this junction joins fewer than two wires")
             },
+            Warning::EarthLoad(id) => Self::new(
+                Code::EarthLoad,
+                "this load has a terminal on the protective earth (PE) and is never powered; \
+                 connect it between two live conductors",
+            )
+            .about(document, [id]),
         }
     }
 
@@ -119,8 +132,14 @@ impl Problem {
         match halt {
             Halt::Short(ids) => Self::new(
                 Code::ShortCircuit,
-                "the poles of the source are connected through these closed contacts and buttons, \
-                 or only by wires if none is listed",
+                "the poles of the source, or two live conductors, are connected through these closed \
+                 contacts and buttons, or only by wires if none is listed",
+            )
+            .about(document, ids),
+            Halt::EarthShort(ids) => Self::new(
+                Code::EarthShort,
+                "a supply conductor is connected to the protective earth (PE) through these closed \
+                 contacts and buttons, or only by wires if none is listed",
             )
             .about(document, ids),
             Halt::Series(ids) => Self::new(

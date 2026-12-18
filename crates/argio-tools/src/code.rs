@@ -39,10 +39,12 @@ macro_rules! codes {
 
 codes! {
     // Circuito
-    /// O esquema não tem fonte, ou só tem polos avulsos de um sinal.
+    /// O esquema não tem fonte completa: faltam polos, ou condutores vivos de corrente alternada.
     MissingSource = "missing_source", "";
     /// O esquema tem mais de uma fonte de dois polos, ou mistura uma com polos avulsos.
     MultipleSources = "multiple_sources", "As fontes e os polos";
+    /// O esquema mistura alimentação de corrente contínua e de corrente alternada.
+    MixedSupplies = "mixed_supplies", "As fontes e os polos";
     /// Componentes diferentes têm o mesmo rótulo.
     DuplicateLabel = "duplicate_label", "Os componentes com o rótulo";
     /// Um terminal obrigatório não tem nenhum fio.
@@ -51,8 +53,12 @@ codes! {
     UnlinkedContact = "unlinked_contact", "O contato";
     /// Uma junção une menos de dois fios. É um aviso e não impede a simulação.
     LooseJunction = "loose_junction", "A junção";
-    /// Os polos da fonte estão ligados entre si. Encerra a simulação.
+    /// Uma carga tem um terminal no condutor de proteção (PE) e nunca é alimentada. É um aviso.
+    EarthLoad = "earth_load", "A carga";
+    /// Os polos da fonte, ou dois condutores vivos da alimentação, estão ligados. Encerra a simulação.
     ShortCircuit = "short_circuit", "Os contatos e botões do caminho, se houver";
+    /// Um condutor da alimentação está ligado ao condutor de proteção (PE). Encerra a simulação.
+    EarthShort = "earth_short", "Os contatos e botões do caminho, se houver";
     /// Há cargas em série, o que o modelo não representa. Encerra a simulação.
     LoadsInSeries = "loads_in_series", "As bobinas e lâmpadas em série";
     /// As bobinas não param de alternar, e não há estado estável. Encerra a simulação.

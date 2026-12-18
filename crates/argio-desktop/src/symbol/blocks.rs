@@ -1,6 +1,6 @@
 //! Bornes: um círculo ou um quadrado, com um traço até cada conexão.
 
-use argio_app::model::{Pin, ThroughSymbol};
+use argio_app::model::{EARTH, Pin, ThroughSymbol};
 
 use super::pen::Pen;
 
@@ -58,6 +58,27 @@ pub(super) fn through(pen: &Pen<'_>, pins: &[Pin], symbol: ThroughSymbol) {
                 at.thick(&[(0.0, -0.38), (0.0, 0.38)]);
                 at.line(&[(-0.22, 0.38), (0.22, 0.38)]);
             }
+            // A tomada não tem vias, e tem o próprio desenho em `socket`.
+            ThroughSymbol::Socket => {}
         }
+    }
+}
+
+/// Tomada: um encaixe fêmea por condutor, com o PE marcado por um traço, e um tracejado que as
+/// une como um só componente.
+pub(super) fn socket(pen: &Pen<'_>, pins: &[Pin]) {
+    let mut xs = Vec::new();
+    for pin in pins {
+        let x = f32::from(i16::try_from(pin.at.0).unwrap_or(0));
+        xs.push(x);
+        let at = pen.shifted(x);
+        at.line(&[(0.0, 2.0), (0.0, 0.5)]);
+        at.line(&[(-0.45, -0.3), (-0.3, 0.5), (0.3, 0.5), (0.45, -0.3)]);
+        if pin.name == EARTH {
+            at.line(&[(-0.6, -0.55), (0.6, -0.55)]);
+        }
+    }
+    if let (Some(&first), Some(&last)) = (xs.first(), xs.last()) {
+        pen.dashed((first, -1.1), (last, -1.1));
     }
 }

@@ -139,3 +139,22 @@ pub(super) fn overload(pen: &Pen<'_>, columns: &[Column]) {
     }
     join(pen, &[Column { rest: ContactState::Open, ..*first }, *no]);
 }
+
+/// Limitador de sobretensão: um varistor por condutor, cada um entre o terminal e uma barra ligada
+/// ao PE. Com a sobretensão indicada, o varistor conduz e vira um traço cheio.
+pub(super) fn surge(pen: &Pen<'_>, columns: &[Column]) {
+    let (Some(first), Some(last)) = (columns.first(), columns.last()) else { return };
+    for column in columns {
+        let at = pen.shifted(column.x);
+        at.line(&[(0.0, -2.0), (0.0, -0.8)]);
+        at.line(&[(-0.3, -0.8), (0.3, -0.8), (0.3, 0.2), (-0.3, 0.2), (-0.3, -0.8)]);
+        if column.closed {
+            at.thick(&[(0.0, -0.8), (0.0, 0.2)]);
+        } else {
+            at.line(&[(-0.3, 0.2), (0.3, -0.8)]);
+        }
+        at.line(&[(0.0, 0.2), (0.0, 1.0)]);
+    }
+    pen.line(&[(first.x, 1.0), (last.x, 1.0)]);
+    pen.line(&[(0.0, 1.0), (0.0, 2.0)]);
+}

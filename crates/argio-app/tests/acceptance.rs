@@ -1290,3 +1290,282 @@ fn ca_62_contact_linked_to_a_counter_should_be_refused() {
     let document = draft(&[SOURCE, ("p1", "signal.pulse_counter", ""), ("c1", NO, "p1")], &[]);
     assert!(matches!(check(document), Err(CatalogError::NotACoil { .. })));
 }
+
+/// Monta uma alimentação de corrente alternada `g` do tipo dado e as ligações pedidas.
+fn mains(kind: &str, extra: &[Part<'_>], wires: &[&str]) -> CheckedDocument {
+    let mut parts = vec![("g", kind, "")];
+    parts.extend_from_slice(extra);
+    schematic(&parts, wires)
+}
+
+/// O que acende, em ordem, na partida de `document`.
+fn started(document: &CheckedDocument) -> String {
+    let session = Session::start(compile(document).unwrap()).unwrap();
+    session.active().map(ComponentId::as_str).collect::<Vec<_>>().join(" ")
+}
+
+/// Por que a simulação de `document` não parte, ou `None` se parte.
+fn start_halt(document: &CheckedDocument) -> Option<Halt> {
+    Session::start(compile(document).unwrap()).err()
+}
+
+#[test]
+fn ca_64_every_alternating_source_should_light_a_load_between_two_live_conductors() {
+    let cases: &[(&str, &[(&str, &str)])] = &[
+        ("source.ac.ln", &[("L", "N")]),
+        ("source.ac.lnpe", &[("L", "N")]),
+        ("source.ac.3l", &[("L1", "L2"), ("L2", "L3"), ("L1", "L3"), ("L3", "L1")]),
+        ("source.ac.3lpe", &[("L1", "L2"), ("L3", "L2")]),
+        ("source.ac.3ln", &[("L1", "N"), ("L2", "N"), ("L3", "N"), ("N", "L1"), ("L1", "L2")]),
+        ("source.ac.3lnpe", &[("L1", "N"), ("L2", "L3"), ("N", "L3")]),
+    ];
+    for &(kind, pairs) in cases {
+        for &(one, other) in pairs {
+            let first = format!("g.{one} h1.X1");
+            let second = format!("h1.X2 g.{other}");
+            let document = mains(kind, &[("h1", LAMP, "")], &[&first, &second]);
+            assert_eq!(started(&document), "h1", "{kind}: {one}-{other}");
+        }
+    }
+}
+
+#[test]
+fn ca_64_single_conductor_sources_should_be_one_supply_together() {
+    let document = schematic(
+        &[("g1", "source.ac.l", ""), ("g2", "source.ac.n", ""), ("h1", LAMP, "")],
+        &["g1.L h1.X1", "h1.X2 g2.N"],
+    );
+    assert_eq!(started(&document), "h1");
+    // Duas fontes que nomeiam o mesmo condutor são o mesmo ponto.
+    let twice = schematic(
+        &[
+            ("g1", "source.ac.ln", ""),
+            ("g2", "source.ac.ln", ""),
+            ("h1", LAMP, ""),
+            ("h2", LAMP, ""),
+        ],
+        &["g1.L h1.X1", "h1.X2 g1.N", "g2.L h2.X1", "h2.X2 g2.N"],
+    );
+    assert_eq!(started(&twice), "h1 h2");
+}
+
+#[test]
+fn ca_64_a_single_live_conductor_or_earth_alone_should_not_supply_anything() {
+    for kind in ["source.ac.l", "source.ac.n", "source.ac.pe"] {
+        let document = schematic(&[("g", kind, "")], &[]);
+        assert_eq!(compile(&document).err(), Some(vec![Blocker::MissingSource]), "{kind}");
+    }
+    let earth_and_one = schematic(&[("g1", "source.ac.l", ""), ("g2", "source.ac.pe", "")], &[]);
+    assert_eq!(compile(&earth_and_one).err(), Some(vec![Blocker::MissingSource]));
+}
+
+#[test]
+fn ca_64_unwired_conductors_of_a_source_should_not_block_the_simulation() {
+    let document = mains("source.ac.3lnpe", &[("h1", LAMP, "")], &["g.L1 h1.X1", "h1.X2 g.N"]);
+    assert_eq!(started(&document), "h1");
+}
+
+#[test]
+fn ca_64_parallel_loads_on_the_phases_should_not_count_as_series() {
+    let document = mains(
+        "source.ac.3ln",
+        &[("h1", LAMP, ""), ("h2", LAMP, ""), ("h3", LAMP, ""), ("h4", LAMP, "")],
+        &["g.L1 h1.X1 h4.X1", "g.L2 h2.X1", "g.L3 h3.X1", "g.N h1.X2 h2.X2 h3.X2", "h4.X2 g.L2"],
+    );
+    assert_eq!(started(&document), "h1 h2 h3 h4");
+}
+
+#[test]
+fn ca_64_loads_in_series_between_two_conductors_should_still_halt() {
+    let document = mains(
+        "source.ac.ln",
+        &[("h1", LAMP, ""), ("h2", LAMP, "")],
+        &["g.L h1.X1", "h1.X2 h2.X1", "h2.X2 g.N"],
+    );
+    assert_eq!(start_halt(&document), Some(Halt::Series(ids("h1 h2"))));
+}
+
+#[test]
+fn ca_64_relays_and_contacts_should_work_on_alternating_current() {
+    let document = mains(
+        "source.ac.ln",
+        &[("s1", PUSH, ""), ("k1", COIL, ""), ("c1", NO, "k1"), ("h1", LAMP, "")],
+        &["g.L s1.1 c1.1", "s1.2 k1.A1", "k1.A2 g.N", "c1.2 h1.X1", "h1.X2 g.N"],
+    );
+    assert_eq!(run(&document, &[]), Ok(String::new()));
+    assert_eq!(run(&document, &["s1"]), Ok("h1 k1".to_owned()));
+    assert_eq!(run(&document, &["s1", ""]), Ok(String::new()));
+}
+
+#[test]
+fn ca_65_a_load_on_earth_should_not_light_and_should_be_diagnosed() {
+    for (one, other) in [("L", "PE"), ("PE", "N"), ("N", "PE")] {
+        let first = format!("g.{one} h1.X1");
+        let second = format!("h1.X2 g.{other}");
+        let document = mains("source.ac.lnpe", &[("h1", LAMP, "")], &[&first, &second]);
+        assert_eq!(started(&document), "", "{one}-{other}");
+        let warnings = compile(&document).unwrap().warnings().to_vec();
+        assert_eq!(warnings, vec![Warning::EarthLoad(cid("h1"))], "{one}-{other}");
+    }
+    // Uma carga entre L e N, ao lado, continua alimentada e sem aviso.
+    let beside = mains(
+        "source.ac.lnpe",
+        &[("h1", LAMP, ""), ("h2", LAMP, "")],
+        &["g.L h1.X1 h2.X1", "h1.X2 g.PE", "h2.X2 g.N"],
+    );
+    assert_eq!(started(&beside), "h2");
+}
+
+#[test]
+fn ca_65_phase_to_phase_and_phase_to_neutral_wires_should_stop_with_a_short() {
+    let phases = mains("source.ac.3l", &[], &["g.L1 g.L2"]);
+    assert_eq!(start_halt(&phases), Some(Halt::Short(vec![])));
+    let neutral = mains("source.ac.ln", &[], &["g.L g.N"]);
+    assert_eq!(start_halt(&neutral), Some(Halt::Short(vec![])));
+}
+
+#[test]
+fn ca_65_a_closed_button_between_conductors_should_stop_with_the_cause() {
+    let document = mains(
+        "source.ac.3l",
+        &[("s1", PUSH, ""), ("s2", PUSH, "")],
+        &["g.L1 s1.1", "s1.2 s2.1", "s2.2 g.L3"],
+    );
+    let session = Session::start(compile(&document).unwrap()).unwrap();
+    let session = session.press(&held(&["s1"])).unwrap();
+    assert_eq!(session.press(&held(&["s1", "s2"])).err(), Some(Halt::Short(ids("s1 s2"))));
+}
+
+#[test]
+fn ca_65_a_live_conductor_joined_to_earth_should_stop_with_an_earth_short() {
+    let by_wire = mains("source.ac.lnpe", &[], &["g.L g.PE"]);
+    assert_eq!(start_halt(&by_wire), Some(Halt::EarthShort(vec![])));
+    let neutral = mains("source.ac.lnpe", &[], &["g.N g.PE"]);
+    assert_eq!(start_halt(&neutral), Some(Halt::EarthShort(vec![])));
+    let by_button = mains(
+        "source.ac.3lpe",
+        &[("s1", PUSH, ""), ("h1", LAMP, "")],
+        &["g.L1 s1.1 h1.X1", "s1.2 g.PE", "h1.X2 g.L2"],
+    );
+    let session = Session::start(compile(&by_button).unwrap()).unwrap();
+    assert_eq!(session.press(&held(&["s1"])).err(), Some(Halt::EarthShort(ids("s1"))));
+}
+
+#[test]
+fn ca_65_earth_should_be_named_even_when_other_live_conductors_join_the_same_net() {
+    let document = mains("source.ac.lnpe", &[], &["g.L g.N g.PE"]);
+    assert_eq!(start_halt(&document), Some(Halt::EarthShort(vec![])));
+}
+
+#[test]
+fn ca_66_a_surge_protector_should_divert_to_earth_only_when_the_overvoltage_is_indicated() {
+    for (kind, source, lines) in [
+        (
+            "protection.spd.in",
+            "source.ac.lnpe",
+            &["g.L q1.1 h1.X1", "g.N q1.N h1.X2", "g.PE q1.PE"][..],
+        ),
+        (
+            "protection.spd.iiin",
+            "source.ac.3lnpe",
+            &["g.L1 q1.1 h1.X1", "g.L2 q1.3", "g.L3 q1.5", "g.N q1.N h1.X2", "g.PE q1.PE"][..],
+        ),
+    ] {
+        let document = mains(source, &[("q1", kind, ""), ("h1", LAMP, "")], lines);
+        let session = Session::start(compile(&document).unwrap()).unwrap();
+        assert_eq!(session.active().map(ComponentId::as_str).collect::<Vec<_>>(), ["h1"], "{kind}");
+        let tripped = session.act(&held(&[]), &held(&["q1"])).err();
+        assert_eq!(tripped, Some(Halt::EarthShort(ids("q1"))), "{kind}");
+    }
+}
+
+#[test]
+fn ca_66_a_surge_diverted_to_earth_should_end_the_simulation_and_leave_it_editable() {
+    let document = mains(
+        "source.ac.lnpe",
+        &[("q1", "protection.spd.in", ""), ("h1", LAMP, "")],
+        &["g.L q1.1 h1.X1", "g.N q1.N h1.X2", "g.PE q1.PE"],
+    );
+    let mut project = perform(&document, &[]);
+    assert_eq!(lit(&project), "h1");
+    let error = project.perform(&Action::Trip(cid("q1")));
+    assert!(matches!(error, Err(ActionError::Halted(Halt::EarthShort(_)))));
+    assert!(project.simulation().is_none());
+}
+
+#[test]
+fn ca_66_the_socket_should_pass_every_conductor_through() {
+    let document = mains(
+        "source.ac.lnpe",
+        &[("x1", "supply.socket", ""), ("h1", LAMP, "")],
+        &["g.L x1.L", "g.N x1.N", "g.PE x1.PE", "x1.L h1.X1", "h1.X2 x1.N"],
+    );
+    assert_eq!(started(&document), "h1");
+    // Uma carga ligada ao PE da tomada é diagnosticada como uma ligada ao PE da fonte.
+    let earth = mains(
+        "source.ac.lnpe",
+        &[("x1", "supply.socket", ""), ("h1", LAMP, "")],
+        &["g.L x1.L", "g.N x1.N", "g.PE x1.PE", "x1.L h1.X1", "h1.X2 x1.PE"],
+    );
+    assert_eq!(started(&earth), "");
+    assert_eq!(compile(&earth).unwrap().warnings().to_vec(), vec![Warning::EarthLoad(cid("h1"))]);
+}
+
+#[test]
+fn ca_66_direct_and_alternating_current_should_not_mix() {
+    let document = schematic(&[SOURCE, ("g", "source.ac.ln", "")], &[]);
+    let blockers = compile(&document).err().unwrap();
+    assert!(blockers.contains(&Blocker::MixedSupplies(ids("g v"))), "{blockers:?}");
+    let poles = schematic(
+        &[("p", "source.dc.plus", ""), ("m", "source.dc.minus", ""), ("g", "source.ac.l", "")],
+        &[],
+    );
+    let blockers = compile(&poles).err().unwrap();
+    assert!(blockers.contains(&Blocker::MixedSupplies(ids("g m p"))), "{blockers:?}");
+}
+
+#[test]
+fn ca_66_every_path_of_the_surge_protector_should_divert_on_its_own() {
+    /// Tipo do limitador, da alimentação e dos pares terminal e condutor.
+    type Case<'a> = (&'a str, &'a str, &'a [(&'a str, &'a str)]);
+    let cases: [Case<'_>; 2] = [
+        ("protection.spd.in", "source.ac.lnpe", &[("1", "L"), ("N", "N")]),
+        (
+            "protection.spd.iiin",
+            "source.ac.3lnpe",
+            &[("1", "L1"), ("3", "L2"), ("5", "L3"), ("N", "N")],
+        ),
+    ];
+    for (kind, source, paths) in cases {
+        for &(terminal, conductor) in paths {
+            // Só este terminal vai à fonte; os outros ficam em bornes, fora de qualquer condutor.
+            let spares: Vec<&str> =
+                paths.iter().map(|(t, _)| *t).filter(|t| *t != terminal).collect();
+            let names: Vec<String> = (0..spares.len()).map(|n| format!("b{n}")).collect();
+            let mut parts: Vec<Part<'_>> = vec![("q1", kind, "")];
+            parts.extend(names.iter().map(|name| (name.as_str(), "terminal_block.round.2", "")));
+            let mut wires = vec![format!("g.{conductor} q1.{terminal}"), "g.PE q1.PE".to_owned()];
+            for (spare, name) in spares.iter().zip(&names) {
+                wires.push(format!("q1.{spare} {name}.1 {name}.2"));
+            }
+            let lines: Vec<&str> = wires.iter().map(String::as_str).collect();
+            let document = mains(source, &parts, &lines);
+            let session = Session::start(compile(&document).unwrap()).unwrap();
+            let halt = session.act(&held(&[]), &held(&["q1"])).err();
+            assert_eq!(halt, Some(Halt::EarthShort(ids("q1"))), "{kind}: {terminal}");
+        }
+    }
+}
+
+#[test]
+fn ca_65_loads_chained_through_the_earth_should_be_warned_and_not_counted_as_series() {
+    let document = mains(
+        "source.ac.3lpe",
+        &[("h1", LAMP, ""), ("h2", LAMP, ""), ("h3", LAMP, "")],
+        &["g.L1 h1.X1", "h1.X2 h2.X1", "h2.X2 g.PE h3.X1", "h3.X2 g.L2"],
+    );
+    assert_eq!(start_halt(&document), None);
+    assert_eq!(started(&document), "");
+    let warnings = compile(&document).unwrap().warnings().to_vec();
+    assert_eq!(warnings, vec![Warning::EarthLoad(cid("h2")), Warning::EarthLoad(cid("h3"))]);
+}

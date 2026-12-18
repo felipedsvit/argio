@@ -16,8 +16,8 @@ pub mod workspace;
 pub mod model {
     pub use argio_catalog::{
         Actuator, BATTERY, CONDUCTORS, CatalogError, ChangeError, CheckedDocument, ContactState,
-        Definition, Detects, ElectricalRole, Path, Pin, Polarity, SIREN, ThroughSymbol, Timing,
-        body, check, definitions, find, reach, terminals,
+        Definition, Detects, EARTH, ElectricalRole, NEUTRAL, Path, Pin, Polarity, SIREN,
+        ThroughSymbol, Timing, body, check, definitions, find, reach, terminals,
     };
     pub use argio_domain::{
         Change, Choice, Component, ComponentId, Delays, Document, DomainError, Endpoint, Junction,

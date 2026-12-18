@@ -193,6 +193,7 @@ pub fn spoken(component: &Component, state: State, running: &Running, texts: Tex
             | ElectricalRole::Block { .. }
             | ElectricalRole::Through { .. }
             | ElectricalRole::Source { .. }
+            | ElectricalRole::Mains { .. }
             | ElectricalRole::Pole { .. },
         )
         | None => String::new(),

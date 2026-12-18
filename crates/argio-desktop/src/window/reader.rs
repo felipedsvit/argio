@@ -130,6 +130,7 @@ fn changes(
                 ElectricalRole::Button { .. } => 2,
                 ElectricalRole::Contact { .. } => 3,
                 ElectricalRole::Source { .. }
+                | ElectricalRole::Mains { .. }
                 | ElectricalRole::Pole { .. }
                 | ElectricalRole::Block { .. }
                 | ElectricalRole::Through { .. } => 4,

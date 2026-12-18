@@ -67,6 +67,7 @@ pub fn metadata(kind: &TypeKey) -> Option<SymbolMetadata> {
     };
     Some(match role {
         ElectricalRole::Source { .. }
+        | ElectricalRole::Mains { .. }
         | ElectricalRole::Pole { .. }
         | ElectricalRole::Sounder { .. }
         | ElectricalRole::Block { .. }
@@ -77,6 +78,7 @@ pub fn metadata(kind: &TypeKey) -> Option<SymbolMetadata> {
             ThroughSymbol::CableEntry => draft(),
             ThroughSymbol::ConnectorIn => reviewing("03-03-01"),
             ThroughSymbol::ConnectorOut => reviewing("03-03-03"),
+            ThroughSymbol::Socket => draft(),
         },
         ElectricalRole::Contact { timing: Timing::Instant, .. } => {
             by_rest(rest, "07-02-01", "07-02-03")
@@ -100,7 +102,7 @@ pub fn metadata(kind: &TypeKey) -> Option<SymbolMetadata> {
             Actuator::Disconnector => reviewing("07-13-06"),
             Actuator::FuseDisconnector => reviewing("07-21-07"),
             Actuator::Breaker => reviewing("07-13-05, 02-13-24, 02-13-25"),
-            Actuator::Residual | Actuator::Overload => draft(),
+            Actuator::Residual | Actuator::Overload | Actuator::Surge => draft(),
             Actuator::Manual => reviewing("07-13-01, 02-13-04"),
             Actuator::Limit | Actuator::Detector(_) => draft(),
         },

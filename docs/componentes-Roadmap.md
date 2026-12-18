@@ -10,7 +10,7 @@ Nas linhas `Implementado` e `Parcial`, chave e terminais são os do código ([de
 
 **79 componentes e 200 variações** acompanhados, nas categorias 1 a 11 e 19. As ferramentas de desenho ficam fora.
 
-Situação das variações: **109** `Implementado`, **24** `Parcial`, **25** `Proposto`, **2** `A definir`, **28** `Adiado`. O programa tem **132 tipos**, com de um a dez terminais. Além deles, fios e junções.
+Situação das variações: **121** `Implementado`, **24** `Parcial`, **13** `Proposto`, **2** `A definir`, **28** `Adiado`. O programa tem **144 tipos**, com de um a dez terminais. Além deles, fios e junções.
 
 **Adiadas** — As categorias 12 a 18 não são acompanhadas por enquanto: 12 Lógica, 13 Ladder, 14 GRAFCET, 15 Entrada/Saída e 16 Atuadores pneumáticos (39 componentes e 55 variações no catálogo), e 17 e 18, Símbolos 2D e 3D, que são formas de representar.
 
@@ -18,9 +18,9 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 
 | # | Categoria | Componentes | Variações | Implementado | Parcial | Adiado |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| 1 | Alimentações | 7 | 19 | 4 | 0 | 4 |
+| 1 | Alimentações | 7 | 19 | 14 | 0 | 4 |
 | 2 | Fusíveis, Seccionadoras | 3 | 15 | 15 | 0 | 0 |
-| 3 | Disjuntores | 5 | 15 | 13 | 0 | 0 |
+| 3 | Disjuntores | 5 | 15 | 15 | 0 | 0 |
 | 4 | Contatores, Interruptores | 3 | 9 | 8 | 0 | 1 |
 | 5 | Motores | 12 | 12 | 0 | 0 | 0 |
 | 6 | Potência | 8 | 14 | 0 | 1 | 11 |
@@ -65,7 +65,7 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 | Tipo de condutor | `Wire::conductor` | não | cor do traço e sigla sobre o fio |
 | Rótulo, posição, rotação | `Component` | não | sim |
 
-Não há parâmetro elétrico (tensão, corrente). `params`, no [formato v11](formato/aio-v11.schema.json), tem a cor e, na bobina temporizadora, os atrasos `on_ms` e `off_ms`; o fio tem o tipo de condutor. Os dois só marcam o desenho.
+Não há parâmetro elétrico (tensão, corrente). `params`, no [formato v12](formato/aio-v12.schema.json), tem a cor e, na bobina temporizadora, os atrasos `on_ms` e `off_ms`; o fio tem o tipo de condutor. Os dois só marcam o desenho.
 
 ### Perfis
 
@@ -112,7 +112,7 @@ Ordem sugerida, do que exige menos ao que exige mais. Cada família nova precisa
 | 4 | Parâmetros (feito): cor do sinalizador e tipo de condutor do fio. O motor não usa nenhum dos dois | `COR` |
 | 5 | Tempo: contatos temporizados (feito) | `TEMPO` |
 | 6 | Contagem: contador de pulsos (feito) | `C` |
-| 7 | Corrente alternada, proteções e motores | `AC, M` |
+| 7 | Corrente alternada: fontes, tomada, PE, curtos e limitadores de sobretensão (feito); transformador, motores e o restante | `AC, M` |
 
 ## Componentes por categoria
 
@@ -124,15 +124,15 @@ Perfil: FONTE.
 
 | ID | Componente | Variação | Chave | Terminais | Simulação | Esquema | Bloqueio | Situação |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| C01-01 | Alimentação | L | `source.ac.l` | L | fases presentes: L | 1 saída(s) nomeada(s) | AC | Proposto |
-| C01-02 | Alimentação | N | `source.ac.n` | N | fases presentes: N | 1 saída(s) nomeada(s) | AC | Proposto |
-| C01-03 | Alimentação | PE | `source.ac.pe` | PE | fases presentes: PE | 1 saída(s) nomeada(s) | AC | Proposto |
-| C01-04 | Alimentação | L+N | `source.ac.ln` | L, N | fases presentes: L, N | 2 saída(s) nomeada(s) | AC | Proposto |
-| C01-05 | Alimentação | L+N+PE | `source.ac.lnpe` | L, N, PE | fases presentes: L, N, PE | 3 saída(s) nomeada(s) | AC, T | Proposto |
-| C01-06 | Alimentação | L1+L2+L3 | `source.ac.3l` | L1, L2, L3 | fases presentes: L1, L2, L3 | 3 saída(s) nomeada(s) | AC, T | Proposto |
-| C01-07 | Alimentação | L1+L2+L3+PE | `source.ac.3lpe` | L1, L2, L3, PE | fases presentes: L1, L2, L3, PE | 4 saída(s) nomeada(s) | AC, T | Proposto |
-| C01-08 | Alimentação | L1+L2+L3+N | `source.ac.3ln` | L1, L2, L3, N | fases presentes: L1, L2, L3, N | 4 saída(s) nomeada(s) | AC, T | Proposto |
-| C01-09 | Alimentação | L1+L2+L3+N+PE | `source.ac.3lnpe` | L1, L2, L3, N, PE | fases presentes: L1, L2, L3, N, PE | 5 saída(s) nomeada(s) | AC, T | Proposto |
+| C01-01 | Alimentação | L | `source.ac.l` | L | condutores nomeados pelos terminais; os de mesmo nome, de qualquer fonte, são o mesmo ponto; alimenta uma carga entre dois condutores vivos; terminais sem fio não impedem a simulação; não se mistura com fonte de corrente contínua | terminais em fileira embaixo; prefixo G | — | Implementado |
+| C01-02 | Alimentação | N | `source.ac.n` | N | condutores nomeados pelos terminais; os de mesmo nome, de qualquer fonte, são o mesmo ponto; alimenta uma carga entre dois condutores vivos; terminais sem fio não impedem a simulação; não se mistura com fonte de corrente contínua | terminais em fileira embaixo; prefixo G | — | Implementado |
+| C01-03 | Alimentação | PE | `source.ac.pe` | PE | condutores nomeados pelos terminais; os de mesmo nome, de qualquer fonte, são o mesmo ponto; alimenta uma carga entre dois condutores vivos; terminais sem fio não impedem a simulação; não se mistura com fonte de corrente contínua | terminais em fileira embaixo; prefixo G | — | Implementado |
+| C01-04 | Alimentação | L+N | `source.ac.ln` | L, N | condutores nomeados pelos terminais; os de mesmo nome, de qualquer fonte, são o mesmo ponto; alimenta uma carga entre dois condutores vivos; terminais sem fio não impedem a simulação; não se mistura com fonte de corrente contínua | terminais em fileira embaixo; prefixo G | — | Implementado |
+| C01-05 | Alimentação | L+N+PE | `source.ac.lnpe` | L, N, PE | condutores nomeados pelos terminais; os de mesmo nome, de qualquer fonte, são o mesmo ponto; alimenta uma carga entre dois condutores vivos; terminais sem fio não impedem a simulação; não se mistura com fonte de corrente contínua | terminais em fileira embaixo; prefixo G | — | Implementado |
+| C01-06 | Alimentação | L1+L2+L3 | `source.ac.3l` | L1, L2, L3 | condutores nomeados pelos terminais; os de mesmo nome, de qualquer fonte, são o mesmo ponto; alimenta uma carga entre dois condutores vivos; terminais sem fio não impedem a simulação; não se mistura com fonte de corrente contínua | terminais em fileira embaixo; prefixo G | — | Implementado |
+| C01-07 | Alimentação | L1+L2+L3+PE | `source.ac.3lpe` | L1, L2, L3, PE | condutores nomeados pelos terminais; os de mesmo nome, de qualquer fonte, são o mesmo ponto; alimenta uma carga entre dois condutores vivos; terminais sem fio não impedem a simulação; não se mistura com fonte de corrente contínua | terminais em fileira embaixo; prefixo G | — | Implementado |
+| C01-08 | Alimentação | L1+L2+L3+N | `source.ac.3ln` | L1, L2, L3, N | condutores nomeados pelos terminais; os de mesmo nome, de qualquer fonte, são o mesmo ponto; alimenta uma carga entre dois condutores vivos; terminais sem fio não impedem a simulação; não se mistura com fonte de corrente contínua | terminais em fileira embaixo; prefixo G | — | Implementado |
+| C01-09 | Alimentação | L1+L2+L3+N+PE | `source.ac.3lnpe` | L1, L2, L3, N, PE | condutores nomeados pelos terminais; os de mesmo nome, de qualquer fonte, são o mesmo ponto; alimenta uma carga entre dois condutores vivos; terminais sem fio não impedem a simulação; não se mistura com fonte de corrente contínua | terminais em fileira embaixo; prefixo G | — | Implementado |
 | C01-10 | Alimentação | + | `source.dc.plus` | + | polo positivo; todos os `+` são o mesmo ponto; não se mistura com fonte de dois polos | 1 terminal, em baixo; prefixo G | P | Implementado |
 | C01-11 | Alimentação | − | `source.dc.minus` | - | polo de retorno; todos os `−` são o mesmo ponto; não se mistura com fonte de dois polos | 1 terminal, em baixo; prefixo G | P | Implementado |
 | C01-12 | Alimentação | +− | `source.dc2` | +, - | fonte ideal; exatamente uma por circuito, sem polos avulsos | prefixo G | — | Implementado |
@@ -142,7 +142,7 @@ Perfil: FONTE.
 | C01-16 | Fonte de alimentação | I | `supply.psu.1ph` | L, N, +, − | saída CC se houver L e N | tensão de saída no rótulo | AC, T | Adiado |
 | C01-17 | Fonte de alimentação | III | `supply.psu.3ph` | L1, L2, L3, +, − | saída CC se houver as três fases | tensão de saída no rótulo | AC, T | Adiado |
 | C01-18 | Bateria | Bateria | `source.battery` | +, - | fonte ideal, como `source.dc2`; exatamente uma fonte por circuito, sem polos avulsos | duas células; prefixo G | — | Implementado |
-| C01-19 | Tomada | Tomada | `supply.socket` | L, N, PE | repassa a alimentação | símbolo de tomada | AC, T | Proposto |
+| C01-19 | Tomada | Tomada | `supply.socket` | L, N, PE | repassa cada condutor, sem ligar os terminais entre si | símbolo de tomada; prefixo X | — | Implementado |
 
 ### 2. Fusíveis, Seccionadoras
 
@@ -185,8 +185,8 @@ Perfil: PROTEÇÃO e MANOBRA.
 | C03-11 | Disjuntor-motor | III | `protection.motor_breaker.iii` | 1, 2, 3, 4, 5, 6 | ligado, desligado ou disparado | faixa de ajuste no rótulo | — | Implementado |
 | C03-12 | Disjuntor-motor | IN | `protection.motor_breaker.in` | 1, 2, N1, N2 | ligado, desligado ou disparado | faixa de ajuste no rótulo | — | Implementado |
 | C03-13 | Disjuntor-motor | IIIN | `protection.motor_breaker.iiin` | 1, 2, 3, 4, 5, 6, N1, N2 | ligado, desligado ou disparado | faixa de ajuste no rótulo | — | Implementado |
-| C03-14 | Limitador de sobretensão | IN | `protection.spd.in` | 1, N, PE | não conduz em condição normal | ligação ao PE | T, BN | Proposto |
-| C03-15 | Limitador de sobretensão | IIIN | `protection.spd.iiin` | 1, 3, 5, N, PE | não conduz em condição normal | ligação ao PE | T, BN | Proposto |
+| C03-14 | Limitador de sobretensão | IN | `protection.spd.in` | 1, N, PE | não conduz em condição normal; com a sobretensão indicada (Shift ou `tripped`), leva cada condutor ao PE e a simulação termina em curto com a terra; o acionamento normal desfaz a indicação | ligação ao PE; prefixo F | — | Implementado |
+| C03-15 | Limitador de sobretensão | IIIN | `protection.spd.iiin` | 1, 3, 5, N, PE | não conduz em condição normal; com a sobretensão indicada (Shift ou `tripped`), leva cada condutor ao PE e a simulação termina em curto com a terra; o acionamento normal desfaz a indicação | ligação ao PE; prefixo F | — | Implementado |
 
 ### 4. Contatores, Interruptores
 

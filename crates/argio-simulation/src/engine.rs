@@ -39,17 +39,50 @@ pub(crate) fn evaluate(
     for switch in closed() {
         nets.union(switch.nets.0, switch.nets.1);
     }
-    let (positive, negative) = (nets.find(circuit.poles.0), nets.find(circuit.poles.1));
-    if positive == negative {
-        return Err(Halt::Short(short_path(circuit, closed())));
+    let roots: Vec<u32> = circuit.conductors.iter().map(|c| nets.find(c.net)).collect();
+    // Um condutor junto do PE é curto com a terra, e vale mesmo se outros condutores vivos
+    // também estiverem na rede. Só depois vêm dois condutores vivos juntos, sem o PE.
+    let clash = |earth: bool| {
+        let pairs = (0..roots.len()).flat_map(|a| (a + 1..roots.len()).map(move |b| (a, b)));
+        let mut found = pairs.filter(|&(a, b)| {
+            let (one, other) = (circuit.conductors[a], circuit.conductors[b]);
+            roots[a] == roots[b] && (one.earth || other.earth) == earth
+        });
+        found.next()
+    };
+    if let Some((a, b)) = clash(true) {
+        return Err(Halt::EarthShort(short_path(circuit, closed(), (a, b))));
     }
+    if let Some((a, b)) = clash(false) {
+        return Err(Halt::Short(short_path(circuit, closed(), (a, b))));
+    }
+    let live: Vec<u32> = circuit
+        .conductors
+        .iter()
+        .zip(&roots)
+        .filter(|(conductor, _)| !conductor.earth)
+        .map(|(_, &root)| root)
+        .collect();
     let edges: Vec<_> =
         circuit.loads.iter().map(|l| (nets.find(l.nets.0), nets.find(l.nets.1))).collect();
-    let loads: Vec<bool> = edges
-        .iter()
-        .map(|&edge| edge == (positive, negative) || edge == (negative, positive))
-        .collect();
-    let on_path = edges_between(circuit.nets, &edges, positive, negative);
+    let loads: Vec<bool> =
+        edges.iter().map(|&(a, b)| a != b && live.contains(&a) && live.contains(&b)).collect();
+    // Uma carga no caminho entre dois condutores vivos, sem estar ligada direto a eles, está em
+    // série. Os demais condutores têm potencial fixo e não formam caminho entre os dois.
+    let mut on_path = vec![false; edges.len()];
+    for (index, &from) in live.iter().enumerate() {
+        for &to in &live[index + 1..] {
+            let others: Vec<u32> =
+                roots.iter().copied().filter(|&root| root != from && root != to).collect();
+            let kept: Vec<usize> = (0..edges.len())
+                .filter(|&e| !others.contains(&edges[e].0) && !others.contains(&edges[e].1))
+                .collect();
+            let among: Vec<_> = kept.iter().map(|&e| edges[e]).collect();
+            for (&e, found) in kept.iter().zip(edges_between(circuit.nets, &among, from, to)) {
+                on_path[e] |= found;
+            }
+        }
+    }
     let series: Vec<_> = circuit
         .loads
         .iter()
@@ -82,14 +115,18 @@ pub(crate) fn evaluate(
     Ok(Evaluation { switches, loads, coils: next })
 }
 
-fn short_path<'a>(circuit: &Circuit, closed: impl Iterator<Item = &'a Switch>) -> Vec<ComponentId> {
-    let (positive, negative) = circuit.poles;
-    if positive == negative {
+fn short_path<'a>(
+    circuit: &Circuit,
+    closed: impl Iterator<Item = &'a Switch>,
+    (one, other): (usize, usize),
+) -> Vec<ComponentId> {
+    let (from, to) = (circuit.conductors[one].net, circuit.conductors[other].net);
+    if from == to {
         return Vec::new();
     }
     let closed: Vec<_> = closed.collect();
     let edges: Vec<_> = closed.iter().map(|s| s.nets).collect();
-    let on_path = edges_between(circuit.nets, &edges, positive, negative);
+    let on_path = edges_between(circuit.nets, &edges, from, to);
     let found: BTreeSet<_> =
         closed.iter().zip(on_path).filter(|(_, on)| *on).map(|(s, _)| s.id.clone()).collect();
     found.into_iter().collect()

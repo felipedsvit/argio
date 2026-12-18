@@ -571,3 +571,40 @@ fn ca_62_ca_63_counter_and_latching_coil_should_be_reported_and_driven_by_the_to
     assert_eq!(kind_of("signal.pulse_counter"), json!("signal"), "{drawn}");
     assert_eq!(kind_of("coil.latching"), json!("coil"), "{drawn}");
 }
+
+#[test]
+fn ca_64_ca_65_alternating_sources_and_earth_should_be_reported_by_the_tools() {
+    let folder = Folder::new();
+    let mut desk = folder.desk(true);
+    edit(
+        &mut desk,
+        json!([
+            insert("source.ac.lnpe", "G1"),
+            insert("lamp.pilot", "H1"),
+            insert("lamp.pilot", "H2"),
+            insert("button.momentary.no", "S1"),
+            connect("G1.L", "H1.X1"),
+            connect("H1.X2", "G1.N"),
+            connect("G1.L", "H2.X1"),
+            connect("H2.X2", "G1.PE"),
+            connect("G1.L", "S1.1"),
+            connect("S1.2", "G1.PE"),
+        ]),
+    );
+    // H1 acende, a carga no PE nunca, e o aviso a aponta.
+    let result = call(&mut desk, "simulate", json!({ "events": [[]] }));
+    assert_eq!(result["states"][0]["lit"], json!(["H1"]), "{result}");
+    assert_eq!(result["warnings"][0]["code"], "earth_load", "{result}");
+    assert_eq!(result["warnings"][0]["elements"][0]["label"], "H2", "{result}");
+    // O botão fechado leva a fase ao PE, e o curto cita o botão.
+    let result = call(&mut desk, "simulate", json!({ "events": [["S1"]] }));
+    assert_eq!(result["problems"][0]["code"], "earth_short", "{result}");
+    assert_eq!(result["problems"][0]["elements"][0]["label"], "S1", "{result}");
+    let drawn = call(&mut desk, "catalog", json!({}));
+    let kinds = drawn["types"].as_array().unwrap();
+    let found = |key: &str| kinds.iter().find(|kind| kind["type"] == key).unwrap().clone();
+    assert_eq!(found("source.ac.3lnpe")["role"], json!("source"), "{drawn}");
+    assert_eq!(found("source.ac.3lnpe")["terminals"], json!(["L1", "L2", "L3", "N", "PE"]));
+    assert_eq!(found("supply.socket")["role"], json!("through"), "{drawn}");
+    assert_eq!(found("protection.spd.iiin")["role"], json!("button"), "{drawn}");
+}

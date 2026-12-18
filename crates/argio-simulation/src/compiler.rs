@@ -1,6 +1,6 @@
 use crate::network::Nets;
 use crate::{Blocker, Warning};
-use argio_catalog::{CheckedDocument, ContactState, ElectricalRole, Polarity, Timing};
+use argio_catalog::{CheckedDocument, ContactState, EARTH, ElectricalRole, Polarity, Timing};
 use argio_domain::{ComponentId, Document, Endpoint, JunctionId, Label};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -56,10 +56,21 @@ pub(crate) struct Load {
     pub(crate) effect: Effect,
 }
 
+/// Um ponto de alimentação: o positivo ou o negativo de corrente contínua, ou um condutor de
+/// corrente alternada. Uma carga só é alimentada entre dois condutores distintos que não sejam o
+/// de proteção.
+#[derive(Clone, Copy)]
+pub(crate) struct Conductor {
+    pub(crate) net: u32,
+    /// Se é o condutor de proteção (PE), que nunca alimenta uma carga.
+    pub(crate) earth: bool,
+}
+
 /// Circuito executável, independente do documento de origem.
 pub struct Circuit {
     pub(crate) nets: u32,
-    pub(crate) poles: (u32, u32),
+    /// Os condutores da alimentação, em ordem de nome, ou o positivo e o negativo.
+    pub(crate) conductors: Vec<Conductor>,
     pub(crate) switches: Vec<Switch>,
     pub(crate) loads: Vec<Load>,
     /// Bobinas de relé e biestáveis, em ordem de identificador.
@@ -112,12 +123,18 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
         .collect();
     let (mut positive, mut negative, mut switches, mut loads) = (None, None, vec![], vec![]);
     let mut timers = vec![];
+    let mut mains: BTreeMap<&'static str, u32> = BTreeMap::new();
     for (id, component, role) in document.roles() {
         let mut ends = role.terminals().map(|t| net_of[&(id, t)]);
         let (a, b) = (ends.next().unwrap_or_default(), ends.next().unwrap_or_default());
         let pair = |[one, other]: [&str; 2]| (net_of[&(id, one)], net_of[&(id, other)]);
         match role {
             ElectricalRole::Source { .. } => (positive, negative) = (Some(a), Some(b)),
+            ElectricalRole::Mains { .. } => {
+                for terminal in role.terminals() {
+                    mains.entry(terminal).or_insert(net_of[&(id, terminal)]);
+                }
+            }
             ElectricalRole::Pole { polarity: Polarity::Positive, .. } => positive = Some(a),
             ElectricalRole::Pole { polarity: Polarity::Negative, .. } => negative = Some(a),
             ElectricalRole::Button { actuator, .. } => {
@@ -176,17 +193,35 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
             }
         }
     }
-    let Some(poles) = positive.zip(negative) else { return Err(vec![Blocker::MissingSource]) };
+    let conductors: Vec<Conductor> = if mains.is_empty() {
+        let Some((positive, negative)) = positive.zip(negative) else {
+            return Err(vec![Blocker::MissingSource]);
+        };
+        [positive, negative].map(|net| Conductor { net, earth: false }).to_vec()
+    } else {
+        mains.iter().map(|(&name, &net)| Conductor { net, earth: name == EARTH }).collect()
+    };
+    let mut warnings = warnings(document.document());
+    let earthed: BTreeSet<&ComponentId> = loads
+        .iter()
+        .filter(|load| {
+            [load.nets.0, load.nets.1]
+                .iter()
+                .any(|net| conductors.iter().any(|c| c.earth && c.net == *net))
+        })
+        .map(|load| &load.id)
+        .collect();
+    warnings.extend(earthed.into_iter().map(|id| Warning::EarthLoad(id.clone())));
     Ok(Circuit {
         nets,
-        poles,
+        conductors,
         switches,
         loads,
         coils: coils.into_keys().cloned().collect(),
         latching,
         counters,
         timers,
-        warnings: warnings(document.document()),
+        warnings,
     })
 }
 
@@ -208,9 +243,10 @@ fn blockers(document: &CheckedDocument) -> Vec<Blocker> {
     let mut found = Vec::new();
     // Uma fonte de dois polos, ou polos avulsos dos dois sinais, mas não as duas formas.
     let (mut sources, mut signs) = (0, [false; 2]);
+    let (mut alternating, mut live) = (Vec::new(), BTreeSet::new());
     let supplies: Vec<_> = document
         .roles()
-        .filter(|(.., role)| match role {
+        .filter(|(id, _, role)| match role {
             ElectricalRole::Source { .. } => {
                 sources += 1;
                 true
@@ -218,6 +254,11 @@ fn blockers(document: &CheckedDocument) -> Vec<Blocker> {
             ElectricalRole::Pole { polarity, .. } => {
                 signs[usize::from(*polarity == Polarity::Negative)] = true;
                 true
+            }
+            ElectricalRole::Mains { .. } => {
+                alternating.push((*id).clone());
+                live.extend(role.terminals().filter(|&name| name != EARTH));
+                false
             }
             ElectricalRole::Contact { .. }
             | ElectricalRole::Button { .. }
@@ -233,7 +274,18 @@ fn blockers(document: &CheckedDocument) -> Vec<Blocker> {
         })
         .map(|(id, ..)| id.clone())
         .collect();
-    if sources == 0 && signs != [true; 2] {
+    if !alternating.is_empty() {
+        if supplies.is_empty() {
+            if live.len() < 2 {
+                found.push(Blocker::MissingSource);
+            }
+        } else {
+            let mut both = supplies;
+            both.extend(alternating);
+            both.sort();
+            found.push(Blocker::MixedSupplies(both));
+        }
+    } else if sources == 0 && signs != [true; 2] {
         found.push(Blocker::MissingSource);
     } else if supplies.len() > 1 && sources > 0 {
         found.push(Blocker::MultipleSources(supplies));
@@ -259,7 +311,9 @@ fn blockers(document: &CheckedDocument) -> Vec<Blocker> {
         })
         .collect();
     for (id, component, role) in document.roles() {
-        for terminal in role.terminals() {
+        // Um condutor de alimentação sem fio é válido: a fonte oferece, e ninguém precisa usar.
+        let supply = matches!(role, ElectricalRole::Mains { .. });
+        for terminal in role.terminals().filter(|_| !supply) {
             if !wired.contains(&(id, terminal)) {
                 found.push(Blocker::LooseTerminal(id.clone(), terminal));
             }
@@ -325,6 +379,23 @@ fn nets(document: &CheckedDocument) -> (u32, NetOf<'_>) {
             match &mut first[usize::from(polarity == Polarity::Negative)] {
                 Some(other) => sets.union(*other, at),
                 empty @ None => *empty = Some(at),
+            }
+        }
+    }
+    // Os terminais de alimentação de mesmo nome são o mesmo condutor, de qualquer fonte.
+    let mut named: BTreeMap<&str, u32> = BTreeMap::new();
+    for (id, _, role) in document.roles() {
+        if matches!(role, ElectricalRole::Mains { .. }) {
+            for terminal in role.terminals() {
+                let at = terminals[&(id, terminal)];
+                match named.entry(terminal) {
+                    std::collections::btree_map::Entry::Occupied(other) => {
+                        sets.union(*other.get(), at);
+                    }
+                    std::collections::btree_map::Entry::Vacant(empty) => {
+                        empty.insert(at);
+                    }
+                }
             }
         }
     }

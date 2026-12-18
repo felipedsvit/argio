@@ -28,18 +28,19 @@ pub use state::{Ink, RenderMode, State};
 use crate::view::{View, vec};
 use actuators::{head, manual};
 use argio_app::model::{
-    Actuator, BATTERY, Component, ContactState, Definition, ElectricalRole, SIREN, find,
+    Actuator, BATTERY, Component, ContactState, Definition, ElectricalRole, SIREN, ThroughSymbol,
+    find,
 };
-use blocks::{block, through};
+use blocks::{block, socket, through};
 use coils::{coil, counter, latch};
 use contacts::{common, contacts};
 use eframe::egui::{Color32, Painter};
 use indicators::{buzzer, lamp, siren};
 use loads::{emitter, resistor};
 use pen::Pen;
-use protection::{Column, Mark, breaker, fuse, overload, poles};
+use protection::{Column, Mark, breaker, fuse, overload, poles, surge};
 use sensors::sensor;
-use sources::{battery, single_pole, source};
+use sources::{battery, mains, single_pole, source};
 
 /// Desenha um componente.
 pub fn draw(painter: &Painter, view: &View, component: &Component, mode: RenderMode, ink: Ink) {
@@ -80,7 +81,9 @@ fn shape(pen: &Pen<'_>, definition: &Definition, state: State, active: Color32) 
         ElectricalRole::Block { pins, round, size } => {
             block(pen, pins, round, f32::from(size) / 10.0);
         }
+        ElectricalRole::Through { pins, symbol: ThroughSymbol::Socket, .. } => socket(pen, pins),
         ElectricalRole::Through { pins, symbol, .. } => through(pen, pins, symbol),
+        ElectricalRole::Mains { pins } => mains(pen, pins),
         ElectricalRole::Coil { .. } => coil(pen, state.active, active),
         ElectricalRole::Latch { .. } => latch(pen, state.latched, active),
         ElectricalRole::Counter { .. } => counter(pen, state.active, active),
@@ -154,5 +157,6 @@ fn button(pen: &Pen<'_>, definition: &Definition, actuator: Actuator, state: Sta
         Actuator::Breaker => breaker(pen, &columns, false),
         Actuator::Residual => breaker(pen, &columns, true),
         Actuator::Overload => overload(pen, &columns),
+        Actuator::Surge => surge(pen, &columns),
     }
 }

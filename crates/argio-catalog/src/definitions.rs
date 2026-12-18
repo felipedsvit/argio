@@ -32,6 +32,9 @@ pub enum Actuator {
     Residual,
     /// Relé térmico que muda de posição ao disparar e volta no rearme manual.
     Overload,
+    /// Limitador de sobretensão: não conduz em condição normal e leva os condutores ao PE
+    /// enquanto a pessoa indica a sobretensão. O acionamento normal desfaz a indicação.
+    Surge,
     /// Interruptor manual de um polo: aberto em repouso, e fica na posição escolhida.
     Manual,
     /// Chave fim de curso: muda de posição quando o movimento a alcança, indicado pela pessoa.
@@ -73,7 +76,7 @@ impl Actuator {
     #[must_use]
     pub fn retains(self) -> bool {
         match self {
-            Self::Push | Self::Overload => false,
+            Self::Push | Self::Overload | Self::Surge => false,
             Self::Rotary
             | Self::Mushroom
             | Self::Fuse
@@ -91,7 +94,11 @@ impl Actuator {
     #[must_use]
     pub fn trips(self) -> bool {
         match self {
-            Self::Breaker | Self::Residual | Self::FuseDisconnector | Self::Overload => true,
+            Self::Breaker
+            | Self::Residual
+            | Self::FuseDisconnector
+            | Self::Overload
+            | Self::Surge => true,
             Self::Push
             | Self::Rotary
             | Self::Mushroom
@@ -106,7 +113,7 @@ impl Actuator {
     /// Se só o disparo muda os contatos e o acionamento normal serve para rearmar.
     #[must_use]
     pub fn trips_only(self) -> bool {
-        matches!(self, Self::Overload)
+        matches!(self, Self::Overload | Self::Surge)
     }
 }
 
@@ -146,6 +153,8 @@ pub enum ThroughSymbol {
     ConnectorIn,
     /// Pino de conector.
     ConnectorOut,
+    /// Tomada: só repassa os condutores, sem ligar um terminal a outro.
+    Socket,
 }
 
 /// Quando um contato atua depois de a bobina mudar. Os atrasos são os da bobina (`coil.relay`).
@@ -186,6 +195,13 @@ pub enum ElectricalRole {
         positive: &'static str,
         /// Terminal negativo.
         negative: &'static str,
+    },
+    /// Alimentação de corrente alternada, simbólica e sem forma de onda. Cada terminal é um
+    /// condutor com o próprio nome (`L`, `N`, `PE`, `L1`, `L2`, `L3`), e os terminais de mesmo
+    /// nome, de qualquer fonte, são o mesmo ponto.
+    Mains {
+        /// Os terminais, que são os condutores, com a posição de cada um.
+        pins: &'static [Pin],
     },
     /// Polo avulso de uma fonte ideal. Todos os polos de mesmo sinal são o mesmo ponto da fonte.
     Pole {
@@ -292,7 +308,8 @@ impl ElectricalRole {
             | Self::Block { pins, .. }
             | Self::Through { pins, .. }
             | Self::Latch { pins, .. }
-            | Self::Counter { pins, .. } => (pins, [None, None]),
+            | Self::Counter { pins, .. }
+            | Self::Mains { pins } => (pins, [None, None]),
             Self::Source { positive, negative } => (&[], pair([positive, negative])),
             Self::Pole { terminal, .. } => (&[], [Some(Pin::new(terminal, 0, 2)), None]),
             Self::Coil { poles }
@@ -315,6 +332,7 @@ impl ElectricalRole {
         match *self {
             Self::Contact { paths, .. } | Self::Button { paths, .. } => paths,
             Self::Source { .. }
+            | Self::Mains { .. }
             | Self::Pole { .. }
             | Self::Block { .. }
             | Self::Through { .. }
@@ -334,6 +352,7 @@ impl ElectricalRole {
         match *self {
             Self::Through { pairs, .. } => pairs,
             Self::Source { .. }
+            | Self::Mains { .. }
             | Self::Pole { .. }
             | Self::Contact { .. }
             | Self::Button { .. }
@@ -360,6 +379,7 @@ impl ElectricalRole {
         match self {
             Self::Lamp { .. } => LAMP_COLORS,
             Self::Source { .. }
+            | Self::Mains { .. }
             | Self::Pole { .. }
             | Self::Contact { .. }
             | Self::Button { .. }
@@ -384,9 +404,9 @@ impl ElectricalRole {
     #[must_use]
     pub fn label_prefix(&self) -> &'static str {
         match self {
-            Self::Source { .. } | Self::Pole { .. } => "G",
+            Self::Source { .. } | Self::Mains { .. } | Self::Pole { .. } => "G",
             Self::Contact { .. } => "C",
-            Self::Button { actuator: Actuator::Fuse, .. } => "F",
+            Self::Button { actuator: Actuator::Fuse | Actuator::Surge, .. } => "F",
             Self::Button {
                 actuator:
                     Actuator::Disconnector
@@ -401,7 +421,8 @@ impl ElectricalRole {
             Self::Block { .. } => "X",
             Self::Through { symbol: ThroughSymbol::Cable | ThroughSymbol::CableEntry, .. } => "W",
             Self::Through {
-                symbol: ThroughSymbol::ConnectorIn | ThroughSymbol::ConnectorOut,
+                symbol:
+                    ThroughSymbol::ConnectorIn | ThroughSymbol::ConnectorOut | ThroughSymbol::Socket,
                 ..
             } => "X",
             Self::Coil { .. } | Self::Latch { .. } => "K",
@@ -574,6 +595,35 @@ const SENSOR_NPN_NC: &[Path] = paths!(Closed; ("BK", "BU"));
 const SENSOR_PNP_NO: &[Path] = paths!(Open; ("BN", "BK"));
 const SENSOR_PNP_NC: &[Path] = paths!(Closed; ("BN", "BK"));
 
+/// O condutor de proteção. Não alimenta carga e não pode tocar outro condutor.
+pub const EARTH: &str = "PE";
+
+/// O condutor neutro.
+pub const NEUTRAL: &str = "N";
+
+/// Alimentações de corrente alternada: os terminais são os condutores, em fileira embaixo.
+macro_rules! mains {
+    ($key:literal, $(($name:literal, $x:expr)),+ $(,)?) => {
+        Definition {
+            key: $key,
+            role: ElectricalRole::Mains { pins: &[$(column!($name, $x, 2)),+] },
+        }
+    };
+}
+
+/// Limitador de sobretensão: os condutores em cima e o PE embaixo.
+const SPD_IN: &[Pin] = &[column!("1", -1, -2), column!("N", 1, -2), column!("PE", 0, 2)];
+const SPD_IIIN: &[Pin] = &[
+    column!("1", -3, -2),
+    column!("3", -1, -2),
+    column!("5", 1, -2),
+    column!("N", 3, -2),
+    column!("PE", 0, 2),
+];
+/// Na sobretensão cada condutor descarrega no PE.
+const SPD_IN_PATHS: &[Path] = paths!(Open; ("1", "PE"), ("N", "PE"));
+const SPD_IIIN_PATHS: &[Path] = paths!(Open; ("1", "PE"), ("3", "PE"), ("5", "PE"), ("N", "PE"));
+
 /// Cores do sinalizador, além da padrão.
 const LAMP_COLORS: &[&str] = &["red", "green", "amber"];
 
@@ -594,7 +644,7 @@ pub const BATTERY: &str = "source.battery";
 /// Chave da sirene, que tem símbolo diferente do da cigarra.
 pub const SIREN: &str = "signal.siren";
 
-static DEFINITIONS: [Definition; 132] = [
+static DEFINITIONS: [Definition; 144] = [
     Definition { key: "source.dc2", role: ElectricalRole::Source { positive: "+", negative: "-" } },
     Definition {
         key: "contact.aux.no",
@@ -1142,6 +1192,39 @@ static DEFINITIONS: [Definition; 132] = [
             actuator: Actuator::Overload,
         },
     },
+    mains!("source.ac.l", ("L", 0)),
+    mains!("source.ac.n", ("N", 0)),
+    mains!("source.ac.pe", ("PE", 0)),
+    mains!("source.ac.ln", ("L", -1), ("N", 1)),
+    mains!("source.ac.lnpe", ("L", -2), ("N", 0), ("PE", 2)),
+    mains!("source.ac.3l", ("L1", -2), ("L2", 0), ("L3", 2)),
+    mains!("source.ac.3lpe", ("L1", -3), ("L2", -1), ("L3", 1), ("PE", 3)),
+    mains!("source.ac.3ln", ("L1", -3), ("L2", -1), ("L3", 1), ("N", 3)),
+    mains!("source.ac.3lnpe", ("L1", -2), ("L2", -1), ("L3", 0), ("N", 1), ("PE", 2)),
+    Definition {
+        key: "supply.socket",
+        role: ElectricalRole::Through {
+            pins: &[column!("L", -2, 2), column!("N", 0, 2), column!("PE", 2, 2)],
+            pairs: &[],
+            symbol: ThroughSymbol::Socket,
+        },
+    },
+    Definition {
+        key: "protection.spd.in",
+        role: ElectricalRole::Button {
+            pins: SPD_IN,
+            paths: SPD_IN_PATHS,
+            actuator: Actuator::Surge,
+        },
+    },
+    Definition {
+        key: "protection.spd.iiin",
+        role: ElectricalRole::Button {
+            pins: SPD_IIIN,
+            paths: SPD_IIIN_PATHS,
+            actuator: Actuator::Surge,
+        },
+    },
     through_size!("cable.multicore.2", Cable, 2),
     through_size!("cable.multicore.3", Cable, 3),
     through_size!("cable.multicore.4", Cable, 4),
@@ -1254,7 +1337,13 @@ mod tests {
     fn permanent_connections_should_use_each_terminal_once() {
         for definition in definitions() {
             let pairs = definition.role.internal_connections();
-            if matches!(definition.role, ElectricalRole::Through { .. }) {
+            if matches!(
+                definition.role,
+                ElectricalRole::Through { symbol: ThroughSymbol::Socket, .. }
+            ) {
+                // A tomada só repassa cada condutor: nenhum terminal liga a outro.
+                assert!(pairs.is_empty(), "{}", definition.key);
+            } else if matches!(definition.role, ElectricalRole::Through { .. }) {
                 let names: BTreeSet<_> = definition.role.terminals().collect();
                 let connected: BTreeSet<_> = pairs.iter().flatten().copied().collect();
                 assert_eq!(names, connected, "{}", definition.key);
