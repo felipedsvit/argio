@@ -723,3 +723,65 @@ fn ca_69_ca_70_transformer_and_resistor_bank_should_be_reported_by_the_tools() {
     assert_eq!(found("power.autotransformer.iii")["role"], "through", "{drawn}");
     assert_eq!(found("power.resistor.iii")["role"], "resistor", "{drawn}");
 }
+
+#[test]
+fn ca_71_ca_72_dc_motors_and_brake_should_be_reported_by_the_tools() {
+    let folder = Folder::new();
+    let mut desk = folder.desk(true);
+    edit(
+        &mut desk,
+        json!([
+            insert("source.dc2", "V1"),
+            insert("button.momentary.no", "S1"),
+            insert("motor.dc.pm", "M1"),
+            insert("motor.dc.pm", "M2"),
+            insert("motor.dc.separate", "M3"),
+            insert("motor.brake", "Y1"),
+            connect("V1.+", "S1.1"),
+            connect("S1.2", "M1.A1"),
+            connect("M1.A2", "V1.-"),
+            connect("S1.2", "M2.A2"),
+            connect("M2.A1", "V1.-"),
+            connect("S1.2", "M3.A1"),
+            connect("M3.A2", "V1.-"),
+            connect("S1.2", "Y1.B1"),
+            connect("Y1.B2", "V1.-"),
+            connect("M3.F1", "S1.2"),
+            connect("M3.F2", "V1.-"),
+        ]),
+    );
+    let result = call(&mut desk, "simulate", json!({ "events": [["S1"]] }));
+    let state = &result["states"][1];
+    assert_eq!(state["running"]["M1"]["turning"], "right", "{result}");
+    assert_eq!(state["running"]["M2"]["turning"], "left", "{result}");
+    assert_eq!(state["running"]["M3"]["turning"], "right", "{result}");
+    assert_eq!(state["energized"], json!(["Y1"]), "{result}");
+    assert_eq!(result["warnings"], json!([]), "{result}");
+    let drawn = call(&mut desk, "catalog", json!({}));
+    let kinds = drawn["types"].as_array().unwrap();
+    let found = |key: &str| kinds.iter().find(|kind| kind["type"] == key).unwrap().clone();
+    assert_eq!(found("motor.dc.separate")["terminals"], json!(["A1", "A2", "F1", "F2"]));
+    assert_eq!(found("motor.brake")["role"], "brake", "{drawn}");
+}
+
+#[test]
+fn ca_71_a_missing_field_should_be_a_fault_and_a_warning() {
+    let folder = Folder::new();
+    let mut desk = folder.desk(true);
+    edit(
+        &mut desk,
+        json!([
+            insert("source.dc2", "V1"),
+            insert("motor.dc.separate", "M1"),
+            insert("button.momentary.no", "S1"),
+            connect("V1.+", "M1.A1"),
+            connect("M1.A2", "V1.-"),
+            connect("V1.+", "S1.1"),
+            connect("S1.2", "M1.F1"),
+            connect("M1.F2", "V1.-"),
+        ]),
+    );
+    let result = call(&mut desk, "simulate", json!({ "events": [[]] }));
+    assert_eq!(result["states"][0]["faults"], json!({ "M1": "missing_field" }), "{result}");
+    assert_eq!(result["warnings"][0]["code"], "motor_fault", "{result}");
+}

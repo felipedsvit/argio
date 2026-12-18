@@ -220,6 +220,30 @@ fn motion(
                 motion.fault = unearthed(nets).then_some(Fault::Unearthed);
             }
         }
+        MotorKind::DirectPermanent | MotorKind::DirectSeparate => {
+            // O sentido vem da polaridade em `A1`: no positivo, gira à direita. No de excitação
+            // independente, inverter o campo também inverte o sentido.
+            let turning = |load: Option<usize>| load.is_some_and(|load| loads[load]);
+            let positive = |nets: &mut Nets, at: usize| {
+                let root = terminal(nets, at);
+                circuit
+                    .conductors
+                    .first()
+                    .is_some_and(|c| enabled[0] && roots[0] == root && !c.earth)
+            };
+            if !turning(motor.load) {
+                return motion;
+            }
+            if motor.kind == MotorKind::DirectSeparate && !turning(motor.field) {
+                motion.fault = Some(Fault::MissingField);
+                return motion;
+            }
+            let mut right = positive(nets, 0);
+            if motor.kind == MotorKind::DirectSeparate {
+                right = right == positive(nets, 2);
+            }
+            motion.spin = if right { Spin::Right } else { Spin::Left };
+        }
         MotorKind::Three | MotorKind::StarDelta => {
             let lines: Vec<u32> = (0..3).map(|at| terminal(nets, at)).collect();
             if !lines.iter().any(|&root| live(root)) {

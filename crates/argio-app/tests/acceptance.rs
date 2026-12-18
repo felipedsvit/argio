@@ -2033,3 +2033,94 @@ fn ca_69_a_motor_on_a_secondary_should_see_it_only_while_the_primary_is_powered(
     let session = session.press(&held(&["s1"])).unwrap();
     assert_eq!(motion(&session), broken(Fault::RepeatedPhase));
 }
+
+/// Um motor de corrente contínua `m1` ligado à fonte `v` pelos fios dados.
+fn dc_motor(kind: &str, wires: &[&str]) -> CheckedDocument {
+    schematic(&[SOURCE, ("m1", kind, "")], wires)
+}
+
+#[test]
+fn ca_71_permanent_magnet_motor_should_turn_by_the_polarity() {
+    let right = dc_motor("motor.dc.pm", &["v.+ m1.A1", "v.- m1.A2"]);
+    assert_eq!(motor_started(&right), spin(Spin::Right));
+    let left = dc_motor("motor.dc.pm", &["v.+ m1.A2", "v.- m1.A1"]);
+    assert_eq!(motor_started(&left), spin(Spin::Left));
+}
+
+#[test]
+fn ca_71_a_motor_should_stop_when_the_button_is_released() {
+    let document = schematic(
+        &[SOURCE, ("s1", PUSH, ""), ("m1", "motor.dc.pm", "")],
+        &["v.+ s1.1", "s1.2 m1.A1", "v.- m1.A2"],
+    );
+    let session = Session::start(compile(&document).unwrap()).unwrap();
+    assert_eq!(motion(&session), spin(Spin::Stopped));
+    let session = session.press(&held(&["s1"])).unwrap();
+    assert_eq!(motion(&session), spin(Spin::Right));
+    let session = session.press(&held(&[])).unwrap();
+    assert_eq!(motion(&session), spin(Spin::Stopped));
+}
+
+#[test]
+fn ca_71_separately_excited_motor_should_need_the_armature_and_the_field() {
+    let build = |wires: &[&str]| {
+        let mut all = vec!["v.+ s1.1 s2.1", "s1.2 m1.A1", "v.- m1.A2 m1.F2"];
+        all.extend_from_slice(wires);
+        schematic(
+            &[SOURCE, ("s1", PUSH, ""), ("s2", PUSH, ""), ("m1", "motor.dc.separate", "")],
+            &all,
+        )
+    };
+    let document = build(&["s2.2 m1.F1"]);
+    let session = Session::start(compile(&document).unwrap()).unwrap();
+    // Só a armadura: não gira e avisa que falta o campo.
+    let armature = session.press(&held(&["s1"])).unwrap();
+    assert_eq!(motion(&armature), broken(Fault::MissingField));
+    // Só o campo: parado, sem defeito.
+    let field = armature.press(&held(&["s2"])).unwrap();
+    assert_eq!(motion(&field), spin(Spin::Stopped));
+    // Os dois: gira.
+    let both = field.press(&held(&["s1", "s2"])).unwrap();
+    assert_eq!(motion(&both), spin(Spin::Right));
+}
+
+#[test]
+fn ca_71_reversing_the_armature_or_the_field_should_reverse_a_separately_excited_motor() {
+    let cases = [
+        (["v.+ m1.A1", "v.- m1.A2", "v.+ m1.F1", "v.- m1.F2"], Spin::Right),
+        (["v.+ m1.A2", "v.- m1.A1", "v.+ m1.F1", "v.- m1.F2"], Spin::Left),
+        (["v.+ m1.A1", "v.- m1.A2", "v.+ m1.F2", "v.- m1.F1"], Spin::Left),
+        (["v.+ m1.A2", "v.- m1.A1", "v.+ m1.F2", "v.- m1.F1"], Spin::Right),
+    ];
+    for (wires, expected) in cases {
+        let document = dc_motor("motor.dc.separate", &wires);
+        assert_eq!(motor_started(&document), spin(expected), "{wires:?}");
+    }
+}
+
+#[test]
+fn ca_71_a_motor_in_series_with_a_lamp_should_halt_and_a_dc_motor_should_not_mix_with_ac() {
+    let series = schematic(
+        &[SOURCE, ("h1", LAMP, ""), ("m1", "motor.dc.pm", "")],
+        &["v.+ h1.X1", "h1.X2 m1.A1", "m1.A2 v.-"],
+    );
+    assert_eq!(start_halt(&series), Some(Halt::Series(ids("h1 m1"))));
+    let mixed = mains("source.ac.ln", &[("m1", "motor.dc.pm", "")], &["g.L m1.A1", "g.N m1.A2"]);
+    let blockers = compile(&mixed).err().unwrap();
+    assert!(blockers.contains(&Blocker::MixedSupplies(ids("g m1"))), "{blockers:?}");
+}
+
+#[test]
+fn ca_72_brake_should_be_released_only_while_powered() {
+    let document = schematic(
+        &[SOURCE, ("s1", PUSH, ""), ("y1", "motor.brake", "")],
+        &["v.+ s1.1", "s1.2 y1.B1", "y1.B2 v.-"],
+    );
+    let session = Session::start(compile(&document).unwrap()).unwrap();
+    assert_eq!(parts(&session), "");
+    let session = session.press(&held(&["s1"])).unwrap();
+    assert_eq!(parts(&session), "y1.0");
+    // Em corrente alternada, o freio é uma carga como qualquer outra.
+    let ac = mains("source.ac.ln", &[("y1", "motor.brake", "")], &["g.L y1.B1", "g.N y1.B2"]);
+    assert_eq!(started(&ac), "y1");
+}

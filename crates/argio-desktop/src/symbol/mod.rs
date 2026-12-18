@@ -38,7 +38,7 @@ use coils::{coil, counter, latch};
 use contacts::{common, contacts};
 use eframe::egui::{Color32, Painter};
 use indicators::{buzzer, lamp, siren};
-use loads::{emitter, resistor};
+use loads::{brake, emitter, resistor};
 use motors::motor;
 use pen::Pen;
 use protection::{Column, Mark, breaker, fuse, overload, poles, surge};
@@ -103,6 +103,7 @@ fn shape(pen: &Pen<'_>, definition: &Definition, state: State, active: Color32) 
         }
         ElectricalRole::Sounder { .. } => buzzer(pen, state.active, active),
         ElectricalRole::Resistor { .. } => resistor(pen, state.active, active),
+        ElectricalRole::Brake { .. } => brake(pen, state.active, active),
         ElectricalRole::Emitter { .. } => emitter(pen, state.active, active),
     }
 }

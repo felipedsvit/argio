@@ -129,6 +129,15 @@ impl Screen {
         screen
     }
 
+    /// Uma janela com dois motores de corrente contínua e um freio.
+    fn dc_motors() -> Self {
+        let mut screen = Self::empty();
+        let path = screen.path("motores-cc.aio");
+        fs::write(&path, include_str!("../../../fuzz/seeds/aio-v15-dc-motors.aio")).unwrap();
+        screen.open(path);
+        screen
+    }
+
     /// A partir daqui, a janela pode ser encontrada por assistentes.
     fn welcome_assistants(&mut self) {
         let host = Host::start(&self.path("encontro"), Arc::new(|| ())).unwrap();

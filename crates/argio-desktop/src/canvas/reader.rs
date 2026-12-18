@@ -174,6 +174,9 @@ pub fn spoken(component: &Component, state: State, running: &Running, texts: Tex
         Some(ElectricalRole::Transformer { .. }) if running.is_on() => {
             if state.active { texts.energized() } else { texts.not_energized() }.to_owned()
         }
+        Some(ElectricalRole::Brake { .. }) if running.is_on() => {
+            if state.active { texts.brake_released() } else { texts.brake_applied() }.to_owned()
+        }
         Some(ElectricalRole::ResistorBank { .. }) if running.is_on() => {
             if state.parts != 0 { texts.conducting() } else { texts.not_conducting() }.to_owned()
         }
@@ -196,6 +199,7 @@ pub fn spoken(component: &Component, state: State, running: &Running, texts: Tex
             | ElectricalRole::Motor { .. }
             | ElectricalRole::Transformer { .. }
             | ElectricalRole::ResistorBank { .. }
+            | ElectricalRole::Brake { .. }
             | ElectricalRole::Lamp { .. }
             | ElectricalRole::Sounder { .. }
             | ElectricalRole::Resistor { .. }

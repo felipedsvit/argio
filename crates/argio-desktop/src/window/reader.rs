@@ -133,6 +133,7 @@ fn changes(
                 | ElectricalRole::Motor { .. }
                 | ElectricalRole::ResistorBank { .. } => 0,
                 ElectricalRole::Transformer { .. } => 1,
+                ElectricalRole::Brake { .. } => 0,
                 ElectricalRole::Button { .. } => 2,
                 ElectricalRole::Contact { .. } => 3,
                 ElectricalRole::Source { .. }

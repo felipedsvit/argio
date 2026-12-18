@@ -408,6 +408,21 @@ fn ca_69_ca_70_transformer_and_resistor_bank_should_be_spoken() {
     assert!(!about(&screen, "A1, Autotransformador trifásico").starts_with("ligada"));
 }
 
+/// O leitor de tela diz o sentido do motor de corrente contínua e se o freio está liberado
+/// (CA-71 e CA-72).
+#[test]
+fn ca_71_ca_72_dc_motors_and_brake_should_be_spoken() {
+    let mut screen = Screen::dc_motors();
+    screen.press("Simular");
+    assert!(about(&screen, "M1, Motor CC de ímã permanente").starts_with("parado"));
+    assert!(about(&screen, "Y1, Freio de motor").starts_with("freado"));
+    screen.request("S1, Botão NA", Action::Click);
+    let heard = screen.listen().join(" | ");
+    assert_eq!(heard.matches("M1 gira à direita").count(), 1, "{heard}");
+    assert_eq!(heard.matches("M2 gira à direita").count(), 1, "{heard}");
+    assert_eq!(heard.matches("Y1 liberado").count(), 1, "{heard}");
+}
+
 /// O leitor de tela diz disparado, com corrente e emitindo (CA-55 e CA-56).
 #[test]
 fn ca_56_tripped_breaker_and_new_loads_should_be_spoken() {

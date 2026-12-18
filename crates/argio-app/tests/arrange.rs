@@ -436,6 +436,23 @@ fn ca_69_transformers_and_resistor_banks_should_be_drawn_readably() {
     assert_readable(editor.document().document());
 }
 
+/// Motores de corrente contínua e freio, com o campo embaixo.
+#[test]
+fn ca_71_dc_motors_and_brake_should_be_drawn_readably() {
+    let wired = ["V1.+ S1.1", "S1.2 M1.A1 M2.A1 Y1.B1 M2.F1", "V1.- M1.A2 M2.A2 Y1.B2 M2.F2"];
+    let parts = [
+        ("V1", "source.dc2"),
+        ("S1", PUSH),
+        ("M1", "motor.dc.pm"),
+        ("M2", "motor.dc.separate"),
+        ("Y1", "motor.brake"),
+    ];
+    let wanted: Vec<_> = wired.iter().map(|net| (*net).to_owned()).collect();
+    let editor = build(&parts, &wanted);
+    assert_eq!(nets_of(&editor), expected(&wanted));
+    assert_readable(editor.document().document());
+}
+
 fn nets_of(editor: &Open) -> Nets {
     nets(editor.document().document())
 }

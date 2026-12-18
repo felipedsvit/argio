@@ -140,6 +140,9 @@ impl Problem {
             Fault::Winding => {
                 "this motor is powered but neither the star nor the delta closes its windings, so it does not turn"
             }
+            Fault::MissingField => {
+                "this motor armature is powered but its field is not, so it does not turn"
+            }
             Fault::Unearthed => {
                 "this motor turns but its PE terminal is not connected to the supply earth"
             }

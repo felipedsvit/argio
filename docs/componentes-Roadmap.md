@@ -10,7 +10,7 @@ Nas linhas `Implementado` e `Parcial`, chave e terminais são os do código ([de
 
 **79 componentes e 200 variações** acompanhados, nas categorias 1 a 11 e 19. As ferramentas de desenho ficam fora.
 
-Situação das variações: **127** `Implementado`, **24** `Parcial`, **9** `Proposto`, **0** `A definir`, **28** `Adiado`. O programa tem **150 tipos**, com de um a dez terminais. Além deles, fios e junções.
+Situação das variações: **130** `Implementado`, **24** `Parcial`, **6** `Proposto`, **0** `A definir`, **28** `Adiado`. O programa tem **153 tipos**, com de um a dez terminais. Além deles, fios e junções.
 
 **Adiadas** — As categorias 12 a 18 não são acompanhadas por enquanto: 12 Lógica, 13 Ladder, 14 GRAFCET, 15 Entrada/Saída e 16 Atuadores pneumáticos (39 componentes e 55 variações no catálogo), e 17 e 18, Símbolos 2D e 3D, que são formas de representar.
 
@@ -22,7 +22,7 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 | 2 | Fusíveis, Seccionadoras | 3 | 15 | 15 | 0 | 0 |
 | 3 | Disjuntores | 5 | 15 | 15 | 0 | 0 |
 | 4 | Contatores, Interruptores | 3 | 9 | 8 | 0 | 1 |
-| 5 | Motores | 12 | 12 | 3 | 0 | 0 |
+| 5 | Motores | 12 | 12 | 6 | 0 | 0 |
 | 6 | Potência | 8 | 14 | 2 | 1 | 11 |
 | 7 | Contatos | 4 | 16 | 16 | 0 | 0 |
 | 8 | Acionamentos | 5 | 20 | 20 | 0 | 0 |
@@ -65,7 +65,7 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 | Tipo de condutor | `Wire::conductor` | não | cor do traço e sigla sobre o fio |
 | Rótulo, posição, rotação | `Component` | não | sim |
 
-Não há parâmetro elétrico (tensão, corrente). `params`, no [formato v14](formato/aio-v14.schema.json), tem a cor e, na bobina temporizadora, os atrasos `on_ms` e `off_ms`; o fio tem o tipo de condutor. Os dois só marcam o desenho.
+Não há parâmetro elétrico (tensão, corrente). `params`, no [formato v15](formato/aio-v15.schema.json), tem a cor e, na bobina temporizadora, os atrasos `on_ms` e `off_ms`; o fio tem o tipo de condutor. Os dois só marcam o desenho.
 
 ### Perfis
 
@@ -112,7 +112,7 @@ Ordem sugerida, do que exige menos ao que exige mais. Cada família nova precisa
 | 4 | Parâmetros (feito): cor do sinalizador e tipo de condutor do fio. O motor não usa nenhum dos dois | `COR` |
 | 5 | Tempo: contatos temporizados (feito) | `TEMPO` |
 | 6 | Contagem: contador de pulsos (feito) | `C` |
-| 7 | Corrente alternada: fontes, tomada, PE, curtos e limitadores de sobretensão (feito); motores monofásico, trifásico e estrela-triângulo (feito); transformador, autotransformador e resistor trifásico (feito); o restante | `AC, M` |
+| 7 | Corrente alternada: fontes, tomada, PE, curtos e limitadores de sobretensão (feito); motores monofásico, trifásico e estrela-triângulo (feito); transformador, autotransformador e resistor trifásico (feito); motores de corrente contínua e freio (feito); o restante | `AC, M` |
 
 ## Componentes por categoria
 
@@ -217,11 +217,11 @@ Perfil: MOTOR.
 | C05-05 | Dahlander | Dahlander | `motor.ac.dahlander` | 1U, 1V, 1W, 2U, 2V, 2W, PE | uma de duas velocidades | M 3~ de polos comutáveis | T, AC, M | Proposto |
 | C05-06 | Duas velocidades | Duas velocidades | `motor.ac.two_speed` | 1U, 1V, 1W, 2U, 2V, 2W, PE | enrolamentos separados | dois enrolamentos | T, AC, M | Proposto |
 | C05-07 | Rotor bobinado | Rotor bobinado | `motor.ac.wound_rotor` | U1, V1, W1, K, L, M, PE | depende do circuito do rotor | M 3~ com anéis | T, AC, M | Proposto |
-| C05-08 | CC de ímã permanente | CC de ímã permanente | `motor.dc.pm` | A1, A2 | gira; sentido pela polaridade | M CC | P, M | Proposto |
-| C05-09 | CC de excitação independente | CC de excitação independente | `motor.dc.separate` | A1, A2, F1, F2 | exige armadura e campo | M CC com campo | T, M | Proposto |
+| C05-08 | CC de ímã permanente | CC de ímã permanente | `motor.dc.pm` | A1, A2 | gira; sentido pela polaridade | M CC | P, M | Implementado |
+| C05-09 | CC de excitação independente | CC de excitação independente | `motor.dc.separate` | A1, A2, F1, F2 | exige armadura e campo | M CC com campo | T, M | Implementado |
 | C05-10 | De passo unipolar | De passo unipolar | `motor.stepper.unipolar` | 6 fios (a definir) | passo pela sequência de fases | bobinas com derivação central | T, C, M | Proposto |
 | C05-11 | De passo bipolar | De passo bipolar | `motor.stepper.bipolar` | A+, A−, B+, B− | passo pela sequência de fases | duas bobinas | T, C, M | Proposto |
-| C05-12 | Freio | Freio | `motor.brake` | B1, B2 | liberado quando alimentado | acoplado ao motor | M | Proposto |
+| C05-12 | Freio | Freio | `motor.brake` | B1, B2 | liberado quando alimentado | acoplado ao motor | M | Implementado |
 
 ### 6. Potência
 

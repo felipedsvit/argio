@@ -74,6 +74,7 @@ pub fn metadata(kind: &TypeKey) -> Option<SymbolMetadata> {
         | ElectricalRole::Resistor { .. }
         | ElectricalRole::Transformer { .. }
         | ElectricalRole::ResistorBank { .. }
+        | ElectricalRole::Brake { .. }
         | ElectricalRole::Emitter { .. } => draft(),
         ElectricalRole::Through { symbol, .. } => match symbol {
             ThroughSymbol::Cable => reviewing("03-01-05"),

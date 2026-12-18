@@ -61,8 +61,10 @@ pub(crate) struct Motor {
     pub(crate) id: ComponentId,
     pub(crate) kind: MotorKind,
     pub(crate) nets: Vec<u32>,
-    /// A carga do par `U1`-`U2`, em um motor monofásico.
+    /// A carga do par `U1`-`U2` de um monofásico, ou da armadura de um de corrente contínua.
     pub(crate) load: Option<usize>,
+    /// A carga do campo, em um motor de excitação independente.
+    pub(crate) field: Option<usize>,
 }
 
 pub(crate) struct Load {
@@ -228,20 +230,26 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
                 });
             }
             ElectricalRole::Motor { kind, .. } => {
-                let load = (kind == MotorKind::Single).then(|| {
-                    loads.push(Load {
-                        id: id.clone(),
-                        nets: (a, b),
-                        effect: Effect::Spin,
-                        part: 0,
-                    });
+                let one_load = matches!(
+                    kind,
+                    MotorKind::Single | MotorKind::DirectPermanent | MotorKind::DirectSeparate
+                );
+                let load = one_load.then(|| {
+                    let spin = Effect::Spin;
+                    loads.push(Load { id: id.clone(), nets: (a, b), effect: spin, part: 0 });
+                    loads.len() - 1
+                });
+                let field = (kind == MotorKind::DirectSeparate).then(|| {
+                    let nets = pair(["F1", "F2"]);
+                    loads.push(Load { id: id.clone(), nets, effect: Effect::Spin, part: 1 });
                     loads.len() - 1
                 });
                 let nets = role.terminals().map(|t| net_of[&(id, t)]).collect();
-                motors.push(Motor { id: id.clone(), kind, nets, load });
+                motors.push(Motor { id: id.clone(), kind, nets, load, field });
             }
             ElectricalRole::Lamp { .. }
             | ElectricalRole::Sounder { .. }
+            | ElectricalRole::Brake { .. }
             | ElectricalRole::Resistor { .. }
             | ElectricalRole::Emitter { .. } => {
                 loads.push(Load { id: id.clone(), nets: (a, b), effect: Effect::Lamp, part: 0 });
@@ -335,6 +343,8 @@ fn blockers(document: &CheckedDocument) -> Vec<Blocker> {
     // Uma fonte de dois polos, ou polos avulsos dos dois sinais, mas não as duas formas.
     let (mut sources, mut signs) = (0, [false; 2]);
     let (mut alternating, mut live) = (Vec::new(), BTreeSet::new());
+    // Motores de corrente contínua, que não se misturam com a corrente alternada.
+    let mut direct: Vec<ComponentId> = Vec::new();
     let supplies: Vec<_> = document
         .roles()
         .filter(|(id, _, role)| match role {
@@ -345,6 +355,10 @@ fn blockers(document: &CheckedDocument) -> Vec<Blocker> {
             ElectricalRole::Pole { polarity, .. } => {
                 signs[usize::from(*polarity == Polarity::Negative)] = true;
                 true
+            }
+            ElectricalRole::Motor { kind, .. } if !kind.alternating() => {
+                direct.push((*id).clone());
+                false
             }
             ElectricalRole::Motor { .. } | ElectricalRole::Transformer { .. } => {
                 alternating.push((*id).clone());
@@ -363,6 +377,7 @@ fn blockers(document: &CheckedDocument) -> Vec<Blocker> {
             | ElectricalRole::Latch { .. }
             | ElectricalRole::Counter { .. }
             | ElectricalRole::ResistorBank { .. }
+            | ElectricalRole::Brake { .. }
             | ElectricalRole::Lamp { .. }
             | ElectricalRole::Sounder { .. }
             | ElectricalRole::Resistor { .. }
@@ -371,13 +386,14 @@ fn blockers(document: &CheckedDocument) -> Vec<Blocker> {
         .map(|(id, ..)| id.clone())
         .collect();
     if !alternating.is_empty() {
-        if supplies.is_empty() {
+        if supplies.is_empty() && direct.is_empty() {
             if live.len() < 2 {
                 found.push(Blocker::MissingSource);
             }
         } else {
             let mut both = supplies;
             both.extend(alternating);
+            both.extend(direct);
             both.sort();
             found.push(Blocker::MixedSupplies(both));
         }

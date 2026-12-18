@@ -24,22 +24,30 @@ pub(super) fn motor(pen: &Pen<'_>, pins: &[Pin], kind: MotorKind, motion: Motion
         pen.line(&[(x, y), (x * scale, y * scale)]);
     }
     pen.circle((0.0, 0.0), RADIUS);
-    // A letra M, a senoide da corrente alternada e o número de fases.
+    // A letra M, e embaixo a marca da corrente: a senoide e o número de fases, ou os dois traços
+    // da corrente contínua.
     pen.line(&[(-0.5, -0.1), (-0.5, -0.85), (0.0, -0.35), (0.5, -0.85), (0.5, -0.1)]);
-    let wave: Vec<_> = (0..=8u8)
-        .map(|step| {
-            let t = f32::from(step) / 8.0;
-            (t.mul_add(0.7, -0.55), 0.55 - 0.14 * (std::f32::consts::TAU * t).sin())
-        })
-        .collect();
-    pen.line(&wave);
-    let phases: &[(f32, f32)] = match kind {
-        MotorKind::Single => &[(0.35, 0.4), (0.45, 0.35), (0.45, 0.75)],
-        MotorKind::Three | MotorKind::StarDelta => {
-            &[(0.3, 0.38), (0.55, 0.38), (0.42, 0.55), (0.55, 0.65), (0.55, 0.75), (0.3, 0.75)]
-        }
-    };
-    pen.line(phases);
+    if kind.alternating() {
+        let wave: Vec<_> = (0..=8u8)
+            .map(|step| {
+                let t = f32::from(step) / 8.0;
+                (t.mul_add(0.7, -0.55), 0.55 - 0.14 * (std::f32::consts::TAU * t).sin())
+            })
+            .collect();
+        pen.line(&wave);
+        let phases: &[(f32, f32)] = match kind {
+            MotorKind::Single | MotorKind::DirectPermanent | MotorKind::DirectSeparate => {
+                &[(0.35, 0.4), (0.45, 0.35), (0.45, 0.75)]
+            }
+            MotorKind::Three | MotorKind::StarDelta => {
+                &[(0.3, 0.38), (0.55, 0.38), (0.42, 0.55), (0.55, 0.65), (0.55, 0.75), (0.3, 0.75)]
+            }
+        };
+        pen.line(phases);
+    } else {
+        pen.line(&[(-0.45, 0.45), (0.45, 0.45)]);
+        pen.dashed((-0.45, 0.72), (0.45, 0.72));
+    }
     let arrow = match motion.spin {
         Spin::Right => Some(true),
         Spin::Left => Some(false),

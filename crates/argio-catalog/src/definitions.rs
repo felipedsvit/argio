@@ -170,6 +170,23 @@ pub enum MotorKind {
     /// Trifásico com seis terminais: as fases em `U1`, `V1` e `W1`, e os outros três ligados em
     /// estrela ou em triângulo.
     StarDelta,
+    /// De corrente contínua e ímã permanente: a armadura `A1`-`A2` é uma carga, e o sentido vem
+    /// da polaridade.
+    DirectPermanent,
+    /// De corrente contínua e excitação independente: a armadura `A1`-`A2` e o campo `F1`-`F2` são
+    /// duas cargas, e o motor só gira com as duas alimentadas.
+    DirectSeparate,
+}
+
+impl MotorKind {
+    /// Se o motor é de corrente alternada. Os de corrente contínua não se misturam com ela.
+    #[must_use]
+    pub fn alternating(self) -> bool {
+        match self {
+            Self::Single | Self::Three | Self::StarDelta => true,
+            Self::DirectPermanent | Self::DirectSeparate => false,
+        }
+    }
 }
 
 /// Quando um contato atua depois de a bobina mudar. Os atrasos são os da bobina (`coil.relay`).
@@ -308,6 +325,11 @@ pub enum ElectricalRole {
         /// Como é ligado.
         kind: MotorKind,
     },
+    /// Freio de motor: uma carga que, alimentada, libera o eixo.
+    Brake {
+        /// Os dois terminais.
+        poles: [&'static str; 2],
+    },
     /// Aviso sonoro, como sirene ou cigarra.
     Sounder {
         /// Os dois terminais.
@@ -355,6 +377,7 @@ impl ElectricalRole {
             | Self::Lamp { poles }
             | Self::Sounder { poles }
             | Self::Resistor { poles }
+            | Self::Brake { poles }
             | Self::Emitter { poles } => (&[], pair(poles)),
         };
         listed.iter().copied().chain(ends.into_iter().flatten())
@@ -384,6 +407,7 @@ impl ElectricalRole {
             | Self::Sounder { .. }
             | Self::Lamp { .. }
             | Self::Resistor { .. }
+            | Self::Brake { .. }
             | Self::Emitter { .. } => &[],
         }
     }
@@ -408,6 +432,7 @@ impl ElectricalRole {
             | Self::Sounder { .. }
             | Self::Lamp { .. }
             | Self::Resistor { .. }
+            | Self::Brake { .. }
             | Self::Emitter { .. } => &[],
         }
     }
@@ -434,6 +459,7 @@ impl ElectricalRole {
             | Self::Sounder { .. }
             | Self::Lamp { .. }
             | Self::Resistor { .. }
+            | Self::Brake { .. }
             | Self::Emitter { .. } => false,
         }
     }
@@ -464,6 +490,7 @@ impl ElectricalRole {
             | Self::ResistorBank { .. }
             | Self::Sounder { .. }
             | Self::Resistor { .. }
+            | Self::Brake { .. }
             | Self::Emitter { .. } => &[],
         }
     }
@@ -507,6 +534,7 @@ impl ElectricalRole {
             Self::ResistorBank { .. } => "R",
             Self::Lamp { .. } | Self::Sounder { .. } => "H",
             Self::Resistor { .. } => "R",
+            Self::Brake { .. } => "Y",
         }
     }
 }
@@ -737,6 +765,10 @@ const RESISTORS_III: &[Pin] = &[
     column!("W2", 2, 2),
 ];
 
+const MOTOR_DC_PM: &[Pin] = &[column!("A1", -1, -2), column!("A2", 1, -2)];
+const MOTOR_DC_SEPARATE: &[Pin] =
+    &[column!("A1", -1, -2), column!("A2", 1, -2), column!("F1", -1, 2), column!("F2", 1, 2)];
+
 /// Cores do sinalizador, além da padrão.
 const LAMP_COLORS: &[&str] = &["red", "green", "amber"];
 
@@ -757,7 +789,7 @@ pub const BATTERY: &str = "source.battery";
 /// Chave da sirene, que tem símbolo diferente do da cigarra.
 pub const SIREN: &str = "signal.siren";
 
-static DEFINITIONS: [Definition; 150] = [
+static DEFINITIONS: [Definition; 153] = [
     Definition { key: "source.dc2", role: ElectricalRole::Source { positive: "+", negative: "-" } },
     Definition {
         key: "contact.aux.no",
@@ -1350,6 +1382,15 @@ static DEFINITIONS: [Definition; 150] = [
         key: "motor.ac.3ph.star_delta",
         role: ElectricalRole::Motor { pins: MOTOR_STAR_DELTA, kind: MotorKind::StarDelta },
     },
+    Definition {
+        key: "motor.dc.pm",
+        role: ElectricalRole::Motor { pins: MOTOR_DC_PM, kind: MotorKind::DirectPermanent },
+    },
+    Definition {
+        key: "motor.dc.separate",
+        role: ElectricalRole::Motor { pins: MOTOR_DC_SEPARATE, kind: MotorKind::DirectSeparate },
+    },
+    Definition { key: "motor.brake", role: ElectricalRole::Brake { poles: ["B1", "B2"] } },
     Definition {
         key: "supply.transformer",
         role: ElectricalRole::Transformer { pins: TRANSFORMER },

@@ -55,6 +55,7 @@ pub fn catalog() -> Vec<Kind> {
         ElectricalRole::Sounder { .. } => "sounder",
         ElectricalRole::Resistor { .. } | ElectricalRole::ResistorBank { .. } => "resistor",
         ElectricalRole::Transformer { .. } => "transformer",
+        ElectricalRole::Brake { .. } => "brake",
         ElectricalRole::Emitter { .. } => "emitter",
     };
     definitions()
@@ -292,6 +293,7 @@ impl State {
                     ElectricalRole::Coil { .. }
                         | ElectricalRole::Latch { .. }
                         | ElectricalRole::Transformer { .. }
+                        | ElectricalRole::Brake { .. }
                 )
             )
         };
@@ -330,6 +332,7 @@ impl State {
                         Fault::RepeatedPhase => "repeated_phase",
                         Fault::Winding => "winding",
                         Fault::Unearthed => "unearthed",
+                        Fault::MissingField => "missing_field",
                     };
                     Some((names.of(id), fault))
                 })
@@ -357,6 +360,7 @@ impl State {
                         | ElectricalRole::Counter { .. }
                         | ElectricalRole::Motor { .. }
                         | ElectricalRole::Transformer { .. }
+                        | ElectricalRole::Brake { .. }
                         | ElectricalRole::Sounder { .. }
                         | ElectricalRole::Lamp { .. }
                         | ElectricalRole::Emitter { .. } => None,

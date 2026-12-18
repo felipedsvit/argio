@@ -890,6 +890,7 @@ pub(crate) fn motion_text(motion: Motion, texts: Texts) -> String {
         Fault::RepeatedPhase => texts.fault_repeated_phase(),
         Fault::Winding => texts.fault_winding(),
         Fault::Unearthed => texts.fault_unearthed(),
+        Fault::MissingField => texts.fault_missing_field(),
     });
     [Some(spin), connection, fault].into_iter().flatten().collect::<Vec<_>>().join(", ")
 }
@@ -935,6 +936,9 @@ fn state_note(
         ElectricalRole::Transformer { .. } if running && state.active => {
             Some((texts.energized().to_owned(), false))
         }
+        ElectricalRole::Brake { .. } if running && state.active => {
+            Some((texts.brake_released().to_owned(), false))
+        }
         ElectricalRole::ResistorBank { .. } if running && state.parts != 0 => {
             Some((texts.conducting().to_owned(), false))
         }
@@ -977,6 +981,7 @@ fn state_note(
         | ElectricalRole::Motor { .. }
         | ElectricalRole::Transformer { .. }
         | ElectricalRole::ResistorBank { .. }
+        | ElectricalRole::Brake { .. }
         | ElectricalRole::Lamp { .. }
         | ElectricalRole::Sounder { .. }
         | ElectricalRole::Resistor { .. }

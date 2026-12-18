@@ -2,7 +2,7 @@
 
 **Estado** — Proposta revisada para a primeira versão em Rust 1.100.1
 
-[Requisitos](PRD.md) · [Decisões de arquitetura](ADR.md) · [Formato de projeto](formato/aio-v14.schema.json) · [Circuito de selo](exemplos/selo.aio)
+[Requisitos](PRD.md) · [Decisões de arquitetura](ADR.md) · [Formato de projeto](formato/aio-v15.schema.json) · [Circuito de selo](exemplos/selo.aio)
 
 O ArgIO permite editar um esquema incompleto e executar um circuito quando suas condições de partida forem satisfeitas. **Um documento editável pode ainda ter pendências de simulação.** Por exemplo, depois de excluir a bobina K1, o usuário pode salvar os contatos K1.1 e K1.2 sem associação, reabrir o arquivo e vinculá-los a outra bobina.
 
@@ -116,9 +116,9 @@ Uma prévia de arraste não exige clonar o documento inteiro a cada movimento.
 | Resolução | `argio-catalog` verifica os tipos, parâmetros, terminais e papéis dos componentes relacionados. | Recusar, por exemplo, `coil` apontando para a lâmpada `h1`. O editor mantém o documento ativo até a conclusão de todas as verificações de abertura. |
 | Preparação | `argio-simulation` exige exatamente uma fonte (de dois polos, ou polos avulsos dos dois sinais), rótulos únicos, terminais obrigatórios conectados, contatos associados e modelos disponíveis. | Devolver os impedimentos com os IDs disponíveis. Uma junção com um único fio gera aviso e permite iniciar se as demais regras forem atendidas. |
 | Execução | O motor verifica curto e cargas em série a cada configuração, inclusive na partida e nos passos intermediários. | Uma falha encerra a tentativa ou sessão e devolve o trecho afetado. Oscilação comprovada e limite de iterações atingido são diagnósticos distintos. |
-| Motor | Um motor trifásico só gira com as três redes de `U1`, `V1` e `W1` em condutores de fase distintos, e o sentido é a paridade da ordem deles. Os enrolamentos de seis terminais fecham em estrela ou em triângulo, e só nessas duas ligações. | Qualquer outra combinação deixa o motor parado com o defeito apontado (ADR-021), sem encerrar a simulação. Estrela e triângulo juntos já são curto entre fases. |
+| Motor | Um motor de corrente contínua gira pela polaridade em `A1`, e um de excitação independente só gira com a armadura e o campo alimentados (ADR-023). Um motor trifásico só gira com as três redes de `U1`, `V1` e `W1` em condutores de fase distintos, e o sentido é a paridade da ordem deles. Os enrolamentos de seis terminais fecham em estrela ou em triângulo, e só nessas duas ligações. | Qualquer outra combinação deixa o motor parado com o defeito apontado (ADR-021), sem encerrar a simulação. Estrela e triângulo juntos já são curto entre fases. |
 
-O [esquema JSON](formato/aio-v14.schema.json) permite que `coil` contenha a cadeia `h1`. Somente ao consultar o componente de destino é possível descobrir que se trata de uma lâmpada. Por isso, a leitura e a recuperação de projetos percorrem a mesma sequência de validações. Os diagnósticos preservam o código, os argumentos e os IDs para que a interface possa mudar de idioma sem repetir a simulação.
+O [esquema JSON](formato/aio-v15.schema.json) permite que `coil` contenha a cadeia `h1`. Somente ao consultar o componente de destino é possível descobrir que se trata de uma lâmpada. Por isso, a leitura e a recuperação de projetos percorrem a mesma sequência de validações. Os diagnósticos preservam o código, os argumentos e os IDs para que a interface possa mudar de idioma sem repetir a simulação.
 
 ## Sessão de simulação
 

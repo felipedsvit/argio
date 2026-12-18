@@ -343,6 +343,7 @@ fn is_load(role: ElectricalRole) -> bool {
             | ElectricalRole::Lamp { .. }
             | ElectricalRole::Sounder { .. }
             | ElectricalRole::Resistor { .. }
+            | ElectricalRole::Brake { .. }
             | ElectricalRole::Emitter { .. }
     )
 }
@@ -357,7 +358,7 @@ fn precedence(role: ElectricalRole) -> u8 {
         ElectricalRole::Counter { .. } => 4,
         ElectricalRole::Lamp { .. } => 5,
         ElectricalRole::Sounder { .. } => 6,
-        ElectricalRole::Resistor { .. } => 7,
+        ElectricalRole::Resistor { .. } | ElectricalRole::Brake { .. } => 7,
         ElectricalRole::Emitter { .. } => 8,
         ElectricalRole::Block { .. }
         | ElectricalRole::Through { .. }

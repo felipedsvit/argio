@@ -34,6 +34,8 @@ pub enum Fault {
     Winding,
     /// A alimentação tem PE e o terminal `PE` do motor não está ligado a ele. Gira, mas avisa.
     Unearthed,
+    /// A armadura de um motor de excitação independente está alimentada e o campo não. Não gira.
+    MissingField,
 }
 
 /// O estado de um motor em um estado estável.
