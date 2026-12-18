@@ -250,9 +250,11 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
             ElectricalRole::Lamp { .. }
             | ElectricalRole::Sounder { .. }
             | ElectricalRole::Brake { .. }
-            | ElectricalRole::Resistor { .. }
             | ElectricalRole::Emitter { .. } => {
                 loads.push(Load { id: id.clone(), nets: (a, b), effect: Effect::Lamp, part: 0 });
+            }
+            ElectricalRole::Resistor { .. } => {
+                loads.push(Load { id: id.clone(), nets: (a, b), effect: Effect::Bank, part: 0 });
             }
             ElectricalRole::Transformer { .. } => {
                 // O primário é uma carga, e o secundário só existe enquanto ela estiver alimentada.

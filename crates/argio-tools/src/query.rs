@@ -4,7 +4,7 @@ use argio_app::editor::connections;
 use argio_app::model::{
     CheckedDocument, ComponentId, ContactState, ElectricalRole, Endpoint, Path, definitions, find,
 };
-use argio_app::{Action, ActionError, Connection, Fault, Project, Simulation, Spin};
+use argio_app::{Action, ActionError, Connection, Fault, Project, Simulation, Speed, Spin};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
@@ -269,6 +269,9 @@ pub struct Running {
     /// `star` ou `delta`, em um motor de seis terminais. Omitida nos demais.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub connection: Option<&'static str>,
+    /// `low` ou `high`, em um motor que tem mais de uma velocidade. Omitida nos demais.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speed: Option<&'static str>,
 }
 
 fn is_zero(value: &u64) -> bool {
@@ -321,7 +324,11 @@ impl State {
                         Connection::Star => "star",
                         Connection::Delta => "delta",
                     });
-                    Some((names.of(id), Running { turning, connection }))
+                    let speed = motion.speed.map(|found| match found {
+                        Speed::Low => "low",
+                        Speed::High => "high",
+                    });
+                    Some((names.of(id), Running { turning, connection, speed }))
                 })
                 .collect(),
             faults: simulation
@@ -333,6 +340,9 @@ impl State {
                         Fault::Winding => "winding",
                         Fault::Unearthed => "unearthed",
                         Fault::MissingField => "missing_field",
+                        Fault::BothWindings => "both_windings",
+                        Fault::RotorOpen => "rotor_open",
+                        Fault::MissingCapacitor => "missing_capacitor",
                     };
                     Some((names.of(id), fault))
                 })

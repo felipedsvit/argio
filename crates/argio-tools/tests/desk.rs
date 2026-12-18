@@ -785,3 +785,66 @@ fn ca_71_a_missing_field_should_be_a_fault_and_a_warning() {
     assert_eq!(result["states"][0]["faults"], json!({ "M1": "missing_field" }), "{result}");
     assert_eq!(result["warnings"][0]["code"], "motor_fault", "{result}");
 }
+
+#[test]
+fn ca_73_ca_74_ca_75_motor_speeds_and_faults_should_be_reported_by_the_tools() {
+    let folder = Folder::new();
+    let mut desk = folder.desk(true);
+    edit(
+        &mut desk,
+        json!([
+            insert("source.ac.3lpe", "G1"),
+            insert("motor.ac.two_speed", "M1"),
+            insert("motor.ac.wound_rotor", "M2"),
+            insert("motor.ac.two_speed", "M3"),
+            insert("motor.ac.wound_rotor", "M4"),
+            insert("motor.ac.3ph.as_1ph", "M5"),
+            insert("terminal_block.round.2", "B1"),
+            insert("terminal_block.round.2", "B2"),
+            insert("terminal_block.round.2", "B3"),
+            connect("M4.K", "B1.1"),
+            connect("B1.1", "B1.2"),
+            connect("M4.L", "B2.1"),
+            connect("B2.1", "B2.2"),
+            connect("M4.M", "B3.1"),
+            connect("B3.1", "B3.2"),
+            connect("G1.L1", "M4.U1"),
+            connect("G1.L2", "M4.V1"),
+            connect("G1.L3", "M4.W1"),
+            connect("G1.PE", "M4.PE"),
+            connect("G1.L1", "M5.U1"),
+            connect("G1.L2", "M5.V1"),
+            connect("G1.L3", "M5.W1"),
+            connect("G1.PE", "M5.PE"),
+            connect("G1.L1", "M1.1U"),
+            connect("G1.L2", "M1.1V"),
+            connect("G1.L3", "M1.1W"),
+            connect("M1.2U", "M1.2V"),
+            connect("M1.2V", "M1.2W"),
+            connect("G1.PE", "M1.PE"),
+            connect("G1.L1", "M2.U1"),
+            connect("G1.L2", "M2.V1"),
+            connect("G1.L3", "M2.W1"),
+            connect("M2.K", "M2.L"),
+            connect("M2.L", "M2.M"),
+            connect("G1.PE", "M2.PE"),
+            connect("G1.L1", "M3.1U"),
+            connect("G1.L2", "M3.1V"),
+            connect("G1.L3", "M3.1W"),
+            connect("G1.L1", "M3.2U"),
+            connect("G1.L2", "M3.2V"),
+            connect("G1.L3", "M3.2W"),
+            connect("G1.PE", "M3.PE"),
+        ]),
+    );
+    let result = call(&mut desk, "simulate", json!({ "events": [[]] }));
+    let state = &result["states"][0];
+    assert_eq!(state["running"]["M1"], json!({ "turning": "right", "speed": "low" }), "{result}");
+    assert_eq!(state["running"]["M2"], json!({ "turning": "right", "speed": "high" }), "{result}");
+    assert_eq!(
+        state["faults"],
+        json!({ "M3": "both_windings", "M4": "rotor_open", "M5": "missing_capacitor" }),
+        "{result}"
+    );
+    assert_eq!(result["warnings"][0]["code"], "motor_fault", "{result}");
+}

@@ -423,6 +423,19 @@ fn ca_71_ca_72_dc_motors_and_brake_should_be_spoken() {
     assert_eq!(heard.matches("Y1 liberado").count(), 1, "{heard}");
 }
 
+/// O leitor de tela diz a velocidade e o sentido dos motores (CA-73 a CA-75).
+#[test]
+fn ca_73_ca_74_ca_75_speeds_should_be_spoken() {
+    let mut screen = Screen::speeds();
+    screen.press("Simular");
+    let first = about(&screen, "M1, Motor de duas velocidades");
+    assert!(first.starts_with("gira à direita, baixa velocidade"), "{first}");
+    assert!(about(&screen, "M2, Motor Dahlander").starts_with("gira à direita, alta velocidade"));
+    let rotor = about(&screen, "M3, Motor de rotor bobinado");
+    assert!(rotor.starts_with("gira à direita, alta velocidade"), "{rotor}");
+    assert!(about(&screen, "M4, Motor trifásico como monofásico").starts_with("gira à direita"));
+}
+
 /// O leitor de tela diz disparado, com corrente e emitindo (CA-55 e CA-56).
 #[test]
 fn ca_56_tripped_breaker_and_new_loads_should_be_spoken() {

@@ -220,7 +220,8 @@ messages! {
         delay_on delay_off advance_time unit_ms retained not_retained
         turning_right turning_left turning stopped star delta
         fault_missing_phase fault_repeated_phase fault_winding fault_unearthed
-        fault_missing_field brake_released brake_applied;
+        fault_missing_field fault_both_windings fault_rotor_open fault_missing_capacitor
+        speed_low speed_high brake_released brake_applied;
     filled:
         installed_version(version) update_last(time) offer_version(size, version) download_progress(percent)
         package_saved(path)

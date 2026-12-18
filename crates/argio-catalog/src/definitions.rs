@@ -176,6 +176,18 @@ pub enum MotorKind {
     /// De corrente contínua e excitação independente: a armadura `A1`-`A2` e o campo `F1`-`F2` são
     /// duas cargas, e o motor só gira com as duas alimentadas.
     DirectSeparate,
+    /// Trifásico de duas velocidades, com dois enrolamentos separados: `1U`, `1V`, `1W` para a
+    /// baixa e `2U`, `2V`, `2W` para a alta.
+    TwoSpeed,
+    /// Trifásico Dahlander: baixa velocidade pelos terminais `1`, com os `2` livres, e alta pelos
+    /// `2`, com os `1` ligados entre si.
+    Dahlander,
+    /// Trifásico de rotor bobinado: o estator em `U1`, `V1`, `W1`, e o rotor em `K`, `L`, `M`, que
+    /// precisa estar fechado, direto ou por resistores.
+    WoundRotor,
+    /// Trifásico ligado como monofásico, com capacitor interno: `U1` e `V1` na alimentação, e `W1`
+    /// em um dos dois, que escolhe o sentido.
+    ThreeAsSingle,
 }
 
 impl MotorKind {
@@ -183,7 +195,13 @@ impl MotorKind {
     #[must_use]
     pub fn alternating(self) -> bool {
         match self {
-            Self::Single | Self::Three | Self::StarDelta => true,
+            Self::Single
+            | Self::Three
+            | Self::StarDelta
+            | Self::TwoSpeed
+            | Self::Dahlander
+            | Self::WoundRotor
+            | Self::ThreeAsSingle => true,
             Self::DirectPermanent | Self::DirectSeparate => false,
         }
     }
@@ -765,6 +783,26 @@ const RESISTORS_III: &[Pin] = &[
     column!("W2", 2, 2),
 ];
 
+/// Dois enrolamentos, o de baixa velocidade em cima e o de alta embaixo.
+const MOTOR_TWO_WINDINGS: &[Pin] = &[
+    column!("1U", -2, -2),
+    column!("1V", 0, -2),
+    column!("1W", 2, -2),
+    column!("2U", -2, 2),
+    column!("2V", 0, 2),
+    column!("2W", 2, 2),
+    column!("PE", 3, 0),
+];
+/// Estator em cima e rotor embaixo.
+const MOTOR_WOUND_ROTOR: &[Pin] = &[
+    column!("U1", -2, -2),
+    column!("V1", 0, -2),
+    column!("W1", 2, -2),
+    column!("K", -2, 2),
+    column!("L", 0, 2),
+    column!("M", 2, 2),
+    column!("PE", 3, 0),
+];
 const MOTOR_DC_PM: &[Pin] = &[column!("A1", -1, -2), column!("A2", 1, -2)];
 const MOTOR_DC_SEPARATE: &[Pin] =
     &[column!("A1", -1, -2), column!("A2", 1, -2), column!("F1", -1, 2), column!("F2", 1, 2)];
@@ -789,7 +827,7 @@ pub const BATTERY: &str = "source.battery";
 /// Chave da sirene, que tem símbolo diferente do da cigarra.
 pub const SIREN: &str = "signal.siren";
 
-static DEFINITIONS: [Definition; 153] = [
+static DEFINITIONS: [Definition; 157] = [
     Definition { key: "source.dc2", role: ElectricalRole::Source { positive: "+", negative: "-" } },
     Definition {
         key: "contact.aux.no",
@@ -1381,6 +1419,22 @@ static DEFINITIONS: [Definition; 153] = [
     Definition {
         key: "motor.ac.3ph.star_delta",
         role: ElectricalRole::Motor { pins: MOTOR_STAR_DELTA, kind: MotorKind::StarDelta },
+    },
+    Definition {
+        key: "motor.ac.3ph.as_1ph",
+        role: ElectricalRole::Motor { pins: MOTOR_3PH, kind: MotorKind::ThreeAsSingle },
+    },
+    Definition {
+        key: "motor.ac.dahlander",
+        role: ElectricalRole::Motor { pins: MOTOR_TWO_WINDINGS, kind: MotorKind::Dahlander },
+    },
+    Definition {
+        key: "motor.ac.two_speed",
+        role: ElectricalRole::Motor { pins: MOTOR_TWO_WINDINGS, kind: MotorKind::TwoSpeed },
+    },
+    Definition {
+        key: "motor.ac.wound_rotor",
+        role: ElectricalRole::Motor { pins: MOTOR_WOUND_ROTOR, kind: MotorKind::WoundRotor },
     },
     Definition {
         key: "motor.dc.pm",

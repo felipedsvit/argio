@@ -112,7 +112,11 @@ impl Text for Simulated {
                 }
             }
             for (label, running) in &state.running {
-                let connection = running.connection.map_or(String::new(), |c| format!(", {c}"));
+                let connection = [running.speed, running.connection]
+                    .into_iter()
+                    .flatten()
+                    .map(|found| format!(", {found}"))
+                    .collect::<String>();
                 let turning = running.turning;
                 line(&mut out, format_args!("   {:<10} {label} {turning}{connection}", "running"));
             }

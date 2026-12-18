@@ -14,6 +14,15 @@ pub enum Spin {
     On,
 }
 
+/// A velocidade de um motor que tem mais de uma.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Speed {
+    /// Baixa: o enrolamento de baixa velocidade, ou o rotor fechado por resistores.
+    Low,
+    /// Alta: o enrolamento de alta velocidade, ou o rotor em curto.
+    High,
+}
+
 /// Como os enrolamentos de um motor de seis terminais estão ligados.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Connection {
@@ -36,6 +45,12 @@ pub enum Fault {
     Unearthed,
     /// A armadura de um motor de excitação independente está alimentada e o campo não. Não gira.
     MissingField,
+    /// Os dois enrolamentos de um motor de duas velocidades estão alimentados. Não gira.
+    BothWindings,
+    /// O rotor de um motor de rotor bobinado está aberto. Não gira.
+    RotorOpen,
+    /// O terminal que faz o papel do capacitor não chega a um dos dois condutores do motor.
+    MissingCapacitor,
 }
 
 /// O estado de um motor em um estado estável.
@@ -45,13 +60,16 @@ pub struct Motion {
     pub spin: Spin,
     /// A ligação dos enrolamentos, em um motor de seis terminais que gira.
     pub connection: Option<Connection>,
+    /// A velocidade, em um motor que tem mais de uma.
+    pub speed: Option<Speed>,
     /// O defeito, se houver.
     pub fault: Option<Fault>,
 }
 
 impl Motion {
     /// Parado, sem ligação nem defeito.
-    pub const STOPPED: Self = Self { spin: Spin::Stopped, connection: None, fault: None };
+    pub const STOPPED: Self =
+        Self { spin: Spin::Stopped, connection: None, speed: None, fault: None };
 }
 
 /// Impedimento encontrado antes de iniciar a simulação.

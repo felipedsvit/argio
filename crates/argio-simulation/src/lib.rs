@@ -10,5 +10,5 @@ mod network;
 mod session;
 
 pub use compiler::{Circuit, compile};
-pub use diagnostics::{Blocker, Connection, Fault, Halt, Motion, Spin, Warning};
+pub use diagnostics::{Blocker, Connection, Fault, Halt, Motion, Speed, Spin, Warning};
 pub use session::Session;

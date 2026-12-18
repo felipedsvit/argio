@@ -140,6 +140,15 @@ impl Problem {
             Fault::Winding => {
                 "this motor is powered but neither the star nor the delta closes its windings, so it does not turn"
             }
+            Fault::BothWindings => {
+                "this motor is powered in both windings of its two speeds, so it does not turn"
+            }
+            Fault::RotorOpen => {
+                "this motor rotor is open: its terminals must be joined, directly or by resistors, so it does not turn"
+            }
+            Fault::MissingCapacitor => {
+                "this motor capacitor terminal W1 must reach one of the two supply conductors of U1 and V1, so it does not turn"
+            }
             Fault::MissingField => {
                 "this motor armature is powered but its field is not, so it does not turn"
             }

@@ -88,6 +88,9 @@ Temporizadores, motores, proteções, eletrônica de potência, lógica program�
 | RF-31 | Usar o autotransformador e o resistor trifásico | O autotransformador repassa cada entrada à saída de mesmo número e aceita o ponto zero sem fio. O resistor trifásico conduz por elemento, em triângulo, em estrela ou entre fase e neutro, e a estrela com o ponto comum flutuando não é série. |
 | RF-32 | Girar um motor de corrente contínua pela polaridade | O motor de ímã permanente gira à direita com `A1` no positivo e à esquerda no negativo. O de excitação independente só gira com a armadura e o campo alimentados, e inverter só um dos dois inverte o sentido. Armadura sem campo deixa o motor parado com o defeito apontado. Um motor de corrente contínua não se mistura com corrente alternada. |
 | RF-33 | Liberar o freio de motor | O freio é uma carga que, alimentada, está liberado, e sem alimentação está freado. O estado aparece no desenho, nas ferramentas e no leitor de tela. |
+| RF-34 | Escolher a velocidade de um motor de duas velocidades | Em um motor de enrolamentos separados, a baixa velocidade vem de `1U`, `1V`, `1W` e a alta de `2U`, `2V`, `2W`, com o sentido pela ordem das fases. Os dois enrolamentos alimentados juntos deixam o motor parado com defeito. No Dahlander, a alta exige o outro enrolamento ligado entre si. A velocidade aparece no relatório, no desenho e no leitor de tela. |
+| RF-35 | Fechar o rotor de um motor de rotor bobinado | O motor gira com o estator alimentado e o rotor fechado, em velocidade alta com o rotor em curto e baixa com ele fechado por resistores. Rotor aberto deixa o motor parado com defeito, e um terminal do rotor em condutor vivo é defeito dos enrolamentos. |
+| RF-36 | Ligar um trifásico como monofásico | O motor trifásico ligado a dois condutores, com `W1` em um deles, gira com o capacitor interno, e `W1` em um ou outro condutor escolhe o sentido. `W1` em outro lugar deixa o motor parado com defeito. |
 
 ## Linha de comando e assistentes de IA
 
@@ -263,6 +266,9 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | CA-70 | Alimentar um motor pelo autotransformador com o ponto zero sem fio, e ligar o resistor trifásico em triângulo, em estrela com o ponto comum flutuando e em série com uma lâmpada. | O motor gira para o lado que a ordem das fases das saídas dá, e o ponto zero sem fio não impede a simulação. Em triângulo, os três elementos conduzem, e em estrela, os que chegam a fases diferentes conduzem e os três juntos quando as três fases chegam. Uma lâmpada em série com um elemento encerra com `loads_in_series`. As ferramentas listam cada elemento conduzindo em `conducting`, como `R1.U1-U2`. |
 | CA-71 | Ligar um motor de ímã permanente nos dois sentidos de polaridade, um de excitação independente com armadura sem campo, só com o campo e com os dois, invertendo a armadura e o campo, e um motor de corrente contínua em série com uma lâmpada e em uma alimentação de corrente alternada. | O motor gira à direita com `A1` no positivo e à esquerda no oposto, e para quando o botão solta. O de excitação independente com a armadura sem o campo fica parado com `missing_field`, só com o campo fica parado sem defeito, e com os dois gira. Inverter a armadura ou o campo inverte o sentido, e os dois, não. Em série com uma lâmpada, encerra com `loads_in_series`, e com corrente alternada, é recusado com `mixed_supplies`. O defeito sai como o aviso `motor_fault`. |
 | CA-72 | Alimentar um freio de motor por um botão, em corrente contínua e alternada. | O freio está liberado, e aparece em `energized`, só enquanto alimentado. O leitor de tela diz `liberado` e `freado`. |
+| CA-73 | Ligar um motor de duas velocidades e um Dahlander em cada enrolamento, com as fases trocadas, com os dois enrolamentos alimentados, com fase faltando ou repetida, e escolher a velocidade por duas contatoras. | A baixa e a alta velocidade seguem o enrolamento alimentado, com o sentido pela ordem das fases. Os dois enrolamentos alimentados dão `both_windings`, sem encerrar a simulação. Fase faltando ou repetida segue o trifásico. No Dahlander, a alta com o outro enrolamento solto dá `winding`. A velocidade sai em `running`. |
+| CA-74 | Ligar o rotor bobinado em curto, por resistores trifásicos, aberto e em um condutor vivo. | Em curto, gira em velocidade alta, e por resistores, em baixa. Aberto, fica parado com `rotor_open`, e em condutor vivo, com `winding`. |
+| CA-75 | Ligar um trifásico como monofásico entre `L` e `N`, com `W1` em cada um, entre duas fases, com os três condutores e com um só. | `W1` no condutor de `U1` gira à direita, e no de `V1`, à esquerda. Com um condutor só dá `repeated_phase`, e com `W1` em um terceiro condutor, `missing_capacitor`. |
 | CA-61 | Energizar uma bobina com atraso de 1500 ms e um contato temporizado por ela. Apertar S1, esperar, soltar antes do fim do atraso e depois do fim. Repetir com atraso só para desenergizar e com os dois, em NA e em NF. Pedir atraso num tipo que não o aceita e um atraso acima de uma hora. | O contato só muda quando o tempo decorrido alcança o atraso, e soltar antes não muda nada. O atraso de desenergização segura o contato depois de a bobina cair. Sem atraso, o contato é igual ao auxiliar. Um laço temporizado pisca e não trava; sem atraso, oscila e para. O tipo sem atraso é recusado com `delay_not_accepted`, e o atraso acima de uma hora com `invalid_delay`. |
 
 ### Rastreabilidade
@@ -302,6 +308,9 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | RF-31 | CA-70 |
 | RF-32 | CA-71 |
 | RF-33 | CA-72 |
+| RF-34 | CA-73 |
+| RF-35 | CA-74 |
+| RF-36 | CA-75 |
 | Acessibilidade | CA-40 |
 | Desempenho | CA-13, CA-20 |
 | Distribuição | CA-29 |

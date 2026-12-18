@@ -15,7 +15,9 @@ use argio_catalog::{CONDUCTORS, CatalogError, ChangeError, CheckedDocument, chec
 use argio_domain::{
     Component, ComponentId, Delays, Document, DomainError, Endpoint, Point, Rotation, Wire,
 };
-use argio_simulation::{Blocker, Connection, Fault, Halt, Motion, Session, Spin, Warning, compile};
+use argio_simulation::{
+    Blocker, Connection, Fault, Halt, Motion, Session, Speed, Spin, Warning, compile,
+};
 use argio_storage::{ReadError, read, write};
 use std::collections::BTreeSet;
 use uuid::Uuid;
@@ -1578,11 +1580,11 @@ fn motion(session: &Session) -> Motion {
 }
 
 fn spin(spin: Spin) -> Motion {
-    Motion { spin, connection: None, fault: None }
+    Motion { spin, connection: None, speed: None, fault: None }
 }
 
 fn broken(fault: Fault) -> Motion {
-    Motion { spin: Spin::Stopped, connection: None, fault: Some(fault) }
+    Motion { spin: Spin::Stopped, connection: None, speed: None, fault: Some(fault) }
 }
 
 /// Um motor trifásico `m1`, alimentado pelos condutores dados, em `U1`, `V1` e `W1`.
@@ -1803,8 +1805,12 @@ fn ca_68_star_delta_should_turn_in_star_and_in_delta_and_not_with_the_line_alone
     let line = session.press(&held(&["s1"])).unwrap();
     assert_eq!(motion(&line), broken(Fault::Winding));
     let star = line.press(&held(&["s1", "s2"])).unwrap();
-    let wanted =
-        |connection| Motion { spin: Spin::Right, connection: Some(connection), fault: None };
+    let wanted = |connection| Motion {
+        spin: Spin::Right,
+        connection: Some(connection),
+        speed: None,
+        fault: None,
+    };
     assert_eq!(motion(&star), wanted(Connection::Star));
     let delta = star.press(&held(&["s1", "s3"])).unwrap();
     assert_eq!(motion(&delta), wanted(Connection::Delta));
@@ -2123,4 +2129,159 @@ fn ca_72_brake_should_be_released_only_while_powered() {
     // Em corrente alternada, o freio é uma carga como qualquer outra.
     let ac = mains("source.ac.ln", &[("y1", "motor.brake", "")], &["g.L y1.B1", "g.N y1.B2"]);
     assert_eq!(started(&ac), "y1");
+}
+
+/// Um motor que gira em uma das duas velocidades.
+fn at(spin: Spin, speed: Speed) -> Motion {
+    Motion { spin, connection: None, speed: Some(speed), fault: None }
+}
+
+/// O motor `m1` de `kind` com os fios dados, mais o PE ligado.
+fn wired_motor(source: &str, kind: &str, wires: &[&str]) -> Motion {
+    let mut all = wires.to_vec();
+    all.push("g.PE m1.PE");
+    motor_started(&mains(source, &[("m1", kind, "")], &all))
+}
+
+#[test]
+fn ca_73_two_speed_motor_should_turn_in_the_winding_that_is_fed() {
+    let kind = "motor.ac.two_speed";
+    let low = ["g.L1 m1.1U", "g.L2 m1.1V", "g.L3 m1.1W", "m1.2U m1.2V m1.2W"];
+    assert_eq!(wired_motor("source.ac.3lpe", kind, &low), at(Spin::Right, Speed::Low));
+    let high = ["g.L1 m1.2U", "g.L2 m1.2V", "g.L3 m1.2W", "m1.1U m1.1V m1.1W"];
+    assert_eq!(wired_motor("source.ac.3lpe", kind, &high), at(Spin::Right, Speed::High));
+    let swapped = ["g.L1 m1.2U", "g.L3 m1.2V", "g.L2 m1.2W", "m1.1U m1.1V m1.1W"];
+    assert_eq!(wired_motor("source.ac.3lpe", kind, &swapped), at(Spin::Left, Speed::High));
+    // Os dois enrolamentos alimentados juntos não giram: defeito, e não curto.
+    let both = ["g.L1 m1.1U m1.2U", "g.L2 m1.1V m1.2V", "g.L3 m1.1W m1.2W"];
+    assert_eq!(wired_motor("source.ac.3lpe", kind, &both), broken(Fault::BothWindings));
+    // Um enrolamento alimentado com fase faltando ou repetida segue as regras do trifásico.
+    let missing = ["g.L1 m1.1U", "g.L2 m1.1V", "g.N m1.1W", "m1.2U m1.2V m1.2W"];
+    assert_eq!(wired_motor("source.ac.3lnpe", kind, &missing), broken(Fault::MissingPhase));
+    let repeated = ["g.L1 m1.1U m1.1V", "g.L2 m1.1W", "m1.2U m1.2V m1.2W"];
+    assert_eq!(wired_motor("source.ac.3lpe", kind, &repeated), broken(Fault::RepeatedPhase));
+}
+
+#[test]
+fn ca_73_two_contactors_should_choose_the_speed_and_together_should_fault() {
+    let document = mains(
+        "source.ac.3lpe",
+        &[
+            ("s1", PUSH, ""),
+            ("s2", PUSH, ""),
+            ("k1", COIL, ""),
+            ("k2", COIL, ""),
+            ("c1", THREE_PHASE, "k1"),
+            ("c2", THREE_PHASE, "k2"),
+            ("m1", "motor.ac.two_speed", ""),
+        ],
+        &[
+            "g.L1 s1.1 s2.1 c1.1 c2.1",
+            "g.L2 k1.A2 k2.A2 c1.3 c2.3",
+            "g.L3 c1.5 c2.5",
+            "s1.2 k1.A1",
+            "s2.2 k2.A1",
+            "c1.2 m1.1U",
+            "c1.4 m1.1V",
+            "c1.6 m1.1W",
+            "c2.2 m1.2U",
+            "c2.4 m1.2V",
+            "c2.6 m1.2W",
+            "g.PE m1.PE",
+        ],
+    );
+    let session = Session::start(compile(&document).unwrap()).unwrap();
+    assert_eq!(motion(&session), spin(Spin::Stopped));
+    let low = session.press(&held(&["s1"])).unwrap();
+    assert_eq!(motion(&low), at(Spin::Right, Speed::Low));
+    let high = low.press(&held(&["s2"])).unwrap();
+    assert_eq!(motion(&high), at(Spin::Right, Speed::High));
+    let both = high.press(&held(&["s1", "s2"])).unwrap();
+    assert_eq!(motion(&both), broken(Fault::BothWindings));
+}
+
+#[test]
+fn ca_73_dahlander_should_need_the_other_winding_free_or_tied() {
+    let kind = "motor.ac.dahlander";
+    let low = ["g.L1 m1.1U", "g.L2 m1.1V", "g.L3 m1.1W", "m1.2U m1.2V m1.2W"];
+    assert_eq!(wired_motor("source.ac.3lpe", kind, &low), at(Spin::Right, Speed::Low));
+    let high = ["g.L1 m1.2U", "g.L2 m1.2V", "g.L3 m1.2W", "m1.1U m1.1V m1.1W"];
+    assert_eq!(wired_motor("source.ac.3lpe", kind, &high), at(Spin::Right, Speed::High));
+    // A alta com o outro enrolamento solto, e não ligado entre si, não fecha: defeito.
+    let open = ["g.L1 m1.2U m1.1U", "g.L2 m1.2V", "g.L3 m1.2W", "m1.1V m1.1W"];
+    assert_eq!(wired_motor("source.ac.3lpe", kind, &open), broken(Fault::BothWindings));
+    let split = ["g.L1 m1.2U", "g.L2 m1.2V", "g.L3 m1.2W", "m1.1U m1.1V", "m1.1W g.PE"];
+    assert_eq!(wired_motor("source.ac.3lpe", kind, &split), broken(Fault::Winding));
+}
+
+#[test]
+fn ca_74_wound_rotor_should_turn_only_with_the_rotor_closed() {
+    let kind = "motor.ac.wound_rotor";
+    let stator = ["g.L1 m1.U1", "g.L2 m1.V1", "g.L3 m1.W1"];
+    let build = |rotor: &[&str], extra: &[Part<'_>]| {
+        let mut all: Vec<&str> = stator.to_vec();
+        all.extend_from_slice(rotor);
+        all.push("g.PE m1.PE");
+        let mut parts = vec![("m1", kind, "")];
+        parts.extend_from_slice(extra);
+        motor_started(&mains("source.ac.3lpe", &parts, &all))
+    };
+    // Rotor em curto: velocidade alta.
+    assert_eq!(build(&["m1.K m1.L m1.M"], &[]), at(Spin::Right, Speed::High));
+    // Rotor fechado por resistores: velocidade baixa.
+    let resistors = ["m1.K r1.U1", "m1.L r1.V1", "m1.M r1.W1", "r1.U2 r1.V2 r1.W2"];
+    assert_eq!(build(&resistors, &[("r1", "power.resistor.iii", "")]), at(Spin::Right, Speed::Low));
+    // Rotor aberto: três blocos separados, sem caminho entre K, L e M.
+    let open = ["m1.K b1.1 b1.2", "m1.L b2.1 b2.2", "m1.M b3.1 b3.2"];
+    let blocks = [
+        ("b1", "terminal_block.round.2", ""),
+        ("b2", "terminal_block.round.2", ""),
+        ("b3", "terminal_block.round.2", ""),
+    ];
+    assert_eq!(build(&open, &blocks), broken(Fault::RotorOpen));
+    // Um terminal do rotor numa fase é defeito dos enrolamentos.
+    assert_eq!(build(&["m1.K g.L1", "m1.L m1.M"], &[]), broken(Fault::Winding));
+    // Resistores de dois terminais também fecham o rotor: baixa velocidade.
+    let singles = ["m1.K r1.1", "r1.2 m1.L", "m1.L r2.1", "r2.2 m1.M"];
+    let two = [("r1", "power.resistor.i", ""), ("r2", "power.resistor.i", "")];
+    assert_eq!(build(&singles, &two), at(Spin::Right, Speed::Low));
+    // Dois terminais em curto e o terceiro por resistor ainda é baixa velocidade.
+    let partly = ["m1.K m1.L r1.U1", "m1.M r1.V1", "r1.U2 r1.V2", "r1.W1 r1.W2"];
+    let bank = [("r1", "power.resistor.iii", "")];
+    assert_eq!(build(&partly, &bank), at(Spin::Right, Speed::Low));
+}
+
+#[test]
+fn ca_73_ca_74_ca_75_a_motor_without_earth_should_turn_with_the_fault() {
+    let turning = |kind: &str, wires: &[&str], speed: Option<Speed>| {
+        let mut all = wires.to_vec();
+        all.push("m1.PE b1.1 b1.2");
+        let parts = [("m1", kind, ""), ("b1", "terminal_block.round.2", "")];
+        let found = motor_started(&mains("source.ac.3lpe", &parts, &all));
+        (found.spin, found.speed, found.fault) == (Spin::Right, speed, Some(Fault::Unearthed))
+    };
+    let low = ["g.L1 m1.1U", "g.L2 m1.1V", "g.L3 m1.1W", "m1.2U m1.2V m1.2W"];
+    assert!(turning("motor.ac.two_speed", &low, Some(Speed::Low)));
+    assert!(turning("motor.ac.dahlander", &low, Some(Speed::Low)));
+    let rotor = ["g.L1 m1.U1", "g.L2 m1.V1", "g.L3 m1.W1", "m1.K m1.L m1.M"];
+    assert!(turning("motor.ac.wound_rotor", &rotor, Some(Speed::High)));
+    let single = ["g.L1 m1.U1 m1.W1", "g.L2 m1.V1"];
+    assert!(turning("motor.ac.3ph.as_1ph", &single, None));
+}
+
+#[test]
+fn ca_75_three_phase_as_single_phase_should_reverse_with_the_capacitor_terminal() {
+    let kind = "motor.ac.3ph.as_1ph";
+    let right = ["g.L m1.U1 m1.W1", "g.N m1.V1"];
+    assert_eq!(wired_motor("source.ac.lnpe", kind, &right), spin(Spin::Right));
+    let left = ["g.L m1.U1", "g.N m1.V1 m1.W1"];
+    assert_eq!(wired_motor("source.ac.lnpe", kind, &left), spin(Spin::Left));
+    // Entre duas fases também vale.
+    let phases = ["g.L1 m1.U1 m1.W1", "g.L2 m1.V1"];
+    assert_eq!(wired_motor("source.ac.3lpe", kind, &phases), spin(Spin::Right));
+    let repeated = ["g.L m1.U1 m1.V1 m1.W1"];
+    assert_eq!(wired_motor("source.ac.lnpe", kind, &repeated), broken(Fault::RepeatedPhase));
+    // O capacitor precisa chegar a um dos dois condutores do motor.
+    let third = ["g.L1 m1.U1", "g.L2 m1.V1", "g.L3 m1.W1"];
+    assert_eq!(wired_motor("source.ac.3lpe", kind, &third), broken(Fault::MissingCapacitor));
 }

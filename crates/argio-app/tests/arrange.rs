@@ -453,6 +453,32 @@ fn ca_71_dc_motors_and_brake_should_be_drawn_readably() {
     assert_readable(editor.document().document());
 }
 
+/// Motores de duas velocidades, Dahlander, rotor bobinado e trifásico como monofásico: de quatro a
+/// sete terminais, com o PE ao lado.
+#[test]
+fn ca_73_multi_speed_motors_should_be_drawn_readably() {
+    let wired = [
+        "G1.L1 M1.1U M2.2U M3.U1 M4.U1 M4.W1",
+        "G1.L2 M1.1V M2.2V M3.V1 M4.V1",
+        "G1.L3 M1.1W M2.2W M3.W1",
+        "M1.2U M1.2V M1.2W",
+        "M2.1U M2.1V M2.1W",
+        "M3.K M3.L M3.M",
+        "G1.PE M1.PE M2.PE M3.PE M4.PE",
+    ];
+    let parts = [
+        ("G1", "source.ac.3lpe"),
+        ("M1", "motor.ac.two_speed"),
+        ("M2", "motor.ac.dahlander"),
+        ("M3", "motor.ac.wound_rotor"),
+        ("M4", "motor.ac.3ph.as_1ph"),
+    ];
+    let wanted: Vec<_> = wired.iter().map(|net| (*net).to_owned()).collect();
+    let editor = build(&parts, &wanted);
+    assert_eq!(nets_of(&editor), expected(&wanted));
+    assert_readable(editor.document().document());
+}
+
 fn nets_of(editor: &Open) -> Nets {
     nets(editor.document().document())
 }

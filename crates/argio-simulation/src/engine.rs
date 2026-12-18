@@ -1,6 +1,6 @@
 use crate::compiler::{Circuit, Driver, Effect, Motor, Switch};
 use crate::network::{Nets, edges_between};
-use crate::{Connection, Fault, Halt, Motion, Spin};
+use crate::{Connection, Fault, Halt, Motion, Speed, Spin};
 use argio_catalog::{ContactState, MotorKind, NEUTRAL};
 use argio_domain::ComponentId;
 use std::collections::{BTreeMap, BTreeSet};
@@ -127,11 +127,16 @@ pub(crate) fn evaluate(
             *state = true;
         }
     }
-    let motors = circuit
-        .motors
+    let resistors: Vec<(u32, u32)> = circuit
+        .loads
         .iter()
-        .map(|motor| motion(circuit, motor, &mut nets, &enabled, &loads))
+        .zip(&edges)
+        .filter(|(load, _)| matches!(load.effect, Effect::Bank))
+        .map(|(_, &edge)| edge)
         .collect();
+    let wiring = Wiring { circuit, roots: &roots, enabled: &enabled, resistors };
+    let motors =
+        circuit.motors.iter().map(|motor| motion(&wiring, motor, &mut nets, &loads)).collect();
     Ok(Evaluation { switches, loads, coils: next, motors })
 }
 
@@ -183,100 +188,214 @@ fn star_banks(circuit: &Circuit, edges: &[(u32, u32)], live: &[(u32, usize)], lo
     }
 }
 
-/// Como o motor está, a partir das redes depois dos contatos fechados.
-///
-/// A ordem das fases em `U1`, `V1` e `W1` dá o sentido: uma ordem par de condutores, como `L1`,
-/// `L2`, `L3` ou `L2`, `L3`, `L1`, gira à direita, e uma ordem ímpar, à esquerda.
-fn motion(
-    circuit: &Circuit,
-    motor: &Motor,
-    nets: &mut Nets,
-    enabled: &[bool],
-    loads: &[bool],
-) -> Motion {
-    let roots: Vec<u32> = circuit.conductors.iter().map(|c| nets.find(c.net)).collect();
-    let terminal = |nets: &mut Nets, at: usize| nets.find(motor.nets[at]);
-    let live = |root: u32| {
-        (0..roots.len()).any(|at| enabled[at] && !circuit.conductors[at].earth && roots[at] == root)
-    };
-    // O condutor de fase da rede: o primeiro que não é neutro nem terra.
-    let phase = |root: u32| {
-        (0..roots.len()).find(|&at| {
-            let conductor = circuit.conductors[at];
-            enabled[at] && !conductor.earth && conductor.name != NEUTRAL && roots[at] == root
+/// O que o motor sabe do circuito para decidir como gira.
+struct Wiring<'a> {
+    circuit: &'a Circuit,
+    roots: &'a [u32],
+    enabled: &'a [bool],
+    /// Os resistores e seus pontos, que fecham o rotor sem serem alimentados.
+    resistors: Vec<(u32, u32)>,
+}
+
+impl Wiring<'_> {
+    /// Se a rede está em algum condutor vivo, que não seja o PE.
+    fn live(&self, root: u32) -> bool {
+        (0..self.roots.len()).any(|at| {
+            self.enabled[at] && !self.circuit.conductors[at].earth && self.roots[at] == root
         })
+    }
+
+    /// O condutor de fase da rede: o primeiro que não é neutro nem terra.
+    fn phase(&self, root: u32) -> Option<usize> {
+        (0..self.roots.len()).find(|&at| {
+            let conductor = self.circuit.conductors[at];
+            self.enabled[at]
+                && !conductor.earth
+                && conductor.name != NEUTRAL
+                && self.roots[at] == root
+        })
+    }
+
+    /// O condutor vivo da rede, neutro inclusive.
+    fn conductor(&self, root: u32) -> Option<usize> {
+        (0..self.roots.len()).find(|&at| {
+            self.enabled[at] && !self.circuit.conductors[at].earth && self.roots[at] == root
+        })
+    }
+
+    /// A rede do PE da alimentação, se houver.
+    fn earth(&self) -> Option<u32> {
+        let at = self.circuit.conductors.iter().position(|c| c.earth)?;
+        Some(self.roots[at])
+    }
+
+    /// Se as redes estão ligadas, direto ou por resistores.
+    fn joined(&self, nets: &[u32]) -> bool {
+        let mut reached = vec![nets[0]];
+        let mut grew = true;
+        while grew {
+            grew = false;
+            for &(a, b) in &self.resistors {
+                for (from, to) in [(a, b), (b, a)] {
+                    if reached.contains(&from) && !reached.contains(&to) {
+                        reached.push(to);
+                        grew = true;
+                    }
+                }
+            }
+        }
+        nets.iter().all(|net| reached.contains(net))
+    }
+}
+
+/// Os três terminais de fase de um enrolamento: parados se nenhum está vivo, o sentido pela ordem
+/// dos condutores, ou o defeito. Uma ordem par de condutores, como `L1`, `L2`, `L3` ou `L2`, `L3`,
+/// `L1`, gira à direita, e uma ordem ímpar, à esquerda.
+fn drive(wiring: &Wiring<'_>, lines: [u32; 3]) -> Option<Result<Spin, Fault>> {
+    if !lines.iter().any(|&root| wiring.live(root)) {
+        return None;
+    }
+    let phases = lines.map(|root| wiring.phase(root));
+    let [Some(u), Some(v), Some(w)] = phases else {
+        return Some(Err(Fault::MissingPhase));
     };
-    let earth = circuit.conductors.iter().zip(&roots).find(|(c, _)| c.earth).map(|(_, &r)| r);
+    if u == v || v == w || u == w {
+        return Some(Err(Fault::RepeatedPhase));
+    }
+    let inversions = [(u, v), (v, w), (u, w)].iter().filter(|(a, b)| a > b).count();
+    Some(Ok(if inversions % 2 == 0 { Spin::Right } else { Spin::Left }))
+}
+
+/// Como o motor está, a partir das redes depois dos contatos fechados.
+fn motion(wiring: &Wiring<'_>, motor: &Motor, nets: &mut Nets, loads: &[bool]) -> Motion {
+    let mut at = |index: usize| nets.find(motor.nets[index]);
+    let mut stopped = Motion::STOPPED;
     // Sem PE na alimentação, o terminal PE do motor não tem a que se ligar.
-    let unearthed = |nets: &mut Nets| {
-        let last = terminal(nets, motor.nets.len() - 1);
-        earth.is_some_and(|earth| earth != last)
+    let last = at(motor.nets.len() - 1);
+    let unearthed = wiring.earth().is_some_and(|earth| earth != last);
+    let on = |load: Option<usize>| load.is_some_and(|load| loads[load]);
+    let finish = |mut found: Motion| {
+        if found.fault.is_none() && found.spin != Spin::Stopped && unearthed {
+            found.fault = Some(Fault::Unearthed);
+        }
+        found
     };
-    let mut motion = Motion::STOPPED;
+    let fail = |fault: Fault| Motion { fault: Some(fault), ..Motion::STOPPED };
     match motor.kind {
         MotorKind::Single => {
-            if motor.load.is_some_and(|load| loads[load]) {
-                motion.spin = Spin::On;
-                motion.fault = unearthed(nets).then_some(Fault::Unearthed);
+            if on(motor.load) {
+                stopped.spin = Spin::On;
             }
+            finish(stopped)
         }
         MotorKind::DirectPermanent | MotorKind::DirectSeparate => {
             // O sentido vem da polaridade em `A1`: no positivo, gira à direita. No de excitação
             // independente, inverter o campo também inverte o sentido.
-            let turning = |load: Option<usize>| load.is_some_and(|load| loads[load]);
-            let positive = |nets: &mut Nets, at: usize| {
-                let root = terminal(nets, at);
-                circuit
-                    .conductors
-                    .first()
-                    .is_some_and(|c| enabled[0] && roots[0] == root && !c.earth)
+            let mut positive = |index: usize| {
+                let root = at(index);
+                wiring.enabled[0] && wiring.roots[0] == root && !wiring.circuit.conductors[0].earth
             };
-            if !turning(motor.load) {
-                return motion;
+            if !on(motor.load) {
+                return stopped;
             }
-            if motor.kind == MotorKind::DirectSeparate && !turning(motor.field) {
-                motion.fault = Some(Fault::MissingField);
-                return motion;
+            if motor.kind == MotorKind::DirectSeparate && !on(motor.field) {
+                return fail(Fault::MissingField);
             }
-            let mut right = positive(nets, 0);
+            let mut right = positive(0);
             if motor.kind == MotorKind::DirectSeparate {
-                right = right == positive(nets, 2);
+                right = right == positive(2);
             }
-            motion.spin = if right { Spin::Right } else { Spin::Left };
+            stopped.spin = if right { Spin::Right } else { Spin::Left };
+            stopped
         }
         MotorKind::Three | MotorKind::StarDelta => {
-            let lines: Vec<u32> = (0..3).map(|at| terminal(nets, at)).collect();
-            if !lines.iter().any(|&root| live(root)) {
-                return motion;
-            }
-            let phases: Vec<Option<usize>> = lines.iter().map(|&root| phase(root)).collect();
-            let [Some(u), Some(v), Some(w)] = phases[..] else {
-                motion.fault = Some(Fault::MissingPhase);
-                return motion;
+            let lines = [at(0), at(1), at(2)];
+            let spin = match drive(wiring, lines) {
+                None => return stopped,
+                Some(Err(fault)) => return fail(fault),
+                Some(Ok(spin)) => spin,
             };
-            if u == v || v == w || u == w {
-                motion.fault = Some(Fault::RepeatedPhase);
-                return motion;
-            }
             if motor.kind == MotorKind::StarDelta {
-                let more: Vec<u32> = (3..6).map(|at| terminal(nets, at)).collect();
-                let star = more[0] == more[1] && more[1] == more[2] && phase(more[0]).is_none();
+                let more = [at(3), at(4), at(5)];
+                let star =
+                    more[0] == more[1] && more[1] == more[2] && wiring.phase(more[0]).is_none();
                 let delta = lines[0] == more[2] && lines[1] == more[0] && lines[2] == more[1];
-                motion.connection = if star {
+                stopped.connection = if star {
                     Some(Connection::Star)
                 } else if delta {
                     Some(Connection::Delta)
                 } else {
-                    motion.fault = Some(Fault::Winding);
-                    return motion;
+                    return fail(Fault::Winding);
                 };
             }
-            let inversions = [(u, v), (v, w), (u, w)].iter().filter(|(a, b)| a > b).count();
-            motion.spin = if inversions % 2 == 0 { Spin::Right } else { Spin::Left };
-            motion.fault = unearthed(nets).then_some(Fault::Unearthed);
+            stopped.spin = spin;
+            finish(stopped)
+        }
+        MotorKind::TwoSpeed | MotorKind::Dahlander => {
+            let (low, high) =
+                (drive(wiring, [at(0), at(1), at(2)]), drive(wiring, [at(3), at(4), at(5)]));
+            let (fed, speed) = match (low, high) {
+                (None, None) => return stopped,
+                (Some(_), Some(_)) => return fail(Fault::BothWindings),
+                (Some(found), None) => (found, Speed::Low),
+                (None, Some(found)) => (found, Speed::High),
+            };
+            let spin = match fed {
+                Ok(spin) => spin,
+                Err(fault) => return fail(fault),
+            };
+            // Na alta do Dahlander, o outro enrolamento fecha a dupla estrela: os três terminais
+            // ficam ligados entre si. Com fase neles, a baixa também estaria alimentada, e os
+            // dois enrolamentos alimentados já foram recusados acima.
+            if motor.kind == MotorKind::Dahlander && speed == Speed::High {
+                let tied = at(0) == at(1) && at(1) == at(2);
+                if !tied {
+                    return fail(Fault::Winding);
+                }
+            }
+            stopped.spin = spin;
+            stopped.speed = Some(speed);
+            finish(stopped)
+        }
+        MotorKind::WoundRotor => {
+            let spin = match drive(wiring, [at(0), at(1), at(2)]) {
+                None => return stopped,
+                Some(Err(fault)) => return fail(fault),
+                Some(Ok(spin)) => spin,
+            };
+            let rotor = [at(3), at(4), at(5)];
+            if rotor.iter().any(|&root| wiring.live(root)) {
+                return fail(Fault::Winding);
+            }
+            if !wiring.joined(&rotor) {
+                return fail(Fault::RotorOpen);
+            }
+            let direct = rotor[0] == rotor[1] && rotor[1] == rotor[2];
+            stopped.spin = spin;
+            stopped.speed = Some(if direct { Speed::High } else { Speed::Low });
+            finish(stopped)
+        }
+        MotorKind::ThreeAsSingle => {
+            let [u, v, w] = [at(0), at(1), at(2)];
+            if ![u, v, w].iter().any(|&root| wiring.live(root)) {
+                return stopped;
+            }
+            let (Some(one), Some(other)) = (wiring.conductor(u), wiring.conductor(v)) else {
+                return fail(Fault::MissingPhase);
+            };
+            if one == other {
+                return fail(Fault::RepeatedPhase);
+            }
+            stopped.spin = if w == u {
+                Spin::Right
+            } else if w == v {
+                Spin::Left
+            } else {
+                return fail(Fault::MissingCapacitor);
+            };
+            finish(stopped)
         }
     }
-    motion
 }
 
 fn short_path<'a>(

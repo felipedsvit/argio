@@ -39,7 +39,12 @@ pub(super) fn motor(pen: &Pen<'_>, pins: &[Pin], kind: MotorKind, motion: Motion
             MotorKind::Single | MotorKind::DirectPermanent | MotorKind::DirectSeparate => {
                 &[(0.35, 0.4), (0.45, 0.35), (0.45, 0.75)]
             }
-            MotorKind::Three | MotorKind::StarDelta => {
+            MotorKind::Three
+            | MotorKind::StarDelta
+            | MotorKind::TwoSpeed
+            | MotorKind::Dahlander
+            | MotorKind::WoundRotor
+            | MotorKind::ThreeAsSingle => {
                 &[(0.3, 0.38), (0.55, 0.38), (0.42, 0.55), (0.55, 0.65), (0.55, 0.75), (0.3, 0.75)]
             }
         };

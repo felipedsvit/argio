@@ -14,7 +14,7 @@ use argio_app::model::{
 };
 use argio_app::workspace::ActiveProject;
 use argio_app::{
-    Action, ActionError, Connection, Fault, Motion, Origin, Simulation, Spin, Version,
+    Action, ActionError, Connection, Fault, Motion, Origin, Simulation, Speed, Spin, Version,
 };
 use eframe::egui::{
     Align2, Color32, CursorIcon, Event, EventFilter, FontId, Id, Key, Modifiers, MouseWheelSource,
@@ -891,8 +891,15 @@ pub(crate) fn motion_text(motion: Motion, texts: Texts) -> String {
         Fault::Winding => texts.fault_winding(),
         Fault::Unearthed => texts.fault_unearthed(),
         Fault::MissingField => texts.fault_missing_field(),
+        Fault::BothWindings => texts.fault_both_windings(),
+        Fault::RotorOpen => texts.fault_rotor_open(),
+        Fault::MissingCapacitor => texts.fault_missing_capacitor(),
     });
-    [Some(spin), connection, fault].into_iter().flatten().collect::<Vec<_>>().join(", ")
+    let speed = motion.speed.map(|found| match found {
+        Speed::Low => texts.speed_low(),
+        Speed::High => texts.speed_high(),
+    });
+    [Some(spin), speed, connection, fault].into_iter().flatten().collect::<Vec<_>>().join(", ")
 }
 
 fn state_note(

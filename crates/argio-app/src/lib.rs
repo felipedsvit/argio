@@ -27,7 +27,7 @@ pub mod model {
 }
 
 pub use actions::{Action, ActionError, Origin};
-pub use argio_simulation::{Blocker, Connection, Fault, Halt, Motion, Spin, Warning};
+pub use argio_simulation::{Blocker, Connection, Fault, Halt, Motion, Speed, Spin, Warning};
 pub use history::Revision;
 pub use project::{Project, Version};
 pub use simulation::Simulation;

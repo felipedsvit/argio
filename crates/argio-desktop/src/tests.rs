@@ -138,6 +138,15 @@ impl Screen {
         screen
     }
 
+    /// Uma janela com motores de duas velocidades, Dahlander, rotor bobinado e monofásico.
+    fn speeds() -> Self {
+        let mut screen = Self::empty();
+        let path = screen.path("velocidades.aio");
+        fs::write(&path, include_str!("../../../fuzz/seeds/aio-v16-speeds.aio")).unwrap();
+        screen.open(path);
+        screen
+    }
+
     /// A partir daqui, a janela pode ser encontrada por assistentes.
     fn welcome_assistants(&mut self) {
         let host = Host::start(&self.path("encontro"), Arc::new(|| ())).unwrap();
