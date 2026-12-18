@@ -72,13 +72,15 @@ pub fn metadata(kind: &TypeKey) -> Option<SymbolMetadata> {
         | ElectricalRole::Sounder { .. }
         | ElectricalRole::Block { .. }
         | ElectricalRole::Resistor { .. }
+        | ElectricalRole::Transformer { .. }
+        | ElectricalRole::ResistorBank { .. }
         | ElectricalRole::Emitter { .. } => draft(),
         ElectricalRole::Through { symbol, .. } => match symbol {
             ThroughSymbol::Cable => reviewing("03-01-05"),
             ThroughSymbol::CableEntry => draft(),
             ThroughSymbol::ConnectorIn => reviewing("03-03-01"),
             ThroughSymbol::ConnectorOut => reviewing("03-03-03"),
-            ThroughSymbol::Socket => draft(),
+            ThroughSymbol::Socket | ThroughSymbol::Autotransformer => draft(),
         },
         ElectricalRole::Contact { timing: Timing::Instant, .. } => {
             by_rest(rest, "07-02-01", "07-02-03")

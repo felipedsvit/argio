@@ -362,6 +362,8 @@ fn precedence(role: ElectricalRole) -> u8 {
         ElectricalRole::Block { .. }
         | ElectricalRole::Through { .. }
         | ElectricalRole::Mains { .. }
-        | ElectricalRole::Motor { .. } => 9,
+        | ElectricalRole::Motor { .. }
+        | ElectricalRole::Transformer { .. }
+        | ElectricalRole::ResistorBank { .. } => 9,
     }
 }

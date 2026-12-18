@@ -171,6 +171,12 @@ pub fn spoken(component: &Component, state: State, running: &Running, texts: Tex
             texts.counter_value(&state.count.to_string())
         }
         Some(ElectricalRole::Motor { .. }) if running.is_on() => motion_text(state.motion, texts),
+        Some(ElectricalRole::Transformer { .. }) if running.is_on() => {
+            if state.active { texts.energized() } else { texts.not_energized() }.to_owned()
+        }
+        Some(ElectricalRole::ResistorBank { .. }) if running.is_on() => {
+            if state.parts != 0 { texts.conducting() } else { texts.not_conducting() }.to_owned()
+        }
         Some(ElectricalRole::Lamp { .. }) if running.is_on() => {
             if state.active { texts.lit() } else { texts.unlit() }.to_owned()
         }
@@ -188,6 +194,8 @@ pub fn spoken(component: &Component, state: State, running: &Running, texts: Tex
             | ElectricalRole::Latch { .. }
             | ElectricalRole::Counter { .. }
             | ElectricalRole::Motor { .. }
+            | ElectricalRole::Transformer { .. }
+            | ElectricalRole::ResistorBank { .. }
             | ElectricalRole::Lamp { .. }
             | ElectricalRole::Sounder { .. }
             | ElectricalRole::Resistor { .. }

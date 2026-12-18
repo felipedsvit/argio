@@ -121,6 +121,11 @@ impl Simulation {
         self.session.counts()
     }
 
+    /// Cargas alimentadas, com a posição de cada uma, como [`Session::active_parts`].
+    pub fn active_parts(&self) -> impl Iterator<Item = (&ComponentId, usize)> {
+        self.session.active_parts()
+    }
+
     /// Motores e como estão, como [`Session::motors`].
     pub fn motors(&self) -> impl Iterator<Item = (&ComponentId, argio_simulation::Motion)> {
         self.session.motors()

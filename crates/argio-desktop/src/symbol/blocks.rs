@@ -27,6 +27,7 @@ pub(super) fn through(pen: &Pen<'_>, pins: &[Pin], symbol: ThroughSymbol) {
         let x = f32::from(i16::try_from(pair[0].at.0).unwrap_or(0));
         let at = pen.shifted(x);
         match symbol {
+            ThroughSymbol::Autotransformer => {}
             ThroughSymbol::Cable => {
                 at.line(&[(0.0, -2.0), (0.0, 2.0)]);
                 at.line(&[(-0.24, 0.24), (0.24, -0.24)]);

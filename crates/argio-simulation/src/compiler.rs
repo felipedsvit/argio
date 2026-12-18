@@ -52,6 +52,8 @@ pub(crate) enum Effect {
     Clear(usize),
     /// Motor monofásico: só gira, e quem diz como é [`Motor`].
     Spin,
+    /// Elemento de um banco de resistores: pode conduzir pelo ponto comum de uma estrela.
+    Bank,
 }
 
 /// Um motor, com a rede de cada terminal na ordem do catálogo.
@@ -67,6 +69,9 @@ pub(crate) struct Load {
     pub(crate) id: ComponentId,
     pub(crate) nets: (u32, u32),
     pub(crate) effect: Effect,
+    /// Posição da carga entre as do componente: o elemento de um banco, ou o par de uma bobina
+    /// biestável ou de um contador.
+    pub(crate) part: usize,
 }
 
 /// Um ponto de alimentação: o positivo ou o negativo de corrente contínua, ou um condutor de
@@ -79,6 +84,12 @@ pub(crate) struct Conductor {
     pub(crate) net: u32,
     /// Se é o condutor de proteção (PE), que nunca alimenta uma carga.
     pub(crate) earth: bool,
+    /// A carga que precisa estar alimentada para o condutor existir: o primário de um
+    /// transformador, no caso do secundário.
+    pub(crate) gate: Option<usize>,
+    /// A alimentação a que pertence: zero para a fonte, e uma por secundário. Uma carga só é
+    /// alimentada entre condutores do mesmo sistema.
+    pub(crate) system: usize,
 }
 
 /// Circuito executável, independente do documento de origem.
@@ -141,6 +152,7 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
     let (mut positive, mut negative, mut switches, mut loads) = (None, None, vec![], vec![]);
     let mut timers = vec![];
     let mut motors = vec![];
+    let mut secondaries: Vec<(usize, [(&'static str, u32); 2])> = vec![];
     let mut mains: BTreeMap<&'static str, u32> = BTreeMap::new();
     for (id, component, role) in document.roles() {
         let mut ends = role.terminals().map(|t| net_of[&(id, t)]);
@@ -183,12 +195,22 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
             ElectricalRole::Block { .. } | ElectricalRole::Through { .. } => {}
             ElectricalRole::Coil { .. } => {
                 let effect = Effect::Relay(coils.get(id).copied().unwrap_or_default());
-                loads.push(Load { id: id.clone(), nets: (a, b), effect });
+                loads.push(Load { id: id.clone(), nets: (a, b), effect, part: 0 });
             }
             ElectricalRole::Latch { set, reset, .. } => {
                 let coil = coils.get(id).copied().unwrap_or_default();
-                loads.push(Load { id: id.clone(), nets: pair(set), effect: Effect::Set(coil) });
-                loads.push(Load { id: id.clone(), nets: pair(reset), effect: Effect::Reset(coil) });
+                loads.push(Load {
+                    id: id.clone(),
+                    nets: pair(set),
+                    effect: Effect::Set(coil),
+                    part: 0,
+                });
+                loads.push(Load {
+                    id: id.clone(),
+                    nets: pair(reset),
+                    effect: Effect::Reset(coil),
+                    part: 0,
+                });
             }
             ElectricalRole::Counter { count, clear, .. } => {
                 let counter = counters.iter().position(|found| found == id).unwrap_or_default();
@@ -196,16 +218,23 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
                     id: id.clone(),
                     nets: pair(count),
                     effect: Effect::Count(counter),
+                    part: 0,
                 });
                 loads.push(Load {
                     id: id.clone(),
                     nets: pair(clear),
                     effect: Effect::Clear(counter),
+                    part: 1,
                 });
             }
             ElectricalRole::Motor { kind, .. } => {
                 let load = (kind == MotorKind::Single).then(|| {
-                    loads.push(Load { id: id.clone(), nets: (a, b), effect: Effect::Spin });
+                    loads.push(Load {
+                        id: id.clone(),
+                        nets: (a, b),
+                        effect: Effect::Spin,
+                        part: 0,
+                    });
                     loads.len() - 1
                 });
                 let nets = role.terminals().map(|t| net_of[&(id, t)]).collect();
@@ -215,7 +244,23 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
             | ElectricalRole::Sounder { .. }
             | ElectricalRole::Resistor { .. }
             | ElectricalRole::Emitter { .. } => {
-                loads.push(Load { id: id.clone(), nets: (a, b), effect: Effect::Lamp });
+                loads.push(Load { id: id.clone(), nets: (a, b), effect: Effect::Lamp, part: 0 });
+            }
+            ElectricalRole::Transformer { .. } => {
+                // O primário é uma carga, e o secundário só existe enquanto ela estiver alimentada.
+                loads.push(Load { id: id.clone(), nets: (a, b), effect: Effect::Lamp, part: 0 });
+                let at = |name| net_of[&(id, name)];
+                secondaries.push((loads.len() - 1, [("B1", at("B1")), ("B2", at("B2"))]));
+            }
+            ElectricalRole::ResistorBank { elements, .. } => {
+                for (part, element) in elements.iter().enumerate() {
+                    loads.push(Load {
+                        id: id.clone(),
+                        nets: pair(*element),
+                        effect: Effect::Bank,
+                        part,
+                    });
+                }
             }
         }
     }
@@ -224,11 +269,28 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
             return Err(vec![Blocker::MissingSource]);
         };
         [("+", positive), ("-", negative)]
-            .map(|(name, net)| Conductor { name, net, earth: false })
+            .map(|(name, net)| Conductor { name, net, earth: false, gate: None, system: 0 })
             .to_vec()
     } else {
-        mains.iter().map(|(&name, &net)| Conductor { name, net, earth: name == EARTH }).collect()
+        mains
+            .iter()
+            .map(|(&name, &net)| Conductor {
+                name,
+                net,
+                earth: name == EARTH,
+                gate: None,
+                system: 0,
+            })
+            .collect()
     };
+    let mut conductors = conductors;
+    for (system, (gate, ends)) in secondaries.iter().enumerate() {
+        for (name, net) in *ends {
+            let found =
+                Conductor { name, net, earth: false, gate: Some(*gate), system: system + 1 };
+            conductors.push(found);
+        }
+    }
     let mut warnings = warnings(document.document());
     let earthed: BTreeSet<&ComponentId> = loads
         .iter()
@@ -284,7 +346,7 @@ fn blockers(document: &CheckedDocument) -> Vec<Blocker> {
                 signs[usize::from(*polarity == Polarity::Negative)] = true;
                 true
             }
-            ElectricalRole::Motor { .. } => {
+            ElectricalRole::Motor { .. } | ElectricalRole::Transformer { .. } => {
                 alternating.push((*id).clone());
                 false
             }
@@ -300,6 +362,7 @@ fn blockers(document: &CheckedDocument) -> Vec<Blocker> {
             | ElectricalRole::Coil { .. }
             | ElectricalRole::Latch { .. }
             | ElectricalRole::Counter { .. }
+            | ElectricalRole::ResistorBank { .. }
             | ElectricalRole::Lamp { .. }
             | ElectricalRole::Sounder { .. }
             | ElectricalRole::Resistor { .. }
@@ -345,8 +408,7 @@ fn blockers(document: &CheckedDocument) -> Vec<Blocker> {
         .collect();
     for (id, component, role) in document.roles() {
         // Um condutor de alimentação sem fio é válido: a fonte oferece, e ninguém precisa usar.
-        let supply = matches!(role, ElectricalRole::Mains { .. });
-        for terminal in role.terminals().filter(|_| !supply) {
+        for terminal in role.terminals().filter(|&name| !role.is_optional(name)) {
             if !wired.contains(&(id, terminal)) {
                 found.push(Blocker::LooseTerminal(id.clone(), terminal));
             }

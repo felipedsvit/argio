@@ -3,7 +3,7 @@ use crate::network::{Nets, edges_between};
 use crate::{Connection, Fault, Halt, Motion, Spin};
 use argio_catalog::{ContactState, MotorKind, NEUTRAL};
 use argio_domain::ComponentId;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Chaves fechadas, cargas ativas e o próximo estado das bobinas para uma configuração.
 pub(crate) struct Evaluation {
@@ -41,13 +41,30 @@ pub(crate) fn evaluate(
         nets.union(switch.nets.0, switch.nets.1);
     }
     let roots: Vec<u32> = circuit.conductors.iter().map(|c| nets.find(c.net)).collect();
+    let edges: Vec<_> =
+        circuit.loads.iter().map(|l| (nets.find(l.nets.0), nets.find(l.nets.1))).collect();
+    // O secundário de um transformador só existe com o primário alimentado. Começa desligado e
+    // liga aos poucos, até nada mudar: um transformador no secundário de outro entra na rodada
+    // seguinte.
+    let mut enabled: Vec<bool> = circuit.conductors.iter().map(|c| c.gate.is_none()).collect();
+    let mut loads = powered(circuit, &roots, &enabled, &edges);
+    loop {
+        let next: Vec<bool> =
+            circuit.conductors.iter().map(|c| c.gate.is_none_or(|gate| loads[gate])).collect();
+        if next == enabled {
+            break;
+        }
+        enabled = next;
+        loads = powered(circuit, &roots, &enabled, &edges);
+    }
     // Um condutor junto do PE é curto com a terra, e vale mesmo se outros condutores vivos
-    // também estiverem na rede. Só depois vêm dois condutores vivos juntos, sem o PE.
+    // também estiverem na rede. Só depois vêm dois condutores vivos juntos, sem o PE. Dois
+    // sistemas na mesma rede, como o secundário ligado à fonte, também são curto.
     let clash = |earth: bool| {
         let pairs = (0..roots.len()).flat_map(|a| (a + 1..roots.len()).map(move |b| (a, b)));
         let mut found = pairs.filter(|&(a, b)| {
             let (one, other) = (circuit.conductors[a], circuit.conductors[b]);
-            roots[a] == roots[b] && (one.earth || other.earth) == earth
+            enabled[a] && enabled[b] && roots[a] == roots[b] && (one.earth || other.earth) == earth
         });
         found.next()
     };
@@ -57,22 +74,19 @@ pub(crate) fn evaluate(
     if let Some((a, b)) = clash(false) {
         return Err(Halt::Short(short_path(circuit, closed(), (a, b))));
     }
-    let live: Vec<u32> = circuit
-        .conductors
-        .iter()
-        .zip(&roots)
-        .filter(|(conductor, _)| !conductor.earth)
-        .map(|(_, &root)| root)
+    let live: Vec<(u32, usize)> = (0..roots.len())
+        .filter(|&at| enabled[at] && !circuit.conductors[at].earth)
+        .map(|at| (roots[at], circuit.conductors[at].system))
         .collect();
-    let edges: Vec<_> =
-        circuit.loads.iter().map(|l| (nets.find(l.nets.0), nets.find(l.nets.1))).collect();
-    let loads: Vec<bool> =
-        edges.iter().map(|&(a, b)| a != b && live.contains(&a) && live.contains(&b)).collect();
+    star_banks(circuit, &edges, &live, &mut loads);
     // Uma carga no caminho entre dois condutores vivos, sem estar ligada direto a eles, está em
     // série. Os demais condutores têm potencial fixo e não formam caminho entre os dois.
     let mut on_path = vec![false; edges.len()];
-    for (index, &from) in live.iter().enumerate() {
-        for &to in &live[index + 1..] {
+    for (index, &(from, system)) in live.iter().enumerate() {
+        for &(to, other_system) in &live[index + 1..] {
+            if system != other_system {
+                continue;
+            }
             let others: Vec<u32> =
                 roots.iter().copied().filter(|&root| root != from && root != to).collect();
             let kept: Vec<usize> = (0..edges.len())
@@ -103,7 +117,7 @@ pub(crate) fn evaluate(
             Effect::Relay(coil) => next[coil] = active,
             Effect::Set(coil) => set[coil] |= active,
             Effect::Reset(coil) => reset[coil] |= active,
-            Effect::Lamp | Effect::Spin | Effect::Count(_) | Effect::Clear(_) => {}
+            Effect::Lamp | Effect::Spin | Effect::Bank | Effect::Count(_) | Effect::Clear(_) => {}
         }
     }
     for ((state, set), reset) in next.iter_mut().zip(&set).zip(&reset) {
@@ -113,26 +127,84 @@ pub(crate) fn evaluate(
             *state = true;
         }
     }
-    let motors =
-        circuit.motors.iter().map(|motor| motion(circuit, motor, &mut nets, &loads)).collect();
+    let motors = circuit
+        .motors
+        .iter()
+        .map(|motor| motion(circuit, motor, &mut nets, &enabled, &loads))
+        .collect();
     Ok(Evaluation { switches, loads, coils: next, motors })
+}
+
+/// Quais cargas estão alimentadas: as de dois condutores vivos distintos do mesmo sistema.
+fn powered(circuit: &Circuit, roots: &[u32], enabled: &[bool], edges: &[(u32, u32)]) -> Vec<bool> {
+    let systems = |root: u32| -> Vec<usize> {
+        (0..roots.len())
+            .filter(|&at| enabled[at] && !circuit.conductors[at].earth && roots[at] == root)
+            .map(|at| circuit.conductors[at].system)
+            .collect()
+    };
+    edges
+        .iter()
+        .map(|&(a, b)| {
+            let (one, other) = (systems(a), systems(b));
+            a != b && one.iter().any(|system| other.contains(system))
+        })
+        .collect()
+}
+
+/// Os resistores de um banco ligados em estrela, com o ponto comum flutuando, conduzem quando ao
+/// menos dois deles chegam a condutores vivos diferentes: a corrente passa por um e volta pelo
+/// outro.
+fn star_banks(circuit: &Circuit, edges: &[(u32, u32)], live: &[(u32, usize)], loads: &mut [bool]) {
+    let is_live = |root: u32| live.iter().any(|&(live, _)| live == root);
+    let mut members: Vec<(usize, u32, u32)> = vec![];
+    for (at, load) in circuit.loads.iter().enumerate() {
+        if !matches!(load.effect, Effect::Bank) {
+            continue;
+        }
+        let (a, b) = edges[at];
+        match (is_live(a), is_live(b)) {
+            (true, false) => members.push((at, b, a)),
+            (false, true) => members.push((at, a, b)),
+            (true, true) | (false, false) => {}
+        }
+    }
+    let mut groups: BTreeMap<(&ComponentId, u32), Vec<(usize, u32)>> = BTreeMap::new();
+    for (at, center, end) in members {
+        groups.entry((&circuit.loads[at].id, center)).or_default().push((at, end));
+    }
+    for group in groups.values() {
+        let ends: BTreeSet<u32> = group.iter().map(|&(_, end)| end).collect();
+        if ends.len() >= 2 {
+            for &(at, _) in group {
+                loads[at] = true;
+            }
+        }
+    }
 }
 
 /// Como o motor está, a partir das redes depois dos contatos fechados.
 ///
 /// A ordem das fases em `U1`, `V1` e `W1` dá o sentido: uma ordem par de condutores, como `L1`,
 /// `L2`, `L3` ou `L2`, `L3`, `L1`, gira à direita, e uma ordem ímpar, à esquerda.
-fn motion(circuit: &Circuit, motor: &Motor, nets: &mut Nets, loads: &[bool]) -> Motion {
+fn motion(
+    circuit: &Circuit,
+    motor: &Motor,
+    nets: &mut Nets,
+    enabled: &[bool],
+    loads: &[bool],
+) -> Motion {
     let roots: Vec<u32> = circuit.conductors.iter().map(|c| nets.find(c.net)).collect();
     let terminal = |nets: &mut Nets, at: usize| nets.find(motor.nets[at]);
-    let live =
-        |root: u32| circuit.conductors.iter().zip(&roots).any(|(c, &r)| !c.earth && r == root);
+    let live = |root: u32| {
+        (0..roots.len()).any(|at| enabled[at] && !circuit.conductors[at].earth && roots[at] == root)
+    };
     // O condutor de fase da rede: o primeiro que não é neutro nem terra.
     let phase = |root: u32| {
-        let is_phase = |(c, &r): (&crate::compiler::Conductor, &u32)| {
-            !c.earth && c.name != NEUTRAL && r == root
-        };
-        circuit.conductors.iter().zip(&roots).position(is_phase)
+        (0..roots.len()).find(|&at| {
+            let conductor = circuit.conductors[at];
+            enabled[at] && !conductor.earth && conductor.name != NEUTRAL && roots[at] == root
+        })
     };
     let earth = circuit.conductors.iter().zip(&roots).find(|(c, _)| c.earth).map(|(_, &r)| r);
     // Sem PE na alimentação, o terminal PE do motor não tem a que se ligar.

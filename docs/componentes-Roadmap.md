@@ -10,7 +10,7 @@ Nas linhas `Implementado` e `Parcial`, chave e terminais são os do código ([de
 
 **79 componentes e 200 variações** acompanhados, nas categorias 1 a 11 e 19. As ferramentas de desenho ficam fora.
 
-Situação das variações: **124** `Implementado`, **24** `Parcial`, **10** `Proposto`, **2** `A definir`, **28** `Adiado`. O programa tem **147 tipos**, com de um a dez terminais. Além deles, fios e junções.
+Situação das variações: **127** `Implementado`, **24** `Parcial`, **9** `Proposto`, **0** `A definir`, **28** `Adiado`. O programa tem **150 tipos**, com de um a dez terminais. Além deles, fios e junções.
 
 **Adiadas** — As categorias 12 a 18 não são acompanhadas por enquanto: 12 Lógica, 13 Ladder, 14 GRAFCET, 15 Entrada/Saída e 16 Atuadores pneumáticos (39 componentes e 55 variações no catálogo), e 17 e 18, Símbolos 2D e 3D, que são formas de representar.
 
@@ -18,12 +18,12 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 
 | # | Categoria | Componentes | Variações | Implementado | Parcial | Adiado |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| 1 | Alimentações | 7 | 19 | 14 | 0 | 4 |
+| 1 | Alimentações | 7 | 19 | 15 | 0 | 4 |
 | 2 | Fusíveis, Seccionadoras | 3 | 15 | 15 | 0 | 0 |
 | 3 | Disjuntores | 5 | 15 | 15 | 0 | 0 |
 | 4 | Contatores, Interruptores | 3 | 9 | 8 | 0 | 1 |
 | 5 | Motores | 12 | 12 | 3 | 0 | 0 |
-| 6 | Potência | 8 | 14 | 0 | 1 | 11 |
+| 6 | Potência | 8 | 14 | 2 | 1 | 11 |
 | 7 | Contatos | 4 | 16 | 16 | 0 | 0 |
 | 8 | Acionamentos | 5 | 20 | 20 | 0 | 0 |
 | 9 | Detectores | 7 | 31 | 8 | 23 | 0 |
@@ -65,7 +65,7 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 | Tipo de condutor | `Wire::conductor` | não | cor do traço e sigla sobre o fio |
 | Rótulo, posição, rotação | `Component` | não | sim |
 
-Não há parâmetro elétrico (tensão, corrente). `params`, no [formato v13](formato/aio-v13.schema.json), tem a cor e, na bobina temporizadora, os atrasos `on_ms` e `off_ms`; o fio tem o tipo de condutor. Os dois só marcam o desenho.
+Não há parâmetro elétrico (tensão, corrente). `params`, no [formato v14](formato/aio-v14.schema.json), tem a cor e, na bobina temporizadora, os atrasos `on_ms` e `off_ms`; o fio tem o tipo de condutor. Os dois só marcam o desenho.
 
 ### Perfis
 
@@ -112,7 +112,7 @@ Ordem sugerida, do que exige menos ao que exige mais. Cada família nova precisa
 | 4 | Parâmetros (feito): cor do sinalizador e tipo de condutor do fio. O motor não usa nenhum dos dois | `COR` |
 | 5 | Tempo: contatos temporizados (feito) | `TEMPO` |
 | 6 | Contagem: contador de pulsos (feito) | `C` |
-| 7 | Corrente alternada: fontes, tomada, PE, curtos e limitadores de sobretensão (feito); motores monofásico, trifásico e estrela-triângulo (feito); transformador e o restante | `AC, M` |
+| 7 | Corrente alternada: fontes, tomada, PE, curtos e limitadores de sobretensão (feito); motores monofásico, trifásico e estrela-triângulo (feito); transformador, autotransformador e resistor trifásico (feito); o restante | `AC, M` |
 
 ## Componentes por categoria
 
@@ -136,7 +136,7 @@ Perfil: FONTE.
 | C01-10 | Alimentação | + | `source.dc.plus` | + | polo positivo; todos os `+` são o mesmo ponto; não se mistura com fonte de dois polos | 1 terminal, em baixo; prefixo G | P | Implementado |
 | C01-11 | Alimentação | − | `source.dc.minus` | - | polo de retorno; todos os `−` são o mesmo ponto; não se mistura com fonte de dois polos | 1 terminal, em baixo; prefixo G | P | Implementado |
 | C01-12 | Alimentação | +− | `source.dc2` | +, - | fonte ideal; exatamente uma por circuito, sem polos avulsos | prefixo G | — | Implementado |
-| C01-13 | Transformador | Transformador | `supply.transformer` | L1, N1, L2, N2 (a definir) | isolação e saída alimentada se a entrada estiver | relação no rótulo | AC, T | A definir |
+| C01-13 | Transformador | Transformador | `supply.transformer` | A1, A2, B1, B2 | isolação: o secundário é uma fonte à parte, alimentada enquanto o primário estiver; a relação fica no rótulo e não entra na simulação | relação no rótulo | AC, T | Implementado |
 | C01-14 | Diodo | Diodo | `power.diode` | A, K | conduz num só sentido | orientação do símbolo importa | P | Adiado |
 | C01-15 | Retificador | Retificador | `supply.rectifier` | L, N, +, − | saída CC com entrada CA | símbolo de ponte | AC, T | Adiado |
 | C01-16 | Fonte de alimentação | I | `supply.psu.1ph` | L, N, +, − | saída CC se houver L e N | tensão de saída no rótulo | AC, T | Adiado |
@@ -230,8 +230,8 @@ Perfil: POTÊNCIA.
 | ID | Componente | Variação | Chave | Terminais | Simulação | Esquema | Bloqueio | Situação |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | C06-01 | Resistor | I | `power.resistor.i` | 1, 2 | carga: com corrente quando sozinho entre os polos; em série com outra carga, encerra a simulação | valor no rótulo; prefixo R | — | Parcial |
-| C06-02 | Resistor | III | `power.resistor.iii` | U1, U2, V1, V2, W1, W2 | três cargas | três elementos | T, AC | Proposto |
-| C06-03 | Autotransformador | III | `power.autotransformer.iii` | L1, L2, L3, T1, T2, T3, 0 | saída reduzida | derivações | T, AC | A definir |
+| C06-02 | Resistor | III | `power.resistor.iii` | U1, U2, V1, V2, W1, W2 | três cargas; em estrela, o ponto comum pode flutuar | três elementos | T, AC | Implementado |
+| C06-03 | Autotransformador | III | `power.autotransformer.iii` | L1, L2, L3, T1, T2, T3, 0 | cada entrada segue para a saída de mesmo número; a redução não é simulada e o ponto zero é opcional | derivações | T, AC | Implementado |
 | C06-04 | Soft starter | Partida eletrônica | `power.soft_starter` | L1, L2, L3, T1, T2, T3 | rampa de partida e parada | bloco com entradas e saídas | T, AC, C | Adiado |
 | C06-05 | Controle de partida eletrônica CA | Controle | `control.soft_starter` | a definir | ordens de partida e parada | bloco de comando | T, C | Adiado |
 | C06-06 | Controle de inversor eletrônico CA | Controle | `control.inverter` | a definir | ordens de marcha, sentido e velocidade | bloco de comando | T, C | Adiado |

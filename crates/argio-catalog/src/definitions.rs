@@ -155,6 +155,9 @@ pub enum ThroughSymbol {
     ConnectorOut,
     /// Tomada: só repassa os condutores, sem ligar um terminal a outro.
     Socket,
+    /// Autotransformador: cada entrada segue para a saída de mesmo número, e o ponto zero é
+    /// opcional.
+    Autotransformer,
 }
 
 /// Como um motor de corrente alternada é ligado.
@@ -284,6 +287,19 @@ pub enum ElectricalRole {
         /// O par que zera.
         clear: [&'static str; 2],
     },
+    /// Transformador de dois enrolamentos, isolado. O primário (`A1`, `A2`) é uma carga, e o
+    /// secundário (`B1`, `B2`) é uma fonte nova e isolada, alimentada enquanto o primário estiver.
+    Transformer {
+        /// Os terminais, com a posição de cada um.
+        pins: &'static [Pin],
+    },
+    /// Vários resistores em um componente, cada um uma carga entre os dois terminais do elemento.
+    ResistorBank {
+        /// Os terminais, com a posição de cada um.
+        pins: &'static [Pin],
+        /// O par de terminais de cada elemento.
+        elements: &'static [[&'static str; 2]],
+    },
     /// Motor de corrente alternada, uma carga que gira. O sentido vem da ordem dos condutores nos
     /// terminais de fase, e o último terminal é o `PE`.
     Motor {
@@ -330,6 +346,8 @@ impl ElectricalRole {
             | Self::Latch { pins, .. }
             | Self::Counter { pins, .. }
             | Self::Motor { pins, .. }
+            | Self::Transformer { pins }
+            | Self::ResistorBank { pins, .. }
             | Self::Mains { pins } => (pins, [None, None]),
             Self::Source { positive, negative } => (&[], pair([positive, negative])),
             Self::Pole { terminal, .. } => (&[], [Some(Pin::new(terminal, 0, 2)), None]),
@@ -361,6 +379,8 @@ impl ElectricalRole {
             | Self::Latch { .. }
             | Self::Counter { .. }
             | Self::Motor { .. }
+            | Self::Transformer { .. }
+            | Self::ResistorBank { .. }
             | Self::Sounder { .. }
             | Self::Lamp { .. }
             | Self::Resistor { .. }
@@ -383,10 +403,38 @@ impl ElectricalRole {
             | Self::Latch { .. }
             | Self::Counter { .. }
             | Self::Motor { .. }
+            | Self::Transformer { .. }
+            | Self::ResistorBank { .. }
             | Self::Sounder { .. }
             | Self::Lamp { .. }
             | Self::Resistor { .. }
             | Self::Emitter { .. } => &[],
+        }
+    }
+
+    /// Se o terminal pode ficar sem fio e mesmo assim simular: o condutor de uma alimentação, que
+    /// ninguém precisa usar, e o ponto zero de um autotransformador.
+    #[must_use]
+    pub fn is_optional(&self, terminal: &str) -> bool {
+        match self {
+            Self::Mains { .. } => true,
+            Self::Through { symbol: ThroughSymbol::Autotransformer, .. } => terminal == "0",
+            Self::Source { .. }
+            | Self::Pole { .. }
+            | Self::Contact { .. }
+            | Self::Button { .. }
+            | Self::Block { .. }
+            | Self::Through { .. }
+            | Self::Coil { .. }
+            | Self::Latch { .. }
+            | Self::Counter { .. }
+            | Self::Motor { .. }
+            | Self::Transformer { .. }
+            | Self::ResistorBank { .. }
+            | Self::Sounder { .. }
+            | Self::Lamp { .. }
+            | Self::Resistor { .. }
+            | Self::Emitter { .. } => false,
         }
     }
 
@@ -412,6 +460,8 @@ impl ElectricalRole {
             | Self::Latch { .. }
             | Self::Counter { .. }
             | Self::Motor { .. }
+            | Self::Transformer { .. }
+            | Self::ResistorBank { .. }
             | Self::Sounder { .. }
             | Self::Resistor { .. }
             | Self::Emitter { .. } => &[],
@@ -452,6 +502,9 @@ impl ElectricalRole {
             Self::Coil { .. } | Self::Latch { .. } => "K",
             Self::Counter { .. } => "P",
             Self::Motor { .. } => "M",
+            Self::Transformer { .. }
+            | Self::Through { symbol: ThroughSymbol::Autotransformer, .. } => "T",
+            Self::ResistorBank { .. } => "R",
             Self::Lamp { .. } | Self::Sounder { .. } => "H",
             Self::Resistor { .. } => "R",
         }
@@ -663,6 +716,27 @@ const MOTOR_STAR_DELTA: &[Pin] = &[
     column!("PE", 3, 0),
 ];
 
+/// Transformador: o primário em cima, o secundário embaixo.
+const TRANSFORMER: &[Pin] =
+    &[column!("A1", -1, -2), column!("A2", 1, -2), column!("B1", -1, 2), column!("B2", 1, 2)];
+const AUTOTRANSFORMER: &[Pin] = &[
+    column!("L1", -2, -2),
+    column!("L2", 0, -2),
+    column!("L3", 2, -2),
+    column!("T1", -2, 2),
+    column!("T2", 0, 2),
+    column!("T3", 2, 2),
+    column!("0", 3, 0),
+];
+const RESISTORS_III: &[Pin] = &[
+    column!("U1", -2, -2),
+    column!("V1", 0, -2),
+    column!("W1", 2, -2),
+    column!("U2", -2, 2),
+    column!("V2", 0, 2),
+    column!("W2", 2, 2),
+];
+
 /// Cores do sinalizador, além da padrão.
 const LAMP_COLORS: &[&str] = &["red", "green", "amber"];
 
@@ -683,7 +757,7 @@ pub const BATTERY: &str = "source.battery";
 /// Chave da sirene, que tem símbolo diferente do da cigarra.
 pub const SIREN: &str = "signal.siren";
 
-static DEFINITIONS: [Definition; 147] = [
+static DEFINITIONS: [Definition; 150] = [
     Definition { key: "source.dc2", role: ElectricalRole::Source { positive: "+", negative: "-" } },
     Definition {
         key: "contact.aux.no",
@@ -1276,6 +1350,25 @@ static DEFINITIONS: [Definition; 147] = [
         key: "motor.ac.3ph.star_delta",
         role: ElectricalRole::Motor { pins: MOTOR_STAR_DELTA, kind: MotorKind::StarDelta },
     },
+    Definition {
+        key: "supply.transformer",
+        role: ElectricalRole::Transformer { pins: TRANSFORMER },
+    },
+    Definition {
+        key: "power.autotransformer.iii",
+        role: ElectricalRole::Through {
+            pins: AUTOTRANSFORMER,
+            pairs: &[["L1", "T1"], ["L2", "T2"], ["L3", "T3"]],
+            symbol: ThroughSymbol::Autotransformer,
+        },
+    },
+    Definition {
+        key: "power.resistor.iii",
+        role: ElectricalRole::ResistorBank {
+            pins: RESISTORS_III,
+            elements: &[["U1", "U2"], ["V1", "V2"], ["W1", "W2"]],
+        },
+    },
     through_size!("cable.multicore.2", Cable, 2),
     through_size!("cable.multicore.3", Cable, 3),
     through_size!("cable.multicore.4", Cable, 4),
@@ -1395,7 +1488,11 @@ mod tests {
                 // A tomada só repassa cada condutor: nenhum terminal liga a outro.
                 assert!(pairs.is_empty(), "{}", definition.key);
             } else if matches!(definition.role, ElectricalRole::Through { .. }) {
-                let names: BTreeSet<_> = definition.role.terminals().collect();
+                let names: BTreeSet<_> = definition
+                    .role
+                    .terminals()
+                    .filter(|name| !definition.role.is_optional(name))
+                    .collect();
                 let connected: BTreeSet<_> = pairs.iter().flatten().copied().collect();
                 assert_eq!(names, connected, "{}", definition.key);
                 assert_eq!(connected.len(), 2 * pairs.len(), "{}", definition.key);

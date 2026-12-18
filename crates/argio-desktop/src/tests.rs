@@ -120,6 +120,15 @@ impl Screen {
         screen
     }
 
+    /// Uma janela com transformador, autotransformador, banco de resistores e um motor.
+    fn transformers() -> Self {
+        let mut screen = Self::empty();
+        let path = screen.path("transformadores.aio");
+        fs::write(&path, include_str!("../../../fuzz/seeds/aio-v14-transformers.aio")).unwrap();
+        screen.open(path);
+        screen
+    }
+
     /// A partir daqui, a janela pode ser encontrada por assistentes.
     fn welcome_assistants(&mut self) {
         let host = Host::start(&self.path("encontro"), Arc::new(|| ())).unwrap();

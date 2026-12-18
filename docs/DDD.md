@@ -2,7 +2,7 @@
 
 **Estado** — Proposta revisada para a primeira versão em Rust 1.100.1
 
-[Requisitos](PRD.md) · [Decisões de arquitetura](ADR.md) · [Formato de projeto](formato/aio-v13.schema.json) · [Circuito de selo](exemplos/selo.aio)
+[Requisitos](PRD.md) · [Decisões de arquitetura](ADR.md) · [Formato de projeto](formato/aio-v14.schema.json) · [Circuito de selo](exemplos/selo.aio)
 
 O ArgIO permite editar um esquema incompleto e executar um circuito quando suas condições de partida forem satisfeitas. **Um documento editável pode ainda ter pendências de simulação.** Por exemplo, depois de excluir a bobina K1, o usuário pode salvar os contatos K1.1 e K1.2 sem associação, reabrir o arquivo e vinculá-los a outra bobina.
 
@@ -118,7 +118,7 @@ Uma prévia de arraste não exige clonar o documento inteiro a cada movimento.
 | Execução | O motor verifica curto e cargas em série a cada configuração, inclusive na partida e nos passos intermediários. | Uma falha encerra a tentativa ou sessão e devolve o trecho afetado. Oscilação comprovada e limite de iterações atingido são diagnósticos distintos. |
 | Motor | Um motor trifásico só gira com as três redes de `U1`, `V1` e `W1` em condutores de fase distintos, e o sentido é a paridade da ordem deles. Os enrolamentos de seis terminais fecham em estrela ou em triângulo, e só nessas duas ligações. | Qualquer outra combinação deixa o motor parado com o defeito apontado (ADR-021), sem encerrar a simulação. Estrela e triângulo juntos já são curto entre fases. |
 
-O [esquema JSON](formato/aio-v13.schema.json) permite que `coil` contenha a cadeia `h1`. Somente ao consultar o componente de destino é possível descobrir que se trata de uma lâmpada. Por isso, a leitura e a recuperação de projetos percorrem a mesma sequência de validações. Os diagnósticos preservam o código, os argumentos e os IDs para que a interface possa mudar de idioma sem repetir a simulação.
+O [esquema JSON](formato/aio-v14.schema.json) permite que `coil` contenha a cadeia `h1`. Somente ao consultar o componente de destino é possível descobrir que se trata de uma lâmpada. Por isso, a leitura e a recuperação de projetos percorrem a mesma sequência de validações. Os diagnósticos preservam o código, os argumentos e os IDs para que a interface possa mudar de idioma sem repetir a simulação.
 
 ## Sessão de simulação
 

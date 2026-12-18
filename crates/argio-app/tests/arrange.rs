@@ -406,6 +406,36 @@ fn ca_67_motors_should_be_drawn_readably() {
     assert_readable(editor.document().document());
 }
 
+/// Transformador, autotransformador e banco de resistores: componentes de quatro a sete
+/// terminais, ligados pelo roteador.
+#[test]
+fn ca_69_transformers_and_resistor_banks_should_be_drawn_readably() {
+    let wired = [
+        "G1.L1 T1.A1 R1.U1 A1.L1",
+        "G1.L2 T1.A2 R1.V1 A1.L2",
+        "G1.L3 R1.W1 A1.L3",
+        "T1.B1 H1.X1",
+        "T1.B2 H1.X2",
+        "R1.U2 R1.V2 R1.W2",
+        "A1.T1 M1.U1",
+        "A1.T2 M1.V1",
+        "A1.T3 M1.W1",
+        "G1.PE M1.PE",
+    ];
+    let parts = [
+        ("G1", "source.ac.3lpe"),
+        ("T1", "supply.transformer"),
+        ("H1", LAMP),
+        ("R1", "power.resistor.iii"),
+        ("A1", "power.autotransformer.iii"),
+        ("M1", "motor.ac.3ph"),
+    ];
+    let wanted: Vec<_> = wired.iter().map(|net| (*net).to_owned()).collect();
+    let editor = build(&parts, &wanted);
+    assert_eq!(nets_of(&editor), expected(&wanted));
+    assert_readable(editor.document().document());
+}
+
 fn nets_of(editor: &Open) -> Nets {
     nets(editor.document().document())
 }

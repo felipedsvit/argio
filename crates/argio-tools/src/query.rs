@@ -53,7 +53,8 @@ pub fn catalog() -> Vec<Kind> {
         ElectricalRole::Motor { .. } => "motor",
         ElectricalRole::Lamp { .. } => "lamp",
         ElectricalRole::Sounder { .. } => "sounder",
-        ElectricalRole::Resistor { .. } => "resistor",
+        ElectricalRole::Resistor { .. } | ElectricalRole::ResistorBank { .. } => "resistor",
+        ElectricalRole::Transformer { .. } => "transformer",
         ElectricalRole::Emitter { .. } => "emitter",
     };
     definitions()
@@ -285,13 +286,18 @@ impl State {
         let role =
             |id: &ComponentId| components.get(id).and_then(|c| find(&c.kind)).map(|d| d.role);
         let is_coil = |id: &&ComponentId| {
-            matches!(role(id), Some(ElectricalRole::Coil { .. } | ElectricalRole::Latch { .. }))
+            matches!(
+                role(id),
+                Some(
+                    ElectricalRole::Coil { .. }
+                        | ElectricalRole::Latch { .. }
+                        | ElectricalRole::Transformer { .. }
+                )
+            )
         };
         let is_lamp = |id: &&ComponentId| matches!(role(id), Some(ElectricalRole::Lamp { .. }));
         let is_sounder =
             |id: &&ComponentId| matches!(role(id), Some(ElectricalRole::Sounder { .. }));
-        let is_resistor =
-            |id: &&ComponentId| matches!(role(id), Some(ElectricalRole::Resistor { .. }));
         let is_emitter =
             |id: &&ComponentId| matches!(role(id), Some(ElectricalRole::Emitter { .. }));
         Self {
@@ -330,7 +336,35 @@ impl State {
                 .collect(),
             lit: list(&mut simulation.active().filter(is_lamp)),
             sounding: list(&mut simulation.active().filter(is_sounder)),
-            conducting: list(&mut simulation.active().filter(is_resistor)),
+            conducting: {
+                let mut found: Vec<String> = simulation
+                    .active_parts()
+                    .filter_map(|(id, part)| match role(id)? {
+                        ElectricalRole::Resistor { .. } => Some(names.of(id)),
+                        ElectricalRole::ResistorBank { elements, .. } => {
+                            let [a, b] = elements.get(part)?;
+                            Some(format!("{}.{a}-{b}", names.of(id)))
+                        }
+                        ElectricalRole::Source { .. }
+                        | ElectricalRole::Mains { .. }
+                        | ElectricalRole::Pole { .. }
+                        | ElectricalRole::Contact { .. }
+                        | ElectricalRole::Button { .. }
+                        | ElectricalRole::Block { .. }
+                        | ElectricalRole::Through { .. }
+                        | ElectricalRole::Coil { .. }
+                        | ElectricalRole::Latch { .. }
+                        | ElectricalRole::Counter { .. }
+                        | ElectricalRole::Motor { .. }
+                        | ElectricalRole::Transformer { .. }
+                        | ElectricalRole::Sounder { .. }
+                        | ElectricalRole::Lamp { .. }
+                        | ElectricalRole::Emitter { .. } => None,
+                    })
+                    .collect();
+                found.sort_unstable();
+                found
+            },
             emitting: list(&mut simulation.active().filter(is_emitter)),
             tripped: list(&mut simulation.tripped().iter()),
             closed: {

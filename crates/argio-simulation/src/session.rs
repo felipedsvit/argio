@@ -132,6 +132,21 @@ impl Session {
         on.into_iter()
     }
 
+    /// Cargas alimentadas, com a posição de cada uma entre as do componente: o elemento de um
+    /// banco de resistores, ou zero nas cargas únicas. Em ordem de identificador e posição. O
+    /// motor monofásico, que gira, não aparece aqui.
+    pub fn active_parts(&self) -> impl Iterator<Item = (&ComponentId, usize)> {
+        let on: BTreeSet<_> = self
+            .circuit
+            .loads
+            .iter()
+            .zip(&self.loads)
+            .filter(|(load, on)| **on && !matches!(load.effect, Effect::Spin))
+            .map(|(load, _)| (&load.id, load.part))
+            .collect();
+        on.into_iter()
+    }
+
     /// Os motores e como estão, em ordem de identificador: parados, girando para um lado ou para o
     /// outro, ou com defeito. Um motor monofásico não aparece em [`Self::active`].
     pub fn motors(&self) -> impl Iterator<Item = (&ComponentId, Motion)> {
@@ -197,6 +212,7 @@ impl Session {
                 Effect::Clear(counter) => clearing[counter] |= on,
                 Effect::Lamp
                 | Effect::Spin
+                | Effect::Bank
                 | Effect::Relay(_)
                 | Effect::Set(_)
                 | Effect::Reset(_) => {}

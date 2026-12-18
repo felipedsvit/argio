@@ -129,7 +129,10 @@ fn changes(
                 | ElectricalRole::Resistor { .. }
                 | ElectricalRole::Emitter { .. } => 0,
                 ElectricalRole::Coil { .. } | ElectricalRole::Latch { .. } => 1,
-                ElectricalRole::Counter { .. } | ElectricalRole::Motor { .. } => 0,
+                ElectricalRole::Counter { .. }
+                | ElectricalRole::Motor { .. }
+                | ElectricalRole::ResistorBank { .. } => 0,
+                ElectricalRole::Transformer { .. } => 1,
                 ElectricalRole::Button { .. } => 2,
                 ElectricalRole::Contact { .. } => 3,
                 ElectricalRole::Source { .. }

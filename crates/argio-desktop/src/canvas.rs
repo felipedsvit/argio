@@ -125,6 +125,7 @@ pub struct Running<'a> {
     latched: BTreeSet<&'a ComponentId>,
     counts: BTreeMap<&'a ComponentId, u32>,
     motions: BTreeMap<&'a ComponentId, Motion>,
+    parts: BTreeMap<&'a ComponentId, u8>,
 }
 
 impl<'a> Running<'a> {
@@ -136,7 +137,11 @@ impl<'a> Running<'a> {
         let latched = simulation.iter().flat_map(|found| found.latched()).collect();
         let counts = simulation.iter().flat_map(|found| found.counts()).collect();
         let motions = simulation.iter().flat_map(|found| found.motors()).collect();
-        Self { simulation, active, closed, latched, counts, motions }
+        let mut parts: BTreeMap<&ComponentId, u8> = BTreeMap::new();
+        for (id, part) in simulation.iter().flat_map(|found| found.active_parts()) {
+            *parts.entry(id).or_default() |= 1 << part.min(7);
+        }
+        Self { simulation, active, closed, latched, counts, motions, parts }
     }
 
     pub fn is_on(&self) -> bool {
@@ -156,6 +161,7 @@ impl<'a> Running<'a> {
                 latched: self.latched.contains(id),
                 count: self.counts.get(id).copied().unwrap_or(0),
                 motion: self.motions.get(id).copied().unwrap_or(Motion::STOPPED),
+                parts: self.parts.get(id).copied().unwrap_or(0),
             },
         }
     }
@@ -926,6 +932,12 @@ fn state_note(
         ElectricalRole::Resistor { .. } if running && state.active => {
             Some((texts.conducting().to_owned(), false))
         }
+        ElectricalRole::Transformer { .. } if running && state.active => {
+            Some((texts.energized().to_owned(), false))
+        }
+        ElectricalRole::ResistorBank { .. } if running && state.parts != 0 => {
+            Some((texts.conducting().to_owned(), false))
+        }
         ElectricalRole::Emitter { .. } if running && state.active => {
             Some((texts.emitting().to_owned(), false))
         }
@@ -963,6 +975,8 @@ fn state_note(
         | ElectricalRole::Latch { .. }
         | ElectricalRole::Counter { .. }
         | ElectricalRole::Motor { .. }
+        | ElectricalRole::Transformer { .. }
+        | ElectricalRole::ResistorBank { .. }
         | ElectricalRole::Lamp { .. }
         | ElectricalRole::Sounder { .. }
         | ElectricalRole::Resistor { .. }

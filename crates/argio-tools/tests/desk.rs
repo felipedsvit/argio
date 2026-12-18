@@ -682,3 +682,44 @@ fn ca_67_ca_68_every_motor_fault_should_have_its_own_name_in_the_report() {
     assert_eq!(faults["M1"], "missing_phase", "{result}");
     assert_eq!(faults["M2"], "winding", "{result}");
 }
+
+#[test]
+fn ca_69_ca_70_transformer_and_resistor_bank_should_be_reported_by_the_tools() {
+    let folder = Folder::new();
+    let mut desk = folder.desk(true);
+    edit(
+        &mut desk,
+        json!([
+            insert("source.ac.3lpe", "G1"),
+            insert("button.momentary.no", "S1"),
+            insert("supply.transformer", "T1"),
+            insert("lamp.pilot", "H1"),
+            insert("power.resistor.iii", "R1"),
+            connect("G1.L1", "S1.1"),
+            connect("S1.2", "T1.A1"),
+            connect("T1.A2", "G1.L2"),
+            connect("T1.B1", "H1.X1"),
+            connect("T1.B2", "H1.X2"),
+            connect("G1.L1", "R1.U1"),
+            connect("G1.L2", "R1.V1"),
+            connect("G1.L3", "R1.W1"),
+            connect("R1.U2", "R1.V2"),
+            connect("R1.V2", "R1.W2"),
+        ]),
+    );
+    let result = call(&mut desk, "simulate", json!({ "events": [["S1"]] }));
+    let rest = &result["states"][0];
+    assert_eq!(rest["energized"], json!([]), "{result}");
+    assert_eq!(rest["lit"], json!([]), "{result}");
+    assert_eq!(rest["conducting"], json!(["R1.U1-U2", "R1.V1-V2", "R1.W1-W2"]), "{result}");
+    let pressed = &result["states"][1];
+    assert_eq!(pressed["energized"], json!(["T1"]), "{result}");
+    assert_eq!(pressed["lit"], json!(["H1"]), "{result}");
+    let drawn = call(&mut desk, "catalog", json!({}));
+    let kinds = drawn["types"].as_array().unwrap();
+    let found = |key: &str| kinds.iter().find(|kind| kind["type"] == key).unwrap().clone();
+    assert_eq!(found("supply.transformer")["role"], "transformer", "{drawn}");
+    assert_eq!(found("supply.transformer")["terminals"], json!(["A1", "A2", "B1", "B2"]));
+    assert_eq!(found("power.autotransformer.iii")["role"], "through", "{drawn}");
+    assert_eq!(found("power.resistor.iii")["role"], "resistor", "{drawn}");
+}

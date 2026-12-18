@@ -395,6 +395,19 @@ fn ca_67_ca_68_motors_should_be_spoken_with_direction_and_connection() {
     assert!(about(&screen, "M3, Motor monofásico").starts_with("gira"));
 }
 
+/// O leitor de tela diz que o transformador está energizado e que o banco de resistores conduz,
+/// e a lâmpada do secundário acende (CA-69 e CA-70).
+#[test]
+fn ca_69_ca_70_transformer_and_resistor_bank_should_be_spoken() {
+    let mut screen = Screen::transformers();
+    screen.press("Simular");
+    assert!(about(&screen, "T1, Transformador").starts_with("ligada"));
+    assert!(about(&screen, "H1, Lâmpada piloto").starts_with("acesa"));
+    assert!(about(&screen, "R1, Resistor trifásico").starts_with("com corrente"));
+    assert!(about(&screen, "M1, Motor trifásico").starts_with("gira à direita"));
+    assert!(!about(&screen, "A1, Autotransformador trifásico").starts_with("ligada"));
+}
+
 /// O leitor de tela diz disparado, com corrente e emitindo (CA-55 e CA-56).
 #[test]
 fn ca_56_tripped_breaker_and_new_loads_should_be_spoken() {

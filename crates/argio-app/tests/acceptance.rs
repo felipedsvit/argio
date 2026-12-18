@@ -1859,3 +1859,177 @@ fn ca_67_alternating_motors_should_not_mix_with_direct_current() {
     let alone = schematic(&[("m1", "motor.ac.1ph", "")], &[]);
     assert!(compile(&alone).err().unwrap().contains(&Blocker::MissingSource));
 }
+
+/// O que está alimentado agora, com a parte de cada um quando o componente tem várias:
+/// `r1.1` é o segundo elemento de `r1`.
+fn parts(session: &Session) -> String {
+    let found = session.active_parts().map(|(id, part)| format!("{}.{part}", id.as_str()));
+    found.collect::<Vec<_>>().join(" ")
+}
+
+/// Transformador com o botão `s1` no primário e uma lâmpada `h1` no secundário.
+fn transformer(extra: &[Part<'_>], wires: &[&str]) -> CheckedDocument {
+    let mut parts = vec![("s1", PUSH, ""), ("t1", "supply.transformer", ""), ("h1", LAMP, "")];
+    parts.extend_from_slice(extra);
+    let mut all = vec!["g.L s1.1", "s1.2 t1.A1", "t1.A2 g.N", "t1.B1 h1.X1", "t1.B2 h1.X2"];
+    all.extend_from_slice(wires);
+    mains("source.ac.ln", &parts, &all)
+}
+
+#[test]
+fn ca_69_secondary_should_be_powered_only_while_the_primary_is() {
+    let document = transformer(&[], &[]);
+    let session = Session::start(compile(&document).unwrap()).unwrap();
+    assert_eq!(parts(&session), "");
+    let session = session.press(&held(&["s1"])).unwrap();
+    assert_eq!(parts(&session), "h1.0 t1.0");
+    let session = session.press(&held(&[])).unwrap();
+    assert_eq!(parts(&session), "");
+}
+
+#[test]
+fn ca_69_secondary_should_be_isolated_from_the_supply() {
+    // H2 entre o secundário e o neutro da fonte nunca recebe corrente: são sistemas diferentes.
+    let document = transformer(&[("h2", LAMP, "")], &["t1.B1 h2.X1", "h2.X2 g.N"]);
+    let session = Session::start(compile(&document).unwrap()).unwrap();
+    let session = session.press(&held(&["s1"])).unwrap();
+    assert_eq!(parts(&session), "h1.0 t1.0");
+}
+
+#[test]
+fn ca_69_a_secondary_that_is_shorted_or_tied_to_the_supply_should_halt() {
+    let shorted = transformer(&[("s2", PUSH, "")], &["t1.B1 s2.1", "s2.2 t1.B2"]);
+    let session = Session::start(compile(&shorted).unwrap()).unwrap();
+    assert_eq!(session.press(&held(&["s1", "s2"])).err(), Some(Halt::Short(ids("s2"))));
+    // Sem apertar s2, o secundário segue em operação.
+    let session = Session::start(compile(&shorted).unwrap()).unwrap();
+    assert!(session.press(&held(&["s1"])).is_ok());
+    // O secundário ligado ao neutro da fonte junta os dois sistemas, e só vale com o primário.
+    let tied = transformer(&[], &["t1.B2 g.N"]);
+    let session = Session::start(compile(&tied).unwrap()).unwrap();
+    assert_eq!(session.press(&held(&["s1"])).err(), Some(Halt::Short(vec![])));
+}
+
+#[test]
+fn ca_69_a_secondary_tied_to_the_earth_should_end_with_an_earth_short() {
+    let document = mains(
+        "source.ac.lnpe",
+        &[("t1", "supply.transformer", ""), ("h1", LAMP, "")],
+        &["g.L t1.A1", "t1.A2 g.N", "t1.B1 h1.X1", "h1.X2 t1.B2 g.PE"],
+    );
+    assert!(matches!(start_halt(&document), Some(Halt::EarthShort(_))));
+}
+
+#[test]
+fn ca_69_transformers_should_chain_and_a_primary_in_series_should_halt() {
+    let chained = mains(
+        "source.ac.ln",
+        &[("t1", "supply.transformer", ""), ("t2", "supply.transformer", ""), ("h1", LAMP, "")],
+        &["g.L t1.A1", "t1.A2 g.N", "t1.B1 t2.A1", "t1.B2 t2.A2", "t2.B1 h1.X1", "t2.B2 h1.X2"],
+    );
+    assert_eq!(started(&chained), "h1 t1 t2");
+    let series = mains(
+        "source.ac.ln",
+        &[("t1", "supply.transformer", ""), ("h1", LAMP, "")],
+        &["g.L h1.X1", "h1.X2 t1.A1", "t1.A2 g.N", "t1.B1 t1.B2"],
+    );
+    assert_eq!(start_halt(&series), Some(Halt::Series(ids("h1 t1"))));
+}
+
+#[test]
+fn ca_69_a_transformer_should_not_mix_with_direct_current() {
+    let document = schematic(
+        &[SOURCE, ("t1", "supply.transformer", ""), ("h1", LAMP, "")],
+        &["v.+ t1.A1", "t1.A2 v.-", "t1.B1 h1.X1", "h1.X2 t1.B2"],
+    );
+    let blockers = compile(&document).err().unwrap();
+    assert!(blockers.contains(&Blocker::MixedSupplies(ids("t1 v"))), "{blockers:?}");
+}
+
+#[test]
+fn ca_70_autotransformer_should_pass_the_phase_order_to_the_motor() {
+    let build = |outputs: [&str; 3]| {
+        let wires = [
+            "g.L1 a1.L1",
+            "g.L2 a1.L2",
+            "g.L3 a1.L3",
+            "a1.T1 m1.U1",
+            "a1.T2 m1.V1",
+            "a1.T3 m1.W1",
+            "g.PE m1.PE",
+        ];
+        let mut wires: Vec<String> = wires.iter().map(|w| (*w).to_owned()).collect();
+        wires[3] = format!("a1.{} m1.U1", outputs[0]);
+        wires[4] = format!("a1.{} m1.V1", outputs[1]);
+        wires[5] = format!("a1.{} m1.W1", outputs[2]);
+        let wires: Vec<&str> = wires.iter().map(String::as_str).collect();
+        mains(
+            "source.ac.3lpe",
+            &[("a1", "power.autotransformer.iii", ""), ("m1", "motor.ac.3ph", "")],
+            &wires,
+        )
+    };
+    // O ponto zero fica sem fio e a simulação parte.
+    assert_eq!(motor_started(&build(["T1", "T2", "T3"])), spin(Spin::Right));
+    assert_eq!(motor_started(&build(["T1", "T3", "T2"])), spin(Spin::Left));
+}
+
+#[test]
+fn ca_70_resistor_bank_should_conduct_per_element_in_delta_and_in_star() {
+    let delta = mains(
+        "source.ac.3lpe",
+        &[("r1", "power.resistor.iii", "")],
+        &["g.L1 r1.U1 r1.W2", "g.L2 r1.V1 r1.U2", "g.L3 r1.W1 r1.V2"],
+    );
+    assert_eq!(parts(&Session::start(compile(&delta).unwrap()).unwrap()), "r1.0 r1.1 r1.2");
+    // Em estrela, o ponto comum flutua e os elementos conduzem, sem série.
+    let star = mains(
+        "source.ac.3lpe",
+        &[("r1", "power.resistor.iii", ""), ("s1", PUSH, "")],
+        &["g.L1 r1.U1", "g.L2 r1.V1", "g.L3 s1.1", "s1.2 r1.W1", "r1.U2 r1.V2 r1.W2"],
+    );
+    let session = Session::start(compile(&star).unwrap()).unwrap();
+    // Com duas fases, os dois elementos ligados a elas ficam em série pelo ponto comum.
+    assert_eq!(parts(&session), "r1.0 r1.1");
+    let session = session.press(&held(&["s1"])).unwrap();
+    assert_eq!(parts(&session), "r1.0 r1.1 r1.2");
+    // Com uma fase só, a estrela não fecha caminho e nenhum elemento conduz.
+    let single = mains(
+        "source.ac.3lpe",
+        &[("r1", "power.resistor.iii", ""), ("b1", "terminal_block.round.2", "")],
+        &["g.L1 r1.U1", "r1.V1 b1.1", "r1.W1 b1.2", "r1.U2 r1.V2 r1.W2"],
+    );
+    assert_eq!(parts(&Session::start(compile(&single).unwrap()).unwrap()), "");
+    // Uma lâmpada em série com um elemento da estrela continua sendo série.
+    let series = mains(
+        "source.ac.3lpe",
+        &[("r1", "power.resistor.iii", ""), ("h1", LAMP, "")],
+        &["g.L1 r1.U1", "g.L2 r1.V1", "g.L3 h1.X1", "h1.X2 r1.W1", "r1.U2 r1.V2 r1.W2"],
+    );
+    assert_eq!(start_halt(&series), Some(Halt::Series(ids("h1 r1"))));
+}
+
+#[test]
+fn ca_69_a_motor_on_a_secondary_should_see_it_only_while_the_primary_is_powered() {
+    let document = mains(
+        "source.ac.lnpe",
+        &[
+            ("s1", PUSH, ""),
+            ("t1", "supply.transformer", ""),
+            ("m1", "motor.ac.3ph", ""),
+            ("b1", "terminal_block.round.2", ""),
+        ],
+        &[
+            "g.L s1.1",
+            "s1.2 t1.A1",
+            "t1.A2 g.N",
+            "t1.B1 m1.U1 m1.W1",
+            "t1.B2 m1.V1",
+            "m1.PE b1.1 b1.2",
+        ],
+    );
+    let session = Session::start(compile(&document).unwrap()).unwrap();
+    assert_eq!(motion(&session), spin(Spin::Stopped));
+    let session = session.press(&held(&["s1"])).unwrap();
+    assert_eq!(motion(&session), broken(Fault::RepeatedPhase));
+}

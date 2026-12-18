@@ -21,6 +21,7 @@ mod sources;
 mod state;
 #[cfg(test)]
 mod tests;
+mod transformers;
 
 pub use bounds::sensitive;
 pub use metadata::{Standard, SymbolMetadata, ValidationStatus, metadata};
@@ -43,6 +44,7 @@ use pen::Pen;
 use protection::{Column, Mark, breaker, fuse, overload, poles, surge};
 use sensors::sensor;
 use sources::{battery, mains, single_pole, source};
+use transformers::{autotransformer, resistors, transformer};
 
 /// Desenha um componente.
 pub fn draw(painter: &Painter, view: &View, component: &Component, mode: RenderMode, ink: Ink) {
@@ -84,7 +86,12 @@ fn shape(pen: &Pen<'_>, definition: &Definition, state: State, active: Color32) 
             block(pen, pins, round, f32::from(size) / 10.0);
         }
         ElectricalRole::Through { pins, symbol: ThroughSymbol::Socket, .. } => socket(pen, pins),
+        ElectricalRole::Through { symbol: ThroughSymbol::Autotransformer, .. } => {
+            autotransformer(pen, state.active, active);
+        }
         ElectricalRole::Through { pins, symbol, .. } => through(pen, pins, symbol),
+        ElectricalRole::Transformer { .. } => transformer(pen, state.active, active),
+        ElectricalRole::ResistorBank { .. } => resistors(pen, state.parts, active),
         ElectricalRole::Mains { pins } => mains(pen, pins),
         ElectricalRole::Motor { pins, kind } => motor(pen, pins, kind, state.motion, active),
         ElectricalRole::Coil { .. } => coil(pen, state.active, active),

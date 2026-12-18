@@ -23,6 +23,8 @@ pub struct State {
     pub count: u32,
     /// Como o motor está. Parado fora da simulação.
     pub motion: Motion,
+    /// Os elementos de um banco de resistores que conduzem, um bit por elemento.
+    pub parts: u8,
 }
 
 impl State {
@@ -40,6 +42,7 @@ impl State {
             latched: false,
             count: 0,
             motion: Motion::STOPPED,
+            parts: 0,
         }
     }
 
@@ -56,6 +59,7 @@ impl State {
                 latched: false,
                 count: 0,
                 motion: turning(spin),
+                parts: bits & 7,
             })
         })
     }
