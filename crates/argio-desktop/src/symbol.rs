@@ -96,10 +96,16 @@ pub fn draw(painter: &Painter, view: &View, component: &Component, state: State,
         ElectricalRole::Source { .. } if definition.key == BATTERY => battery(&pen),
         ElectricalRole::Source { .. } => source(&pen),
         ElectricalRole::Contact { rest, .. } => contact(&pen, rest, state.closed),
-        ElectricalRole::Button { rest, actuator, .. } => {
-            contact(&pen, rest, state.closed);
-            head(&pen, actuator, state.pressed || state.locked);
-        }
+        ElectricalRole::Button { rest, actuator, .. } => match actuator {
+            Actuator::Push | Actuator::Rotary | Actuator::Mushroom => {
+                contact(&pen, rest, state.closed);
+                head(&pen, actuator, state.pressed || state.locked);
+            }
+            Actuator::Fuse => fuse(&pen, state.closed),
+            Actuator::Disconnector => pole(&pen, Mark::Bar, state.closed),
+            Actuator::FuseDisconnector => pole(&pen, Mark::Body, state.closed),
+            Actuator::Breaker => breaker(&pen, state.closed),
+        },
         ElectricalRole::Coil { .. } => coil(&pen, state.active, ink.active),
         ElectricalRole::Lamp { .. } => lamp(&pen, state.active, ink.active),
         ElectricalRole::Sounder { .. } if definition.key == SIREN => {
@@ -161,6 +167,11 @@ fn head(pen: &Pen<'_>, actuator: Actuator, operated: bool) {
     let x = if operated { -1.1 } else { -1.5 };
     pen.dashed((x, 0.0), (-0.1, 0.0));
     match actuator {
+        // Têm símbolo próprio, sem cabeça de acionamento.
+        Actuator::Fuse
+        | Actuator::Disconnector
+        | Actuator::FuseDisconnector
+        | Actuator::Breaker => {}
         Actuator::Push => pen.line(&[(x + 0.3, -0.5), (x, -0.5), (x, 0.5), (x + 0.3, 0.5)]),
         Actuator::Rotary => pen.line(&[(x - 0.35, 0.5), (x, 0.5), (x, -0.5), (x + 0.35, -0.5)]),
         Actuator::Mushroom => {
@@ -178,6 +189,90 @@ fn head(pen: &Pen<'_>, actuator: Actuator, operated: bool) {
             pen.line(&[(middle - 0.18, 0.0), (middle, 0.25), (middle + 0.18, 0.0)]);
         }
     }
+}
+
+/// O que distingue o polo de um dispositivo de manobra (UNE-EN 60617-7).
+#[derive(Clone, Copy)]
+enum Mark {
+    /// Barra no contato fixo: seccionadora (07-13-06).
+    Bar,
+    /// Corpo do fusível ao longo da lâmina: fusível seccionável (07-21-07).
+    Body,
+    /// Cruz no contato fixo: disjuntor (07-13-05).
+    Cross,
+}
+
+/// Fusível (07-21-01): linha dentro de um retângulo. Queimado, a linha se interrompe no meio.
+fn fuse(pen: &Pen<'_>, intact: bool) {
+    pen.line(&[(-0.32, -0.9), (0.32, -0.9), (0.32, 0.9), (-0.32, 0.9), (-0.32, -0.9)]);
+    if intact {
+        pen.line(&[(0.0, -2.0), (0.0, 2.0)]);
+    } else {
+        pen.line(&[(0.0, -2.0), (0.0, -0.9)]);
+        pen.line(&[(0.0, 2.0), (0.0, 0.9)]);
+        pen.line(&[(-0.2, -0.3), (0.2, -0.1)]);
+        pen.line(&[(-0.2, 0.1), (0.2, 0.3)]);
+    }
+}
+
+/// Um polo de manobra: lâmina que fecha ou se afasta do contato fixo.
+fn pole(pen: &Pen<'_>, mark: Mark, closed: bool) {
+    pen.line(&[(0.0, -2.0), (0.0, -0.8)]);
+    pen.line(&[(0.0, 2.0), (0.0, 0.8)]);
+    match mark {
+        Mark::Bar => pen.line(&[(-0.28, -0.8), (0.28, -0.8)]),
+        Mark::Cross => {
+            pen.line(&[(-0.22, -1.02), (0.22, -0.58)]);
+            pen.line(&[(-0.22, -0.58), (0.22, -1.02)]);
+        }
+        Mark::Body => {}
+    }
+    let tip = if closed { (0.0, -0.8) } else { (-0.75, -0.8) };
+    if closed {
+        pen.thick(&[(0.0, 0.8), tip]);
+    } else {
+        pen.line(&[(0.0, 0.8), tip]);
+    }
+    if matches!(mark, Mark::Body) {
+        let (dx, dy) = (tip.0, tip.1 - 0.8);
+        let length = dx.hypot(dy);
+        let (along, across) =
+            ((dx / length, dy / length), (-dy / length * 0.24, dx / length * 0.24));
+        let (a, b) =
+            ((along.0 * 0.25, 0.8 + along.1 * 0.25), (dx - along.0 * 0.15, tip.1 - along.1 * 0.15));
+        pen.line(&[
+            (a.0 - across.0, a.1 - across.1),
+            (b.0 - across.0, b.1 - across.1),
+            (b.0 + across.0, b.1 + across.1),
+            (a.0 + across.0, a.1 + across.1),
+            (a.0 - across.0, a.1 - across.1),
+        ]);
+    }
+}
+
+/// Disjuntor termomagnético (07-13-05): polo com cruz, ligado por um tracejado ao elemento térmico
+/// e ao disparador eletromagnético (02-13-25 e 02-13-24).
+fn breaker(pen: &Pen<'_>, closed: bool) {
+    pole(pen, Mark::Cross, closed);
+    let link = if closed { 0.0 } else { -0.375 };
+    pen.dashed((-1.35, 0.0), (link, 0.0));
+    pen.line(&[
+        (-1.35, -0.9),
+        (-1.35, -0.63),
+        (-1.05, -0.63),
+        (-1.05, -0.27),
+        (-1.35, -0.27),
+        (-1.35, 0.0),
+    ]);
+    let bump: Vec<_> = (0..=10u8)
+        .map(|step| {
+            let angle = f32::from(step).mul_add(18.0, -90.0).to_radians();
+            (0.2f32.mul_add(angle.cos(), -1.35), 0.45 + 0.2 * angle.sin())
+        })
+        .collect();
+    pen.line(&[(-1.35, 0.0), (-1.35, 0.25)]);
+    pen.line(&bump);
+    pen.line(&[(-1.35, 0.65), (-1.35, 0.9)]);
 }
 
 fn coil(pen: &Pen<'_>, active: bool, color: Color32) {

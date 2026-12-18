@@ -821,6 +821,16 @@ fn note(
         ElectricalRole::Sounder { .. } if running && state.active => {
             Some((texts.sounding().to_owned(), false))
         }
+        ElectricalRole::Button { actuator: Actuator::Fuse, .. } if state.locked => {
+            Some((texts.blown().to_owned(), false))
+        }
+        ElectricalRole::Button { actuator: Actuator::Breaker, .. } if state.locked => {
+            Some((texts.switched_on().to_owned(), false))
+        }
+        ElectricalRole::Button {
+            actuator: Actuator::Disconnector | Actuator::FuseDisconnector,
+            ..
+        } => None,
         ElectricalRole::Button { actuator: Actuator::Rotary, .. } if state.locked => {
             Some((texts.actuated().to_owned(), false))
         }

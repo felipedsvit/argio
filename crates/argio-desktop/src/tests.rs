@@ -503,12 +503,17 @@ fn ca_10_race_between_relays_should_be_mentioned() {
 
 /// Uma fonte, o interruptor S1 e a lâmpada H1.
 fn switch_circuit() -> Screen {
+    circuit_with("switch.maintained.no")
+}
+
+/// Uma fonte, um comando S1 do tipo dado e a lâmpada H1.
+fn circuit_with(kind: &str) -> Screen {
     let mut screen = Screen::empty();
     let mut desk = Desk::new(&screen.folder, true).unwrap();
     let version = desk.call("describe", json!({})).unwrap()["version"].clone();
     let operations = json!([
         { "op": "insert", "type": "source.dc2", "label": "G1" },
-        { "op": "insert", "type": "switch.maintained.no", "label": "S1" },
+        { "op": "insert", "type": kind, "label": "S1" },
         { "op": "insert", "type": "lamp.pilot", "label": "H1" },
         { "op": "connect", "from": "G1.+", "to": "S1.1" },
         { "op": "connect", "from": "S1.2", "to": "H1.X1" },
@@ -531,6 +536,20 @@ fn ca_51_switch_should_stay_after_the_pointer_is_released() {
     assert_eq!(screen.active(), labels(&["H1"]));
     screen.click(switch);
     assert_eq!(screen.active(), labels(&[]));
+}
+
+#[test]
+fn ca_52_blown_fuse_should_be_shown_and_restored_with_the_same_click() {
+    let mut screen = circuit_with("protection.fuse.i");
+    screen.press("Simular");
+    assert_eq!(screen.active(), labels(&["H1"]));
+    let fuse = screen.symbol("S1");
+    screen.click(fuse);
+    assert_eq!(screen.active(), labels(&[]));
+    assert!(screen.shows("queimado"));
+    screen.click(fuse);
+    assert_eq!(screen.active(), labels(&["H1"]));
+    assert!(!screen.shows("queimado"));
 }
 
 #[test]

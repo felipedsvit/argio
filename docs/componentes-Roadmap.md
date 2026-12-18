@@ -8,7 +8,7 @@ Nas linhas `Implementado` e `Parcial`, chave e terminais são os do código ([de
 
 **79 componentes e 188 variações** acompanhados, nas categorias 1 a 11 e 19. As ferramentas de desenho ficam fora.
 
-Situação das variações: **16** `Implementado`, **8** `Parcial`, **131** `Proposto`, **5** `A definir`, **28** `Adiado`. O programa tem **14 tipos**, todos com dois terminais; além deles, fios e junções.
+Situação das variações: **18** `Implementado`, **11** `Parcial`, **126** `Proposto`, **5** `A definir`, **28** `Adiado`. O programa tem **19 tipos**, todos com dois terminais; além deles, fios e junções.
 
 **Adiadas** — As categorias 12 a 18 não são acompanhadas por enquanto: 12 Lógica, 13 Ladder, 14 GRAFCET, 15 Entrada/Saída e 16 Atuadores pneumáticos (39 componentes e 55 variações no catálogo), e 17 e 18, Símbolos 2D e 3D, que são formas de representar.
 
@@ -17,8 +17,8 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 | # | Categoria | Componentes | Variações | Implementado | Parcial | Adiado |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | 1 | Alimentações | 7 | 19 | 2 | 0 | 4 |
-| 2 | Fusíveis, Seccionadoras | 3 | 15 | 0 | 0 | 0 |
-| 3 | Disjuntores | 5 | 15 | 0 | 0 | 0 |
+| 2 | Fusíveis, Seccionadoras | 3 | 15 | 2 | 1 | 0 |
+| 3 | Disjuntores | 5 | 15 | 0 | 2 | 0 |
 | 4 | Contatores, Interruptores | 3 | 9 | 0 | 0 | 1 |
 | 5 | Motores | 12 | 12 | 0 | 0 | 0 |
 | 6 | Potência | 8 | 14 | 0 | 0 | 11 |
@@ -28,7 +28,7 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 | 10 | Bobinas, Sinalizações | 8 | 10 | 3 | 3 | 1 |
 | 11 | Relés eletrônicos | 11 | 11 | 0 | 0 | 11 |
 | 19 | Cabos e Conexões | 6 | 16 | 1 | 5 | 0 |
-| | **Total** | **79** | **188** | **16** | **8** | **28** |
+| | **Total** | **79** | **188** | **18** | **11** | **28** |
 
 ### Regra de contagem e pontos a confirmar
 
@@ -61,7 +61,7 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 | Bobina vinculada | `Component::coil` | sim | referência pelo rótulo |
 | Rótulo, posição, rotação | `Component` | não | sim |
 
-Não há parâmetro elétrico (tensão, corrente, tempo, cor): `params`, no [formato v3](formato/aio-v3.schema.json), é sempre vazio.
+Não há parâmetro elétrico (tensão, corrente, tempo, cor): `params`, no [formato v4](formato/aio-v4.schema.json), é sempre vazio.
 
 ### Perfis
 
@@ -146,17 +146,17 @@ Perfil: PROTEÇÃO e MANOBRA.
 
 | ID | Componente | Variação | Chave | Terminais | Simulação | Esquema | Bloqueio | Situação |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| C02-01 | Fusível | I | `protection.fuse.i` | 1, 2 | fechado até atuar (atuação simulada pela pessoa) | 1 polo(s) | P | Proposto |
+| C02-01 | Fusível | I | `protection.fuse.i` | 1, 2 | fechado até atuar; atuado, fica aberto até ser acionado de novo | 1 polo(s) | P | Implementado |
 | C02-02 | Fusível | II | `protection.fuse.ii` | 1, 2, 3, 4 | fechado até atuar (atuação simulada pela pessoa) | 2 polo(s) | T, P | Proposto |
 | C02-03 | Fusível | III | `protection.fuse.iii` | 1, 2, 3, 4, 5, 6 | fechado até atuar (atuação simulada pela pessoa) | 3 polo(s) | T, P | Proposto |
 | C02-04 | Fusível | IN | `protection.fuse.in` | 1, 2, N, N′ | fechado até atuar (atuação simulada pela pessoa) | 2 polo(s) | T, P | Proposto |
 | C02-05 | Fusível | IIIN | `protection.fuse.iiin` | 1, 2, 3, 4, 5, 6, N, N′ | fechado até atuar (atuação simulada pela pessoa) | 4 polo(s) | T, P | Proposto |
-| C02-06 | Seccionadora | I | `switch.disconnector.i` | 1, 2 | aberta ou fechada, mantida | 1 polo(s) | P | Proposto |
+| C02-06 | Seccionadora | I | `switch.disconnector.i` | 1, 2 | aberta em repouso; fechada depois de acionada, e mantida | 1 polo(s) | P | Implementado |
 | C02-07 | Seccionadora | II | `switch.disconnector.ii` | 1, 2, 3, 4 | aberta ou fechada, mantida | 2 polo(s) | T, P | Proposto |
 | C02-08 | Seccionadora | III | `switch.disconnector.iii` | 1, 2, 3, 4, 5, 6 | aberta ou fechada, mantida | 3 polo(s) | T, P | Proposto |
 | C02-09 | Seccionadora | IN | `switch.disconnector.in` | 1, 2, N, N′ | aberta ou fechada, mantida | 2 polo(s) | T, P | Proposto |
 | C02-10 | Seccionadora | IIIN | `switch.disconnector.iiin` | 1, 2, 3, 4, 5, 6, N, N′ | aberta ou fechada, mantida | 4 polo(s) | T, P | Proposto |
-| C02-11 | Fusível seccionável | I | `protection.fuse_disconnector.i` | 1, 2 | manobra mantida e atuação do fusível | 1 polo(s) | P | Proposto |
+| C02-11 | Fusível seccionável | I | `protection.fuse_disconnector.i` | 1, 2 | aberta em repouso; só a manobra é simulada, não a atuação do fusível | 1 polo(s) | P | Parcial |
 | C02-12 | Fusível seccionável | II | `protection.fuse_disconnector.ii` | 1, 2, 3, 4 | manobra mantida e atuação do fusível | 2 polo(s) | T, P | Proposto |
 | C02-13 | Fusível seccionável | III | `protection.fuse_disconnector.iii` | 1, 2, 3, 4, 5, 6 | manobra mantida e atuação do fusível | 3 polo(s) | T, P | Proposto |
 | C02-14 | Fusível seccionável | IN | `protection.fuse_disconnector.in` | 1, 2, N, N′ | manobra mantida e atuação do fusível | 2 polo(s) | T, P | Proposto |
@@ -168,7 +168,7 @@ Perfil: PROTEÇÃO e MANOBRA.
 
 | ID | Componente | Variação | Chave | Terminais | Simulação | Esquema | Bloqueio | Situação |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| C03-01 | Disjuntor termomagnético | I | `protection.mcb.i` | 1, 2 | ligado, desligado ou disparado | 1 polo(s); curva e corrente no rótulo | P | Proposto |
+| C03-01 | Disjuntor termomagnético | I | `protection.mcb.i` | 1, 2 | desligado em repouso; ligado depois de acionado. O disparo não é simulado | 1 polo(s); curva e corrente no rótulo | P | Parcial |
 | C03-02 | Disjuntor termomagnético | II | `protection.mcb.ii` | 1, 2, 3, 4 | ligado, desligado ou disparado | 2 polo(s); curva e corrente no rótulo | T, P | Proposto |
 | C03-03 | Disjuntor termomagnético | III | `protection.mcb.iii` | 1, 2, 3, 4, 5, 6 | ligado, desligado ou disparado | 3 polo(s); curva e corrente no rótulo | T, P | Proposto |
 | C03-04 | Disjuntor termomagnético | IN | `protection.mcb.in` | 1, 2, N, N′ | ligado, desligado ou disparado | 2 polo(s); curva e corrente no rótulo | T, P | Proposto |
@@ -176,7 +176,7 @@ Perfil: PROTEÇÃO e MANOBRA.
 | C03-06 | Dispositivo diferencial residual | IN | `protection.rcd.in` | 1, 2, N, N′ | disparo simulado pela pessoa | sensibilidade no rótulo | T, P | Proposto |
 | C03-07 | Dispositivo diferencial residual | IIIN | `protection.rcd.iiin` | 1, 2, 3, 4, 5, 6, N, N′ | disparo simulado pela pessoa | sensibilidade no rótulo | T, P | Proposto |
 | C03-08 | Relé térmico | Relé térmico | `protection.overload` | 1, 2, 3, 4, 5, 6, 95, 96, 97, 98 | disparo muda 95-96 (NF) e 97-98 (NA) | elemento térmico e contatos auxiliares | T, P | A definir |
-| C03-09 | Disjuntor-motor | I | `protection.motor_breaker.i` | 1, 2 | ligado, desligado ou disparado | faixa de ajuste no rótulo | P | Proposto |
+| C03-09 | Disjuntor-motor | I | `protection.motor_breaker.i` | 1, 2 | desligado em repouso; ligado depois de acionado. O disparo não é simulado | faixa de ajuste no rótulo | P | Parcial |
 | C03-10 | Disjuntor-motor | II | `protection.motor_breaker.ii` | 1, 2, 3, 4 | ligado, desligado ou disparado | faixa de ajuste no rótulo | T, P | Proposto |
 | C03-11 | Disjuntor-motor | III | `protection.motor_breaker.iii` | 1, 2, 3, 4, 5, 6 | ligado, desligado ou disparado | faixa de ajuste no rótulo | T, P | Proposto |
 | C03-12 | Disjuntor-motor | IN | `protection.motor_breaker.in` | 1, 2, N, N′ | ligado, desligado ou disparado | faixa de ajuste no rótulo | T, P | Proposto |

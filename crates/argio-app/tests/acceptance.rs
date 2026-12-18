@@ -432,3 +432,35 @@ fn ca_51_retained_controls_should_keep_their_position_until_actuated_again() {
         assert_eq!(lit(&project), "", "{kind}");
     }
 }
+
+/// Cobre o comportamento. O desenho, as palavras e o clique estão em `argio-desktop`.
+#[test]
+fn ca_52_protection_and_isolating_devices_should_follow_their_rest_position() {
+    let at_rest = [
+        ("protection.fuse.i", "h1"),
+        ("switch.disconnector.i", ""),
+        ("protection.fuse_disconnector.i", ""),
+        ("protection.mcb.i", ""),
+        ("protection.motor_breaker.i", ""),
+    ];
+    for (kind, lit_at_rest) in at_rest {
+        let circuit = schematic(
+            &[SOURCE, ("q1", kind, ""), ("h1", LAMP, "")],
+            &["v.+ q1.1", "q1.2 h1.X1", "h1.X2 v.-"],
+        );
+        let once = [press("q1", Origin::Pointer), release("q1", Origin::Pointer)];
+        let mut project = perform(&circuit, &[]);
+        assert_eq!(lit(&project), lit_at_rest, "{kind} em repouso");
+        for action in &once {
+            project.perform(action).unwrap();
+        }
+        let changed = if lit_at_rest.is_empty() { "h1" } else { "" };
+        assert_eq!(lit(&project), changed, "{kind} acionado");
+        project.perform(&Action::ReleaseUnlocked).unwrap();
+        assert_eq!(lit(&project), changed, "{kind} ao perder o foco");
+        for action in &once {
+            project.perform(action).unwrap();
+        }
+        assert_eq!(lit(&project), lit_at_rest, "{kind} acionado de novo");
+    }
+}

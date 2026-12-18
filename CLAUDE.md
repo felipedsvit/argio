@@ -45,7 +45,7 @@ Ler a parte relevante antes de mudar comportamento, e atualizá-la na mesma muda
 - `docs/DDD.md`: modelo de domínio, invariantes e etapas de validação.
 - `docs/FERRAMENTAS.md`: ferramentas de toda mudança, de entrega e de diagnóstico por sintoma.
 - `docs/CODIGOS.md`: códigos de problema, gerado a partir de `argio-tools/src/code.rs`. Código novo é uma variante de `Code`. Para atualizar a tabela: `ARGIO_ATUALIZAR=1 cargo test --locked -p argio-tools --lib code`.
-- `docs/formato/aio-v3.schema.json` e `docs/exemplos/selo.aio`: formato do projeto (a leitura ainda aceita as versões 1 e 2). Os testes incluem o exemplo na compilação, então alterá-lo muda resultados.
+- `docs/formato/aio-v4.schema.json` e `docs/exemplos/selo.aio`: formato do projeto (a leitura ainda aceita as versões 1 a 3). Os testes incluem o exemplo na compilação, então alterá-lo muda resultados.
 
 ## Arquitetura
 

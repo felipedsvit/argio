@@ -213,14 +213,14 @@ O circuito de selo ilustra por que a ordem importa. Quando S1 é solto, K1.2 já
 
 ## ADR-005 — Projetos locais com formato versionado
 
-**Decisão proposta** — Usar a extensão `.aio` com conteúdo JSON em UTF-8 e formato versionado de forma independente do aplicativo, hoje na versão `3`. A estrutura está no [esquema JSON](formato/aio-v3.schema.json), com um [circuito de selo de exemplo](exemplos/selo.aio). Gravar os dados do documento definidos em ADR-002. Excluir o histórico, o estado da janela, as redes compiladas e os estados da simulação.
+**Decisão proposta** — Usar a extensão `.aio` com conteúdo JSON em UTF-8 e formato versionado de forma independente do aplicativo, hoje na versão `4`. A estrutura está no [esquema JSON](formato/aio-v4.schema.json), com um [circuito de selo de exemplo](exemplos/selo.aio). Gravar os dados do documento definidos em ADR-002. Excluir o histórico, o estado da janela, as redes compiladas e os estados da simulação.
 
 - **Abertura** — Ler em memória temporária, verificar a versão e validar a estrutura antes de substituir o documento ativo. Arquivos corrompidos, versões futuras e tipos desconhecidos produzem mensagens específicas e preservam o projeto atual. Um esquema conhecido com terminais ainda livres pode ser aberto e editado.
 - **Limites** — Recusar, antes de interpretar o JSON, arquivos com mais de 16 MiB. O formato limita a 5.000 componentes, 10.000 junções, 20.000 fios, 256 pontos por fio e 100.000 pontos no total. O total de pontos não é expresso no esquema JSON e é conferido na leitura. O editor aplica os mesmos limites. Identificadores repetidos e referências inexistentes, que o esquema JSON não verifica, também invalidam o arquivo.
 - **Tamanho de saída** — Um projeto dentro das contagens sempre cabe no limite de bytes. O pior caso calculado na forma canônica é de 11,9 MiB. Por isso o editor só confere contagens e não serializa o projeto a cada edição. Um teste grava o pior caso e o reabre. Sem o total de pontos, os limites anteriores permitiam 136 MiB.
 - **Forma canônica** — Gravar uma entidade por linha, em ordem de ID dentro de cada coleção, com campos em ordem fixa. O mesmo documento produz sempre os mesmos bytes, o que permite comparar versões linha a linha. A leitura aceita qualquer ordem e espaçamento.
 - **Leitura estrita** — Ler primeiro apenas `version`, para que uma versão futura não seja relatada como arquivo corrompido. Depois, ler a estrutura da versão com `deny_unknown_fields`. Um `Option` comum do `serde` aceita `null`: o campo `coil` precisa de desserialização própria para recusá-lo.
-- **Versões** — A versão 2 acrescentou `source.battery`, `signal.siren` e `signal.buzzer`. A versão 3 acrescentou `switch.maintained.no`, `switch.maintained.nc`, `button.mushroom.no` e `button.mushroom.nc`. A estrutura é a da [versão 1](formato/aio-v1.schema.json), e as três compartilham o mesmo DTO. Um projeto de versão anterior abre e, ao ser salvo, passa à 3, que versões anteriores do aplicativo recusam.
+- **Versões** — A versão 2 acrescentou `source.battery`, `signal.siren` e `signal.buzzer`. A versão 3 acrescentou `switch.maintained.no`, `switch.maintained.nc`, `button.mushroom.no` e `button.mushroom.nc`. A estrutura é a da [versão 1](formato/aio-v1.schema.json), e as três compartilham o mesmo DTO. A versão 4 acrescentou `protection.fuse.i`, `switch.disconnector.i`, `protection.fuse_disconnector.i`, `protection.mcb.i` e `protection.motor_breaker.i`. Um projeto de versão anterior abre e, ao ser salvo, passa à 4, que versões anteriores do aplicativo recusam.
 - **Parâmetros** — Nenhum tipo tem parâmetros, e `params` deve ser um objeto vazio.
 - **Gravação** — Seguir a sequência de gravação atômica abaixo. Se a operação falhar, preservar o arquivo anterior e manter a indicação de alterações pendentes.
 - **Evolução** — Qualquer mudança no que o arquivo aceita, inclusive um novo tipo de componente, incrementa `version`. O aplicativo lê a versão atual e as anteriores e grava a atual. Uma versão antiga do aplicativo recusa arquivos de versão nova.
@@ -323,7 +323,7 @@ O catálogo de componentes fornece chaves de tipo independentes do idioma. No [c
 | --- | --- | --- |
 | Botão normalmente fechado (NF) | Pulsador normalmente cerrado (NC) | Normally closed push button (NC) |
 
-O [formato `.aio`](formato/aio-v3.schema.json) e as cópias de recuperação preservam as chaves, os valores numéricos e os textos do autor. A preferência de idioma fica fora desses arquivos.
+O [formato `.aio`](formato/aio-v4.schema.json) e as cópias de recuperação preservam as chaves, os valores numéricos e os textos do autor. A preferência de idioma fica fora desses arquivos.
 
 **Alternativas e consequências** — Traduzir mensagens dentro do motor exigiria consultar o idioma durante a simulação e refazer diagnósticos na troca de idioma. Centralizar a apresentação permite testar o núcleo pelos códigos e identificadores. As traduções incorporadas funcionam sem rede, e sua atualização exige distribuir uma nova versão do aplicativo.
 

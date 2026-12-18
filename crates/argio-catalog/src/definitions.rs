@@ -9,7 +9,8 @@ pub enum ContactState {
     Closed,
 }
 
-/// Como a pessoa aciona um comando. Muda o símbolo, e se ele fica na posição ao ser solto.
+/// Como a pessoa aciona ou atua um dispositivo. Muda o símbolo, e se ele fica na posição ao ser
+/// solto.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Actuator {
     /// Botão momentâneo, que volta ao repouso quando solto.
@@ -18,6 +19,14 @@ pub enum Actuator {
     Rotary,
     /// Botão cogumelo com retenção, que fica acionado até ser destravado.
     Mushroom,
+    /// Fusível: íntegro em repouso, e queimado depois de atuar.
+    Fuse,
+    /// Seccionadora: aberta em repouso, fechada depois de acionada.
+    Disconnector,
+    /// Fusível seccionável. Só a manobra é simulada, e não a atuação do fusível.
+    FuseDisconnector,
+    /// Disjuntor: desligado em repouso, ligado depois de acionado. O disparo não é simulado.
+    Breaker,
 }
 
 impl Actuator {
@@ -26,7 +35,12 @@ impl Actuator {
     pub fn retains(self) -> bool {
         match self {
             Self::Push => false,
-            Self::Rotary | Self::Mushroom => true,
+            Self::Rotary
+            | Self::Mushroom
+            | Self::Fuse
+            | Self::Disconnector
+            | Self::FuseDisconnector
+            | Self::Breaker => true,
         }
     }
 }
@@ -96,6 +110,11 @@ impl ElectricalRole {
         match self {
             Self::Source { .. } => "G",
             Self::Contact { .. } => "C",
+            Self::Button { actuator: Actuator::Fuse, .. } => "F",
+            Self::Button {
+                actuator: Actuator::Disconnector | Actuator::FuseDisconnector | Actuator::Breaker,
+                ..
+            } => "Q",
             Self::Button { .. } => "S",
             Self::Coil { .. } => "K",
             Self::Lamp { .. } | Self::Sounder { .. } => "H",
@@ -112,7 +131,7 @@ pub struct Definition {
     pub role: ElectricalRole,
 }
 
-use Actuator::{Mushroom, Push, Rotary};
+use Actuator::{Breaker, Disconnector, FuseDisconnector, Mushroom, Push, Rotary};
 use ContactState::{Closed, Open};
 
 /// Chave da bateria: uma fonte como a `source.dc2`, com outro símbolo.
@@ -120,7 +139,7 @@ pub const BATTERY: &str = "source.battery";
 /// Chave da sirene, que tem símbolo diferente do da cigarra.
 pub const SIREN: &str = "signal.siren";
 
-static DEFINITIONS: [Definition; 14] = [
+static DEFINITIONS: [Definition; 19] = [
     Definition { key: "source.dc2", role: ElectricalRole::Source { positive: "+", negative: "-" } },
     Definition { key: BATTERY, role: ElectricalRole::Source { positive: "+", negative: "-" } },
     Definition {
@@ -154,6 +173,26 @@ static DEFINITIONS: [Definition; 14] = [
     Definition {
         key: "button.mushroom.nc",
         role: ElectricalRole::Button { poles: ["1", "2"], rest: Closed, actuator: Mushroom },
+    },
+    Definition {
+        key: "protection.fuse.i",
+        role: ElectricalRole::Button { poles: ["1", "2"], rest: Closed, actuator: Actuator::Fuse },
+    },
+    Definition {
+        key: "switch.disconnector.i",
+        role: ElectricalRole::Button { poles: ["1", "2"], rest: Open, actuator: Disconnector },
+    },
+    Definition {
+        key: "protection.fuse_disconnector.i",
+        role: ElectricalRole::Button { poles: ["1", "2"], rest: Open, actuator: FuseDisconnector },
+    },
+    Definition {
+        key: "protection.mcb.i",
+        role: ElectricalRole::Button { poles: ["1", "2"], rest: Open, actuator: Breaker },
+    },
+    Definition {
+        key: "protection.motor_breaker.i",
+        role: ElectricalRole::Button { poles: ["1", "2"], rest: Open, actuator: Breaker },
     },
     Definition { key: "coil.relay", role: ElectricalRole::Coil { poles: ["A1", "A2"] } },
     Definition { key: "lamp.pilot", role: ElectricalRole::Lamp { poles: ["X1", "X2"] } },

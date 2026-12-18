@@ -445,7 +445,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             let problems = problems.show(ui, |ui| self.problem_list(ui)).response;
             self.region(Region::Problems, &problems);
         }
-        let catalog = Panel::left("componentes").resizable(false).exact_size(150.0);
+        let catalog = Panel::left("componentes").resizable(false).exact_size(180.0);
         let catalog = catalog.show(ui, |ui| ScrollArea::vertical().show(ui, |ui| self.catalog(ui)));
         self.region(Region::Catalog, &catalog.response);
         let properties = Panel::right("propriedades").resizable(false).exact_size(210.0);
