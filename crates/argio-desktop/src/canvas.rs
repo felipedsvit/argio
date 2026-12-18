@@ -613,7 +613,8 @@ impl Canvas {
         } else if let Edit::Insert { kind, label, at, rotation } = edit {
             let (kind, label) = (kind.clone(), label.clone());
             let (at, rotation) = (*at, *rotation);
-            let ghost = Component { kind, label, at, rotation, coil: None, color: None };
+            let ghost =
+                Component { kind, label, at, rotation, coil: None, color: None, delays: None };
             symbol::draw(painter, &self.view, &ghost, RenderMode::Editor, ink);
         } else if let (Edit::Connect { points, .. }, Tool::Wire(Some(draft))) = (edit, &self.tool) {
             let line = [draft.start].into_iter().chain(points.iter().map(|at| (at.x(), at.y())));

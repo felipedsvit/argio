@@ -13,6 +13,9 @@ pub enum DomainError {
     /// A escolha não segue `[A-Za-z0-9_-]{1,32}`.
     #[error("invalid choice")]
     InvalidChoice,
+    /// O atraso passa do máximo de uma hora, ou não é um número inteiro de milissegundos.
+    #[error("invalid delay")]
+    InvalidDelay,
     /// O rótulo está vazio, é longo demais, ou tem caracteres de controle ou espaços nas pontas.
     #[error("invalid label")]
     InvalidLabel,

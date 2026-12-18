@@ -15,6 +15,7 @@ fn sample(key: &str, rotation: Rotation) -> Component {
         rotation,
         coil: None,
         color: None,
+        delays: None,
     }
 }
 

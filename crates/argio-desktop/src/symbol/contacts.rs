@@ -1,9 +1,9 @@
 //! Contatos (UNE-EN 60617, 07-02): lâmina articulada embaixo, contato fixo em cima.
 
-use super::dimensions::{CONTACT_GAP, CONTACT_Y, TERMINAL_Y};
+use super::dimensions::{ACTUATOR_X, CONTACT_GAP, CONTACT_Y, TERMINAL_Y};
 use super::pen::Pen;
 use super::protection::{Column, join};
-use argio_app::model::ContactState;
+use argio_app::model::{ContactState, Timing};
 
 /// Ponta da lâmina. Fechada por acionamento, a do normalmente aberto fica vertical, e a do
 /// normalmente fechado se afasta do batente.
@@ -59,4 +59,41 @@ pub(super) fn common(pen: &Pen<'_>, to_first: bool) -> f32 {
     let tip = if to_first { -1.0 } else { 1.0 };
     pen.line(&[(0.0, CONTACT_Y), (tip, -CONTACT_Y)]);
     tip / 2.0
+}
+
+/// Atraso de um contato temporizado (UNE 07-05): um arco por sentido, à esquerda do contato, com
+/// hastes horizontais até a lâmina. Os dois sentidos põem um arco de costas para o outro. `at` é o
+/// centro do contato e `link` onde a lâmina cruza o eixo.
+pub(super) fn delay(pen: &Pen<'_>, timing: Timing, at: f32, link: f32) {
+    const RADIUS: f32 = 0.45;
+    let head = at + ACTUATOR_X;
+    let start = match timing {
+        Timing::Instant => return,
+        Timing::OnEnergize => {
+            arc(pen, (head + RADIUS * 0.6, 0.0), RADIUS, 90.0, 270.0);
+            head - RADIUS * 0.4
+        }
+        Timing::OnDeenergize => {
+            arc(pen, (head - RADIUS * 0.6, 0.0), RADIUS, -90.0, 90.0);
+            head + RADIUS * 0.4
+        }
+        Timing::OnBoth => {
+            arc(pen, (head - RADIUS, 0.0), RADIUS, -90.0, 90.0);
+            arc(pen, (head + RADIUS, 0.0), RADIUS, 90.0, 270.0);
+            head
+        }
+    };
+    pen.line(&[(start, -0.10), (link, -0.10)]);
+    pen.line(&[(start, 0.10), (link, 0.10)]);
+}
+
+/// Um arco de círculo, em segmentos, de `from` a `to` graus.
+fn arc(pen: &Pen<'_>, (cx, cy): (f32, f32), radius: f32, from: f32, to: f32) {
+    let points: Vec<_> = (0..=12u8)
+        .map(|step| {
+            let angle = (from + (to - from) * f32::from(step) / 12.0).to_radians();
+            (cx + radius * angle.cos(), cy + radius * angle.sin())
+        })
+        .collect();
+    pen.line(&points);
 }

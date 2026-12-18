@@ -1,8 +1,8 @@
 //! Leitura e gravação do formato `.aio`.
 
 use argio_domain::{
-    Component, Document, DomainError, Endpoint, Junction, MAX_COMPONENTS, MAX_COORDINATE,
-    MAX_JUNCTIONS, MAX_WIRES, Point, Rotation, Wire,
+    Component, Delays, Document, DomainError, Endpoint, Junction, MAX_COMPONENTS, MAX_COORDINATE,
+    MAX_DELAY_MS, MAX_JUNCTIONS, MAX_WIRES, Point, Rotation, Wire,
 };
 use argio_storage::{MAX_BYTES, ReadError, read, write};
 
@@ -40,7 +40,7 @@ fn explicit_null_coil_should_be_malformed_but_absent_coil_is_accepted() {
 #[test]
 fn unknown_fields_and_parameters_should_be_malformed() {
     for text in [
-        altered(r#""version": 9"#, r#""version": 9, "extra": 0"#),
+        altered(r#""version": 10"#, r#""version": 10, "extra": 0"#),
         altered(r#""params": {}"#, r#""params": {"volts": 24}"#),
         altered(r#""terminal": "+""#, r#""terminal": "+", "junction": "x""#),
     ] {
@@ -50,19 +50,19 @@ fn unknown_fields_and_parameters_should_be_malformed() {
 
 #[test]
 fn future_version_should_not_look_like_a_corrupted_file() {
-    let future = altered(r#""version": 9"#, r#""version": 10, "novo": {}"#);
-    assert!(matches!(read(future.as_bytes()), Err(ReadError::FutureVersion(10))));
+    let future = altered(r#""version": 10"#, r#""version": 11, "novo": {}"#);
+    assert!(matches!(read(future.as_bytes()), Err(ReadError::FutureVersion(11))));
 }
 
 #[test]
-fn older_projects_should_open_and_be_written_as_version_9() {
+fn older_projects_should_open_and_be_written_as_version_10() {
     let expected = read(SEAL.as_bytes()).unwrap();
-    for version in 1..=8 {
-        let old = altered(r#""version": 9"#, &format!(r#""version": {version}"#));
+    for version in 1..=9 {
+        let old = altered(r#""version": 10"#, &format!(r#""version": {version}"#));
         let document = read(old.as_bytes()).unwrap();
         assert_eq!(document, expected);
         let bytes = write(&document).unwrap();
-        assert!(bytes.starts_with(br#"{"format":"aio","version":9,"#));
+        assert!(bytes.starts_with(br#"{"format":"aio","version":10,"#));
         assert_eq!(read(&bytes).unwrap(), document);
     }
 }
@@ -150,6 +150,7 @@ fn ca_28_largest_project_should_fit_and_read_back_equal() {
             rotation: Rotation::R270,
             coil: Some(coil.as_str().try_into().unwrap()),
             color: Some("c".repeat(32).as_str().try_into().unwrap()),
+            delays: Some(Delays::new(MAX_DELAY_MS, MAX_DELAY_MS).unwrap()),
         };
         (long("c", i).as_str().try_into().unwrap(), component)
     });
@@ -169,4 +170,24 @@ fn ca_28_largest_project_should_fit_and_read_back_equal() {
     assert!(bytes.len() <= MAX_BYTES, "{} bytes", bytes.len());
     println!("pior caso: {} bytes", bytes.len());
     assert_eq!(read(&bytes).unwrap(), document);
+}
+
+#[test]
+fn delays_should_be_read_and_written_back_and_refused_when_null_or_too_long() {
+    let timed = altered(r#""params": {}"#, r#""params": {"on_ms": 1500, "off_ms": 0}"#);
+    let document = read(timed.as_bytes()).unwrap();
+    let coil = document.components().iter().find_map(|(_, c)| c.delays);
+    assert_eq!(coil, Some(Delays::new(1500, 0).unwrap()));
+    let bytes = write(&document).unwrap();
+    assert!(String::from_utf8_lossy(&bytes).contains(r#""on_ms":1500,"off_ms":0"#));
+    assert_eq!(read(&bytes).unwrap(), document);
+
+    let only_on = altered(r#""params": {}"#, r#""params": {"on_ms": 7}"#);
+    let found = read(only_on.as_bytes()).unwrap();
+    assert!(found.components().iter().any(|(_, c)| c.delays == Some(Delays::new(7, 0).unwrap())));
+
+    let null = altered(r#""params": {}"#, r#""params": {"on_ms": null}"#);
+    assert!(matches!(read(null.as_bytes()), Err(ReadError::Malformed(_))));
+    let long = altered(r#""params": {}"#, r#""params": {"off_ms": 3600001}"#);
+    assert!(read(long.as_bytes()).is_err());
 }

@@ -468,3 +468,62 @@ fn position_given_after_the_insertion_should_be_kept() {
     edit(&mut desk, json!([{ "op": "arrange" }, moved("G1")]));
     assert_eq!(place(&mut desk, "G1"), json!([40, 18]));
 }
+
+#[test]
+fn ca_61_timed_contact_should_take_its_coil_delay_and_be_simulated_with_waits() {
+    let folder = Folder::new();
+    let mut desk = folder.desk(true);
+    let contact =
+        json!({ "op": "insert", "type": "contact.timed_on.no", "label": "C1", "coil": "K1" });
+    edit(
+        &mut desk,
+        json!([
+            insert("source.dc2", "G1"),
+            insert("button.momentary.no", "S1"),
+            insert("coil.relay", "K1"),
+            contact,
+            insert("lamp.pilot", "H1"),
+            connect("G1.+", "S1.1"),
+            connect("S1.2", "K1.A1"),
+            connect("K1.A2", "G1.-"),
+            connect("G1.+", "C1.1"),
+            connect("C1.2", "H1.X1"),
+            connect("H1.X2", "G1.-"),
+            json!({ "op": "delay", "component": "K1", "on_ms": 1500, "off_ms": 0 }),
+        ]),
+    );
+    let drawn = call(&mut desk, "describe", json!({}));
+    let coil = drawn["components"].as_array().unwrap().iter().find(|c| c["label"] == "K1");
+    assert_eq!(coil.unwrap()["delays"], json!({ "on_ms": 1500, "off_ms": 0 }), "{drawn}");
+
+    // Aperta S1 no início, espera 1499 ms, depois mais 1 ms: a lâmpada acende só no último momento.
+    let result = call(
+        &mut desk,
+        "simulate",
+        json!({ "events": [["S1"], ["S1"], ["S1"]], "waits": [0, 1499, 1] }),
+    );
+    let states = result["states"].as_array().unwrap();
+    // O repouso vem primeiro, e depois um estado por evento.
+    let lit: Vec<_> = states.iter().map(|state| state["lit"].clone()).collect();
+    assert_eq!(lit, [json!([]), json!([]), json!([]), json!(["H1"])], "{result}");
+    assert_eq!(states[2]["at_ms"], json!(1499));
+    assert_eq!(states[3]["at_ms"], json!(1500));
+    assert!(states[1].get("at_ms").is_none(), "zero time should be omitted");
+
+    // Um atraso acima de uma hora é recusado; a lista de esperas não pode ser maior que a de eventos.
+    let current = version(&mut desk);
+    let too_long = json!({ "version": current, "operations": [
+        { "op": "delay", "component": "K1", "on_ms": 3_600_001, "off_ms": 0 }
+    ] });
+    assert_eq!(refusal(&mut desk, "edit", too_long), "invalid_delay");
+    assert_eq!(
+        refusal(&mut desk, "simulate", json!({ "events": [["S1"]], "waits": [0, 5] })),
+        "invalid_arguments",
+    );
+    // Um atraso num tipo que não o aceita é recusado com o código próprio.
+    let current = version(&mut desk);
+    let on_lamp = json!({ "version": current, "operations": [
+        { "op": "delay", "component": "H1", "on_ms": 10, "off_ms": 0 }
+    ] });
+    assert_eq!(refusal(&mut desk, "edit", on_lamp), "delay_not_accepted");
+}

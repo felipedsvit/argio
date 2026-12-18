@@ -264,6 +264,10 @@ impl Problem {
                     .about(document, [id])
                     .detail(color.as_str())
             }
+            CatalogError::DelayNotAccepted(id) => {
+                Self::new(Code::DelayNotAccepted, "this component type does not accept delays")
+                    .about(document, [id])
+            }
             CatalogError::UnknownConductor { conductor, .. } => {
                 Self::new(Code::UnknownConductor, "there is no such conductor type")
                     .detail(conductor.as_str())

@@ -10,7 +10,7 @@ Nas linhas `Implementado` e `Parcial`, chave e terminais são os do código ([de
 
 **79 componentes e 200 variações** acompanhados, nas categorias 1 a 11 e 19. As ferramentas de desenho ficam fora.
 
-Situação das variações: **107** `Implementado`, **24** `Parcial`, **39** `Proposto`, **2** `A definir`, **28** `Adiado`. O programa tem **118 tipos**, com de um a dez terminais. Além deles, fios e junções.
+Situação das variações: **107** `Implementado`, **24** `Parcial`, **27** `Proposto`, **2** `A definir`, **28** `Adiado`. O programa tem **130 tipos**, com de um a dez terminais. Além deles, fios e junções.
 
 **Adiadas** — As categorias 12 a 18 não são acompanhadas por enquanto: 12 Lógica, 13 Ladder, 14 GRAFCET, 15 Entrada/Saída e 16 Atuadores pneumáticos (39 componentes e 55 variações no catálogo), e 17 e 18, Símbolos 2D e 3D, que são formas de representar.
 
@@ -24,7 +24,7 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 | 4 | Contatores, Interruptores | 3 | 9 | 8 | 0 | 1 |
 | 5 | Motores | 12 | 12 | 0 | 0 | 0 |
 | 6 | Potência | 8 | 14 | 0 | 1 | 11 |
-| 7 | Contatos | 4 | 16 | 4 | 0 | 0 |
+| 7 | Contatos | 4 | 16 | 16 | 0 | 0 |
 | 8 | Acionamentos | 5 | 20 | 20 | 0 | 0 |
 | 9 | Detectores | 7 | 31 | 8 | 23 | 0 |
 | 10 | Bobinas, Sinalizações | 8 | 10 | 7 | 0 | 1 |
@@ -65,7 +65,7 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 | Tipo de condutor | `Wire::conductor` | não | cor do traço e sigla sobre o fio |
 | Rótulo, posição, rotação | `Component` | não | sim |
 
-Não há parâmetro elétrico (tensão, corrente, tempo). `params`, no [formato v9](formato/aio-v9.schema.json), só tem a cor, e o fio tem o tipo de condutor. Os dois só marcam o desenho.
+Não há parâmetro elétrico (tensão, corrente). `params`, no [formato v10](formato/aio-v10.schema.json), tem a cor e, na bobina temporizadora, os atrasos `on_ms` e `off_ms`; o fio tem o tipo de condutor. Os dois só marcam o desenho.
 
 ### Perfis
 
@@ -110,7 +110,7 @@ Ordem sugerida, do que exige menos ao que exige mais. Cada família nova precisa
 | 2 | Papéis novos (feito): interruptor, cogumelo, proteções com disparo, fim de curso, detectores de 2 fios, emissor fotoelétrico e polos avulsos | `P` |
 | 3 | Mais de dois terminais (feito, menos o que está abaixo): polos de dispositivos de manobra e proteção, NA+NF, comutado, polos de contator, bornes e detectores de 3 fios. O contator é uma bobina e polos vinculados pelo rótulo. Relé térmico, cabos multipolares e conectores entraram na versão 9. Os limitadores de sobretensão dependem de PE, e a bobina biestável depende da memória da sessão | `T` |
 | 4 | Parâmetros (feito): cor do sinalizador e tipo de condutor do fio. O motor não usa nenhum dos dois | `COR` |
-| 5 | Tempo: contatos temporizados | `TEMPO` |
+| 5 | Tempo: contatos temporizados (feito) | `TEMPO` |
 | 6 | Contagem: contador de pulsos | `C` |
 | 7 | Corrente alternada, proteções e motores | `AC, M` |
 
@@ -254,18 +254,18 @@ Perfil: CONTATO.
 | C07-02 | Contato | NF | `contact.aux.nc` | 1, 2 | fechado em repouso | vínculo com bobina; prefixo C | — | Implementado |
 | C07-03 | Contato | NA+NF | `contact.aux.no_nc` | 13, 14, 21, 22 | um par abre quando o outro fecha | vínculo com bobina; prefixo C | — | Implementado |
 | C07-04 | Contato | COM | `contact.aux.co` | 11, 12, 14 | comum passa de 12 para 14 | vínculo com bobina; prefixo C | — | Implementado |
-| C07-05 | Temporizado na energização | NA | `contact.timed_on.no` | 1, 2 | aberto em repouso; atrasa ao energizar | símbolo de retardo; tempo definido no temporizador | TEMPO | Proposto |
-| C07-06 | Temporizado na energização | NF | `contact.timed_on.nc` | 1, 2 | fechado em repouso; atrasa ao energizar | símbolo de retardo; tempo definido no temporizador | TEMPO | Proposto |
-| C07-07 | Temporizado na energização | NA+NF | `contact.timed_on.no_nc` | 13, 14, 21, 22 | um par abre quando o outro fecha; atrasa ao energizar | símbolo de retardo; tempo definido no temporizador | T, TEMPO | Proposto |
-| C07-08 | Temporizado na energização | COM | `contact.timed_on.co` | 11, 12, 14 | comum passa de 12 para 14; atrasa ao energizar | símbolo de retardo; tempo definido no temporizador | T, TEMPO | Proposto |
-| C07-09 | Temporizado na desenergização | NA | `contact.timed_off.no` | 1, 2 | aberto em repouso; atrasa ao desenergizar | símbolo de retardo; tempo definido no temporizador | TEMPO | Proposto |
-| C07-10 | Temporizado na desenergização | NF | `contact.timed_off.nc` | 1, 2 | fechado em repouso; atrasa ao desenergizar | símbolo de retardo; tempo definido no temporizador | TEMPO | Proposto |
-| C07-11 | Temporizado na desenergização | NA+NF | `contact.timed_off.no_nc` | 13, 14, 21, 22 | um par abre quando o outro fecha; atrasa ao desenergizar | símbolo de retardo; tempo definido no temporizador | T, TEMPO | Proposto |
-| C07-12 | Temporizado na desenergização | COM | `contact.timed_off.co` | 11, 12, 14 | comum passa de 12 para 14; atrasa ao desenergizar | símbolo de retardo; tempo definido no temporizador | T, TEMPO | Proposto |
-| C07-13 | Temporizado na energização e desenergização | NA | `contact.timed_on_off.no` | 1, 2 | aberto em repouso; atrasa nos dois sentidos | símbolo de retardo; tempo definido no temporizador | TEMPO | Proposto |
-| C07-14 | Temporizado na energização e desenergização | NF | `contact.timed_on_off.nc` | 1, 2 | fechado em repouso; atrasa nos dois sentidos | símbolo de retardo; tempo definido no temporizador | TEMPO | Proposto |
-| C07-15 | Temporizado na energização e desenergização | NA+NF | `contact.timed_on_off.no_nc` | 13, 14, 21, 22 | um par abre quando o outro fecha; atrasa nos dois sentidos | símbolo de retardo; tempo definido no temporizador | T, TEMPO | Proposto |
-| C07-16 | Temporizado na energização e desenergização | COM | `contact.timed_on_off.co` | 11, 12, 14 | comum passa de 12 para 14; atrasa nos dois sentidos | símbolo de retardo; tempo definido no temporizador | T, TEMPO | Proposto |
+| C07-05 | Temporizado na energização | NA | `contact.timed_on.no` | 1, 2 | aberto em repouso; atrasa ao energizar | símbolo de retardo; tempo na bobina | — | Implementado |
+| C07-06 | Temporizado na energização | NF | `contact.timed_on.nc` | 1, 2 | fechado em repouso; atrasa ao energizar | símbolo de retardo; tempo na bobina | — | Implementado |
+| C07-07 | Temporizado na energização | NA+NF | `contact.timed_on.no_nc` | 13, 14, 21, 22 | um par abre quando o outro fecha; atrasa ao energizar | símbolo de retardo; tempo na bobina | T | Implementado |
+| C07-08 | Temporizado na energização | COM | `contact.timed_on.co` | 11, 12, 14 | comum passa de 12 para 14; atrasa ao energizar | símbolo de retardo; tempo na bobina | T | Implementado |
+| C07-09 | Temporizado na desenergização | NA | `contact.timed_off.no` | 1, 2 | aberto em repouso; atrasa ao desenergizar | símbolo de retardo; tempo na bobina | — | Implementado |
+| C07-10 | Temporizado na desenergização | NF | `contact.timed_off.nc` | 1, 2 | fechado em repouso; atrasa ao desenergizar | símbolo de retardo; tempo na bobina | — | Implementado |
+| C07-11 | Temporizado na desenergização | NA+NF | `contact.timed_off.no_nc` | 13, 14, 21, 22 | um par abre quando o outro fecha; atrasa ao desenergizar | símbolo de retardo; tempo na bobina | T | Implementado |
+| C07-12 | Temporizado na desenergização | COM | `contact.timed_off.co` | 11, 12, 14 | comum passa de 12 para 14; atrasa ao desenergizar | símbolo de retardo; tempo na bobina | T | Implementado |
+| C07-13 | Temporizado na energização e desenergização | NA | `contact.timed_on_off.no` | 1, 2 | aberto em repouso; atrasa nos dois sentidos | símbolo de retardo; tempo na bobina | — | Implementado |
+| C07-14 | Temporizado na energização e desenergização | NF | `contact.timed_on_off.nc` | 1, 2 | fechado em repouso; atrasa nos dois sentidos | símbolo de retardo; tempo na bobina | — | Implementado |
+| C07-15 | Temporizado na energização e desenergização | NA+NF | `contact.timed_on_off.no_nc` | 13, 14, 21, 22 | um par abre quando o outro fecha; atrasa nos dois sentidos | símbolo de retardo; tempo na bobina | T | Implementado |
+| C07-16 | Temporizado na energização e desenergização | COM | `contact.timed_on_off.co` | 11, 12, 14 | comum passa de 12 para 14; atrasa nos dois sentidos | símbolo de retardo; tempo na bobina | T | Implementado |
 
 ### 8. Acionamentos
 

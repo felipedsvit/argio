@@ -12,18 +12,21 @@ pub(crate) struct Evaluation {
     pub(crate) coils: Vec<bool>,
 }
 
-/// Avalia uma configuração (ADR-004, passo 3), sem alterar o estado anterior das bobinas.
+/// Avalia uma configuração (ADR-004, passo 3), sem alterar o estado anterior das bobinas. `timed`
+/// é o estado de saída de cada contato temporizado.
 pub(crate) fn evaluate(
     circuit: &Circuit,
     pressed: &BTreeSet<ComponentId>,
     tripped: &BTreeSet<ComponentId>,
     coils: &[bool],
+    timed: &[bool],
 ) -> Result<Evaluation, Halt> {
     let is_closed = |switch: &Switch| {
         let acted = match switch.driver {
             Driver::Button => pressed.contains(&switch.id),
             Driver::Trip => tripped.contains(&switch.id),
             Driver::Coil(coil) => coils[coil],
+            Driver::Timed(timer) => timed[timer],
         };
         match switch.rest {
             ContactState::Open => acted,

@@ -16,13 +16,13 @@ pub mod workspace;
 pub mod model {
     pub use argio_catalog::{
         Actuator, BATTERY, CONDUCTORS, CatalogError, ChangeError, CheckedDocument, ContactState,
-        Definition, Detects, ElectricalRole, Path, Pin, Polarity, SIREN, ThroughSymbol, body,
-        check, definitions, find, reach, terminals,
+        Definition, Detects, ElectricalRole, Path, Pin, Polarity, SIREN, ThroughSymbol, Timing,
+        body, check, definitions, find, reach, terminals,
     };
     pub use argio_domain::{
-        Change, Choice, Component, ComponentId, Document, DomainError, Endpoint, Junction,
-        JunctionId, Label, MAX_COORDINATE, Point, Replace, Rotation, TerminalKey, TypeKey, Wire,
-        WireId,
+        Change, Choice, Component, ComponentId, Delays, Document, DomainError, Endpoint, Junction,
+        JunctionId, Label, MAX_COORDINATE, MAX_DELAY_MS, Point, Replace, Rotation, TerminalKey,
+        TypeKey, Wire, WireId,
     };
 }
 

@@ -89,6 +89,9 @@ pub struct Component {
     /// Cor escolhida. Ausente é a padrão do tipo.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    /// Atrasos do relé, em milissegundos. Ausente quando o tipo não tem atraso definido.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub delays: Option<Delays>,
     /// Posição da origem, se pedida.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub at: Option<[i32; 2]>,
@@ -98,6 +101,15 @@ pub struct Component {
     /// Pares de terminais ligados dentro do componente, um por via permanente.
     #[serde(skip_serializing_if = "slice_is_empty")]
     pub internal_connections: &'static [[&'static str; 2]],
+}
+
+/// Atrasos de uma bobina temporizadora, em milissegundos.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Delays {
+    /// Para energizar.
+    pub on_ms: u32,
+    /// Para desenergizar.
+    pub off_ms: u32,
 }
 
 /// Terminais ligados entre si, cada um como `K1.A1`.
@@ -140,6 +152,7 @@ pub fn describe(document: &CheckedDocument, layout: bool) -> Description {
             kind: component.kind.as_str().to_owned(),
             coil: component.coil.as_ref().map(|coil| names.of(coil)),
             color: component.color.as_ref().map(|color| color.as_str().to_owned()),
+            delays: component.delays.map(|d| Delays { on_ms: d.on_ms(), off_ms: d.off_ms() }),
             at: layout.then(|| [component.at.x(), component.at.y()]),
             rotation: layout.then(|| component.rotation.degrees()),
             internal_connections: find(&component.kind)
@@ -223,6 +236,13 @@ pub struct State {
     /// Contatos e botões fechados. Em um componente com mais de um caminho, cada caminho fechado
     /// aparece como `rótulo.terminal-terminal`, como `Q1.1-2`.
     pub closed: Vec<String>,
+    /// Milissegundos desde o início da simulação. Omitido quando zero.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub at_ms: u64,
+}
+
+fn is_zero(value: &u64) -> bool {
+    *value == 0
 }
 
 impl State {
@@ -245,6 +265,7 @@ impl State {
         let is_emitter =
             |id: &&ComponentId| matches!(role(id), Some(ElectricalRole::Emitter { .. }));
         Self {
+            at_ms: simulation.elapsed_ms(),
             pressed: list(&mut simulation.pressed().iter()),
             energized: list(&mut simulation.active().filter(is_coil)),
             lit: list(&mut simulation.active().filter(is_lamp)),
@@ -290,6 +311,8 @@ pub struct Moment {
     pub held: Vec<String>,
     /// Rótulos de TODAS as proteções disparadas naquele momento.
     pub tripped: Vec<String>,
+    /// Milissegundos que passam antes da mudança, com os botões e disparos anteriores.
+    pub wait_ms: u64,
 }
 
 /// Simula a partir do repouso. Cada momento lista todos os botões acionados e todas as proteções
@@ -301,7 +324,11 @@ pub struct Moment {
 pub fn simulate(document: &CheckedDocument, moments: &[Moment]) -> Result<Simulated, Problem> {
     let moments = moments
         .iter()
-        .map(|moment| Ok((buttons(document, &moment.held)?, buttons(document, &moment.tripped)?)))
+        .map(|moment| {
+            let (held, tripped) =
+                (buttons(document, &moment.held)?, buttons(document, &moment.tripped)?);
+            Ok((moment.wait_ms, held, tripped))
+        })
         .collect::<Result<Vec<_>, Problem>>()?;
     Ok(run(document, &moments))
 }
@@ -326,18 +353,23 @@ pub(crate) fn buttons(
 /// Executa em um projeto à parte, para não afetar a simulação que o usuário estiver vendo.
 fn run(
     document: &CheckedDocument,
-    moments: &[(BTreeSet<ComponentId>, BTreeSet<ComponentId>)],
+    moments: &[(u64, BTreeSet<ComponentId>, BTreeSet<ComponentId>)],
 ) -> Simulated {
     let mut project = Project::new(document.clone(), Uuid::nil);
     let mut result = Simulated { states: vec![], problems: vec![], warnings: vec![] };
-    let holds = moments.iter().map(|(pressed, tripped)| Action::Hold {
-        pressed: pressed.clone(),
-        tripped: tripped.clone(),
-    });
-    for action in std::iter::once(Action::Start).chain(holds) {
-        if let Err(error) = project.perform(&action) {
-            result.problems = problems(document, &error);
-            break;
+    // Cada momento é um passo: a espera e depois os botões. Um estado por passo.
+    let steps = std::iter::once(vec![Action::Start]).chain(moments.iter().map(
+        |(wait, pressed, tripped)| {
+            let hold = Action::Hold { pressed: pressed.clone(), tripped: tripped.clone() };
+            if *wait > 0 { vec![Action::Wait(*wait), hold] } else { vec![hold] }
+        },
+    ));
+    for actions in steps {
+        for action in &actions {
+            if let Err(error) = project.perform(action) {
+                result.problems = problems(document, &error);
+                return result;
+            }
         }
         if let Some(simulation) = project.simulation() {
             result.states.push(State::of(document, simulation));

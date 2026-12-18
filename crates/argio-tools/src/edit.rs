@@ -3,7 +3,7 @@ use crate::reference::{component, terminal};
 use crate::{Code, Element, Problem};
 use argio_app::editor::{Anchor, Batch, Edit, EditError, Selection, suggest_label};
 use argio_app::model::{
-    Choice, ComponentId, Document, Endpoint, Label, Point, Rotation, TypeKey, terminals,
+    Choice, ComponentId, Delays, Document, Endpoint, Label, Point, Rotation, TypeKey, terminals,
 };
 use argio_app::{ActionError, Project};
 use schemars::JsonSchema;
@@ -58,6 +58,17 @@ pub enum Operation {
         component: String,
         /// Color, as listed by the catalog for its type.
         color: Option<String>,
+    },
+    /// Change the delays of a relay coil, in milliseconds, up to one hour each. The contacts that
+    /// a coil times follow these delays: `timed_on` contacts take `on_ms`, `timed_off` take
+    /// `off_ms`, and `timed_on_off` take both.
+    Delay {
+        /// Label of the coil.
+        component: String,
+        /// Delay after the coil is energized.
+        on_ms: u32,
+        /// Delay after the coil is de-energized.
+        off_ms: u32,
     },
     /// Disconnect a terminal. The other terminals of its net stay connected.
     Disconnect {
@@ -244,6 +255,13 @@ impl<F: FnMut() -> Uuid> Work<'_, '_, F> {
                 let id = self.component(component)?;
                 let color = self.color(&id, color.as_deref())?;
                 self.edit(&Edit::Color { id, color })?;
+            }
+            Operation::Delay { component, on_ms, off_ms } => {
+                let id = self.component(component)?;
+                let delays = Delays::new(*on_ms, *off_ms).map_err(|_| {
+                    Problem::new(Code::InvalidDelay, "each delay goes up to 3600000 milliseconds")
+                })?;
+                self.edit(&Edit::Delays { id, delays: Some(delays) })?;
             }
             Operation::Disconnect { terminal: text } => {
                 if let Endpoint::Terminal(id, name) = terminal(self.document(), text)? {

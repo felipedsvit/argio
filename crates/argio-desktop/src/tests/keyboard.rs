@@ -838,3 +838,20 @@ fn ca_41_help_and_updates_should_work_without_a_pointer() {
     keys.key(Key::Escape);
     assert!(!keys.0.shows("Verificar atualizações semanalmente"));
 }
+
+#[test]
+fn f8_should_let_one_second_pass_only_while_simulating() {
+    let elapsed = |keys: &Keyboard| {
+        keys.0.harness.state().project().simulation().map(|found| found.elapsed_ms())
+    };
+    let mut keys = Keyboard::new(switch_circuit());
+    keys.key(Key::F8);
+    assert_eq!(elapsed(&keys), None);
+    keys.key(Key::F5);
+    assert_eq!(elapsed(&keys), Some(0));
+    keys.key(Key::F8);
+    keys.key(Key::F8);
+    assert_eq!(elapsed(&keys), Some(2000));
+    keys.with(Modifiers::SHIFT, Key::F5);
+    assert_eq!(elapsed(&keys), None);
+}

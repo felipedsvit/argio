@@ -182,6 +182,7 @@ mod tests {
             rotation: Rotation::R0,
             coil: coil.map(cid),
             color: None,
+            delays: None,
         }
     }
 

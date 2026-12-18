@@ -86,6 +86,16 @@ impl Simulation {
         Ok(self)
     }
 
+    /// Deixa o tempo passar, como [`Session::wait`].
+    pub(crate) fn wait(self, ms: u64) -> Result<Self, Halt> {
+        Ok(Self { session: self.session.wait(ms)?, ..self })
+    }
+
+    /// Milissegundos desde o início desta simulação.
+    pub fn elapsed_ms(&self) -> u64 {
+        self.session.elapsed_ms()
+    }
+
     /// Distingue esta simulação das anteriores do mesmo projeto.
     pub fn number(&self) -> u64 {
         self.number

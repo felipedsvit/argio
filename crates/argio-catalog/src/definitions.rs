@@ -148,6 +148,33 @@ pub enum ThroughSymbol {
     ConnectorOut,
 }
 
+/// Quando um contato atua depois de a bobina mudar. Os atrasos são os da bobina (`coil.relay`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Timing {
+    /// Atua na hora, como um contato auxiliar.
+    Instant,
+    /// Atrasa ao energizar a bobina.
+    OnEnergize,
+    /// Atrasa ao desenergizar a bobina.
+    OnDeenergize,
+    /// Atrasa nos dois sentidos.
+    OnBoth,
+}
+
+impl Timing {
+    /// Se o atraso de energização vale para este contato.
+    #[must_use]
+    pub fn on_energize(self) -> bool {
+        matches!(self, Self::OnEnergize | Self::OnBoth)
+    }
+
+    /// Se o atraso de desenergização vale para este contato.
+    #[must_use]
+    pub fn on_deenergize(self) -> bool {
+        matches!(self, Self::OnDeenergize | Self::OnBoth)
+    }
+}
+
 /// O que um componente faz no circuito.
 ///
 /// O motor decide por este papel e nunca compara chaves de tipo.
@@ -173,6 +200,8 @@ pub enum ElectricalRole {
         pins: &'static [Pin],
         /// Os caminhos, na ordem em que o motor os avalia.
         paths: &'static [Path],
+        /// Se atuam logo ou depois de um atraso definido na bobina.
+        timing: Timing,
     },
     /// Comando acionado pela pessoa, com um ou mais caminhos acionados juntos.
     Button {
@@ -291,6 +320,12 @@ impl ElectricalRole {
             | Self::Resistor { .. }
             | Self::Emitter { .. } => &[],
         }
+    }
+
+    /// Se o tipo aceita atrasos de tempo. Só a bobina de relé os tem.
+    #[must_use]
+    pub fn accepts_delays(&self) -> bool {
+        matches!(self, Self::Coil { .. })
     }
 
     /// As cores que o tipo admite, além da padrão. Vazio se o tipo não tem cor.
@@ -522,10 +557,16 @@ pub const BATTERY: &str = "source.battery";
 /// Chave da sirene, que tem símbolo diferente do da cigarra.
 pub const SIREN: &str = "signal.siren";
 
-static DEFINITIONS: [Definition; 118] = [
+static DEFINITIONS: [Definition; 130] = [
     Definition { key: "source.dc2", role: ElectricalRole::Source { positive: "+", negative: "-" } },
-    Definition { key: "contact.aux.no", role: ElectricalRole::Contact { pins: P1, paths: NO1 } },
-    Definition { key: "contact.aux.nc", role: ElectricalRole::Contact { pins: P1, paths: NC1 } },
+    Definition {
+        key: "contact.aux.no",
+        role: ElectricalRole::Contact { pins: P1, paths: NO1, timing: Timing::Instant },
+    },
+    Definition {
+        key: "contact.aux.nc",
+        role: ElectricalRole::Contact { pins: P1, paths: NC1, timing: Timing::Instant },
+    },
     Definition {
         key: "button.momentary.no",
         role: ElectricalRole::Button { pins: P1, paths: NO1, actuator: Push },
@@ -780,17 +821,85 @@ static DEFINITIONS: [Definition; 118] = [
         key: "switch.manual.iiii",
         role: ElectricalRole::Button { pins: P4, paths: NO4, actuator: Manual },
     },
-    Definition { key: "contactor.i", role: ElectricalRole::Contact { pins: P1, paths: NO1 } },
-    Definition { key: "contactor.ii", role: ElectricalRole::Contact { pins: P2, paths: NO2 } },
-    Definition { key: "contactor.iii", role: ElectricalRole::Contact { pins: P3, paths: NO3 } },
-    Definition { key: "contactor.iiii", role: ElectricalRole::Contact { pins: P4, paths: NO4 } },
+    Definition {
+        key: "contactor.i",
+        role: ElectricalRole::Contact { pins: P1, paths: NO1, timing: Timing::Instant },
+    },
+    Definition {
+        key: "contactor.ii",
+        role: ElectricalRole::Contact { pins: P2, paths: NO2, timing: Timing::Instant },
+    },
+    Definition {
+        key: "contactor.iii",
+        role: ElectricalRole::Contact { pins: P3, paths: NO3, timing: Timing::Instant },
+    },
+    Definition {
+        key: "contactor.iiii",
+        role: ElectricalRole::Contact { pins: P4, paths: NO4, timing: Timing::Instant },
+    },
     Definition {
         key: "contact.aux.no_nc",
-        role: ElectricalRole::Contact { pins: PAIR_NO_NC, paths: NO_NC },
+        role: ElectricalRole::Contact { pins: PAIR_NO_NC, paths: NO_NC, timing: Timing::Instant },
     },
     Definition {
         key: "contact.aux.co",
-        role: ElectricalRole::Contact { pins: PAIR_CO, paths: CO },
+        role: ElectricalRole::Contact { pins: PAIR_CO, paths: CO, timing: Timing::Instant },
+    },
+    Definition {
+        key: "contact.timed_on.no",
+        role: ElectricalRole::Contact { pins: P1, paths: NO1, timing: Timing::OnEnergize },
+    },
+    Definition {
+        key: "contact.timed_on.nc",
+        role: ElectricalRole::Contact { pins: P1, paths: NC1, timing: Timing::OnEnergize },
+    },
+    Definition {
+        key: "contact.timed_on.no_nc",
+        role: ElectricalRole::Contact {
+            pins: PAIR_NO_NC,
+            paths: NO_NC,
+            timing: Timing::OnEnergize,
+        },
+    },
+    Definition {
+        key: "contact.timed_on.co",
+        role: ElectricalRole::Contact { pins: PAIR_CO, paths: CO, timing: Timing::OnEnergize },
+    },
+    Definition {
+        key: "contact.timed_off.no",
+        role: ElectricalRole::Contact { pins: P1, paths: NO1, timing: Timing::OnDeenergize },
+    },
+    Definition {
+        key: "contact.timed_off.nc",
+        role: ElectricalRole::Contact { pins: P1, paths: NC1, timing: Timing::OnDeenergize },
+    },
+    Definition {
+        key: "contact.timed_off.no_nc",
+        role: ElectricalRole::Contact {
+            pins: PAIR_NO_NC,
+            paths: NO_NC,
+            timing: Timing::OnDeenergize,
+        },
+    },
+    Definition {
+        key: "contact.timed_off.co",
+        role: ElectricalRole::Contact { pins: PAIR_CO, paths: CO, timing: Timing::OnDeenergize },
+    },
+    Definition {
+        key: "contact.timed_on_off.no",
+        role: ElectricalRole::Contact { pins: P1, paths: NO1, timing: Timing::OnBoth },
+    },
+    Definition {
+        key: "contact.timed_on_off.nc",
+        role: ElectricalRole::Contact { pins: P1, paths: NC1, timing: Timing::OnBoth },
+    },
+    Definition {
+        key: "contact.timed_on_off.no_nc",
+        role: ElectricalRole::Contact { pins: PAIR_NO_NC, paths: NO_NC, timing: Timing::OnBoth },
+    },
+    Definition {
+        key: "contact.timed_on_off.co",
+        role: ElectricalRole::Contact { pins: PAIR_CO, paths: CO, timing: Timing::OnBoth },
     },
     Definition {
         key: "button.momentary.no_nc",
@@ -1118,6 +1227,7 @@ mod tests {
                 rotation: argio_domain::Rotation::R0,
                 coil: None,
                 color: None,
+                delays: None,
             };
             let body: BTreeSet<_> = body(&component).collect();
             for (name, at) in terminals(&component) {

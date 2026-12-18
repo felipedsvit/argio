@@ -10,8 +10,8 @@ mod settle;
 use crate::history::{History, Revision};
 use argio_catalog::{CatalogError, ChangeError, CheckedDocument, find};
 use argio_domain::{
-    Change, Choice, Component, ComponentId, Document, DomainError, Endpoint, JunctionId, Label,
-    Point, Replace, Rotation, TerminalKey, TypeKey, WireId,
+    Change, Choice, Component, ComponentId, Delays, Document, DomainError, Endpoint, JunctionId,
+    Label, Point, Replace, Rotation, TerminalKey, TypeKey, WireId,
 };
 use draft::Draft;
 use std::collections::{BTreeSet, HashSet};
@@ -86,6 +86,13 @@ pub enum Edit {
         id: ComponentId,
         /// Cor nova. O catálogo diz quais cada tipo admite.
         color: Option<Choice>,
+    },
+    /// Troca os atrasos de uma bobina temporizadora, ou os remove com `None`.
+    Delays {
+        /// Bobina.
+        id: ComponentId,
+        /// Atrasos novos, em milissegundos.
+        delays: Option<Delays>,
     },
     /// Troca o tipo de condutor de um fio, ou o torna um fio comum com `None`.
     Conduct {
@@ -364,8 +371,15 @@ fn plan<'a, F: FnMut() -> Uuid>(
         Edit::Insert { kind, label, at, rotation } => {
             draft.require_free_label(label, None)?;
             let (kind, label) = (kind.clone(), label.clone());
-            let new =
-                Component { kind, label, at: *at, rotation: *rotation, coil: None, color: None };
+            let new = Component {
+                kind,
+                label,
+                at: *at,
+                rotation: *rotation,
+                coil: None,
+                color: None,
+                delays: None,
+            };
             draft.insert(new)?;
         }
         Edit::Remove(selection) => draft.remove(selection)?,
@@ -376,6 +390,7 @@ fn plan<'a, F: FnMut() -> Uuid>(
             draft.update(id, |component| component.label = label.clone())?;
         }
         Edit::Color { id, color } => draft.paint(id, color.clone())?,
+        Edit::Delays { id, delays } => draft.delay(id, *delays)?,
         Edit::Conduct { wire, conductor } => draft.conduct(wire, conductor.clone())?,
         Edit::Link { contact, coil } => {
             draft.update(contact, |component| component.coil.clone_from(coil))?;

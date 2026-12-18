@@ -59,7 +59,8 @@ enum Command {
         file: PathBuf,
         /// All buttons held down at each moment, such as `S1` or `S0,S1`. Use `-` for none. Add
         /// `:tripped` to a protection that accepts manual trips, as in `Q1:tripped` or
-        /// `S1,Q1:tripped`.
+        /// `S1,Q1:tripped`. Put `+` and milliseconds before a moment to let time pass first, as in
+        /// `+1500 S1`; `+1500` alone waits with the buttons as they are.
         events: Vec<String>,
     },
     /// Apply a list of operations, all or none, and save.
@@ -98,8 +99,7 @@ fn main() -> ExitCode {
             Output { json }.show(&report, report.ready)
         }),
         Command::Simulate { file, events } => open(&file).and_then(|(document, _)| {
-            let moments: Vec<_> = events.iter().map(|event| moment(event)).collect();
-            let simulated = simulate(&document, &moments)?;
+            let simulated = simulate(&document, &moments(&events)?)?;
             Output { json }.show(&simulated, simulated.problems.is_empty())
         }),
         Command::Edit { file, ops, create } => {
@@ -161,7 +161,7 @@ const TRIPPED: &str = ":tripped";
 
 /// `S0,S1` são dois botões acionados ao mesmo tempo, `Q1:tripped` é uma proteção disparada, e `-` é
 /// nada.
-fn moment(event: &str) -> Moment {
+fn labels(event: &str) -> Moment {
     let mut moment = Moment::default();
     if event == "-" {
         return moment;
@@ -173,6 +173,31 @@ fn moment(event: &str) -> Moment {
         }
     }
     moment
+}
+
+/// Um momento por evento. `+1500 S1` espera 1500 ms e depois aciona `S1`. `+1500` sozinho espera
+/// com os botões e disparos como estavam.
+fn moments(events: &[String]) -> Result<Vec<Moment>, Problem> {
+    let mut moments: Vec<Moment> = Vec::with_capacity(events.len());
+    for event in events {
+        let (wait_ms, rest) = match event.strip_prefix('+') {
+            Some(text) => {
+                let (number, rest) = text.split_once(' ').unwrap_or((text, ""));
+                let wait_ms = number.parse::<u64>().map_err(|_| {
+                    Problem::new(Code::InvalidArguments, "a wait is +milliseconds, such as +1500")
+                })?;
+                (wait_ms, rest.trim())
+            }
+            None => (0, event.as_str()),
+        };
+        let mut moment = match moments.last() {
+            Some(previous) if wait_ms > 0 && rest.is_empty() => previous.clone(),
+            _ => labels(rest),
+        };
+        moment.wait_ms = wait_ms;
+        moments.push(moment);
+    }
+    Ok(moments)
 }
 
 fn change(path: &Path, operations: &Path, create: bool) -> Result<argio_tools::Changed, Problem> {

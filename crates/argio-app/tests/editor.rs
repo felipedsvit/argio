@@ -232,6 +232,7 @@ fn component_at_the_edge_should_come_back() {
         rotation: Rotation::R0,
         coil: None,
         color: None,
+        delays: None,
     };
     let wire = Wire {
         from: Endpoint::Terminal(cid("h"), "X2".try_into().unwrap()),

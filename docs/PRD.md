@@ -76,6 +76,7 @@ Temporizadores, motores, proteções, eletrônica de potência, lógica program�
 | RF-19 | Instalar uma atualização aprovada | Baixar a pedido, validar origem, compatibilidade e integridade, confirmar e resolver as alterações pendentes antes de entregar ao sistema. |
 | RF-20 | Simular o disparo e o rearme do relé térmico | O disparo manual abre os três polos principais e 95–96, fecha 97–98 e persiste até o rearme. Os estados e os comandos estão disponíveis na janela, no CLI e no MCP. |
 | RF-21 | Usar cabos multipolares e conectores com vias independentes | Cada via conduz entre seus próprios terminais. O catálogo e a descrição expõem os pares, e a organização automática preserva os fios e as vias. |
+| RF-22 | Simular contatos temporizados pelo tempo da bobina | Um contato temporizado muda depois do atraso que a bobina define, para energizar, desenergizar ou os dois, e o tempo só passa quando a pessoa ou o assistente pede. O mesmo pedido dá o mesmo resultado na janela, no CLI e no MCP. |
 
 ## Linha de comando e assistentes de IA
 
@@ -240,6 +241,7 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | CA-58 | Inserir três sinalizadores e dar a cada um uma cor, e ligar fios de fase, neutro, terra de proteção, positivo e negativo, pelo painel, pela linha de comando e pelo MCP. Pedir uma cor que o tipo não tem e um condutor que não existe. Dividir um fio com uma junção, organizar tudo, salvar, reabrir e desfazer. | Cada tipo só aceita as cores do catálogo, e um condutor desconhecido é recusado com um código (`unknown_color`, `unknown_conductor`). O fio mantém o tipo ao ser dividido e ao ser retraçado, e o projeto salvo reabre igual. O desenho mostra uma sigla ao lado da cor, e o leitor de tela diz a cor e o condutor. As cores têm contraste nos dois temas, e as três cores de sinalizador acendem do mesmo jeito. A linha de comando e o MCP trazem as cores de cada tipo, a cor de cada componente e os fios com tipo. |
 | CA-59 | Alimentar uma lâmpada por cada caminho do relé térmico. Dispará-lo com Shift+clique ou Shift+Espaço, perder o foco e rearmá-lo com um acionamento normal. Repetir pelo CLI e pelo MCP. | Em repouso, conduzem 1–2, 3–4, 5–6 e 95–96. Durante o disparo, conduz apenas 97–98. O desenho e o leitor de tela indicam o disparo, que persiste até o rearme. O CLI e o MCP mostram os caminhos fechados e indicam o relé em `tripped`. |
 | CA-60 | Ligar os dois polos de uma fonte a vias diferentes de um cabo multipolar, de uma entrada de cabo e dos dois tipos de conector. Alimentar uma lâmpada através de cada via. Consultar a descrição, girar e organizar os componentes, salvar e reabrir. | A lâmpada recebe alimentação, as vias têm continuidade de ponta a ponta e os polos ficam em redes distintas. Os pares `A1–B1` em diante saem em `internal_connections`. Ligar os dois polos à mesma via causa curto. O desenho conserva os terminais e os fios. |
+| CA-61 | Energizar uma bobina com atraso de 1500 ms e um contato temporizado por ela. Apertar S1, esperar, soltar antes do fim do atraso e depois do fim. Repetir com atraso só para desenergizar e com os dois, em NA e em NF. Pedir atraso num tipo que não o aceita e um atraso acima de uma hora. | O contato só muda quando o tempo decorrido alcança o atraso, e soltar antes não muda nada. O atraso de desenergização segura o contato depois de a bobina cair. Sem atraso, o contato é igual ao auxiliar. Um laço temporizado pisca e não trava; sem atraso, oscila e para. O tipo sem atraso é recusado com `delay_not_accepted`, e o atraso acima de uma hora com `invalid_delay`. |
 
 ### Rastreabilidade
 
@@ -266,6 +268,7 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | RF-19 | CA-45, CA-46, CA-47, CA-48 |
 | RF-20 | CA-59 |
 | RF-21 | CA-60 |
+| RF-22 | CA-61 |
 | Acessibilidade | CA-40 |
 | Desempenho | CA-13, CA-20 |
 | Distribuição | CA-29 |

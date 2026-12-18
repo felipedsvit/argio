@@ -6,6 +6,7 @@
 mod change;
 mod component;
 mod connection;
+mod delays;
 mod document;
 mod error;
 mod geometry;
@@ -14,6 +15,7 @@ mod identity;
 pub use change::{Change, Replace};
 pub use component::Component;
 pub use connection::{Endpoint, Junction, Wire};
+pub use delays::{Delays, MAX_DELAY_MS};
 pub use document::{
     Document, MAX_COMPONENTS, MAX_JUNCTIONS, MAX_POINTS, MAX_POINTS_PER_WIRE, MAX_WIRES,
 };

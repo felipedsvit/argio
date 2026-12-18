@@ -14,8 +14,8 @@ use crate::view::View;
 use argio_app::editor::{Edit, EditError, Selection};
 use argio_app::files::{Disk, EXTENSION, RealDisk, SaveError};
 use argio_app::model::{
-    CONDUCTORS, Choice as Pick, Component, ComponentId, Document, ElectricalRole, Label, Point,
-    Rotation, TypeKey, WireId, definitions, find,
+    CONDUCTORS, Choice as Pick, Component, ComponentId, Delays, Document, ElectricalRole, Label,
+    MAX_DELAY_MS, Point, Rotation, TypeKey, WireId, definitions, find,
 };
 use argio_app::workspace::{Abandoned, ActiveProject, Event, Workspace};
 use argio_app::{Action, ActionError, Version};
@@ -24,9 +24,9 @@ use argio_tools::{Code, Element, Problem, Report, check, problems};
 use argio_update::{UpdateState, Updater};
 use assistant::Live;
 use eframe::egui::{
-    Button, CentralPanel, ComboBox, Context, Frame, Id, Key, KeyboardShortcut, MenuBar, Modal,
-    Modifiers, Panel, PointerButton, Rect, Response, RichText, ScrollArea, Sense, TextEdit, Ui,
-    ViewportCommand, vec2,
+    Button, CentralPanel, ComboBox, Context, DragValue, Frame, Id, Key, KeyboardShortcut, MenuBar,
+    Modal, Modifiers, Panel, PointerButton, Rect, Response, RichText, ScrollArea, Sense, TextEdit,
+    Ui, ViewportCommand, vec2,
 };
 use focus::{Held, Region, picked};
 use reader::{Voice, announce, entitle};
@@ -144,6 +144,10 @@ const UNDO: KeyboardShortcut = shortcut(Modifiers::COMMAND, Key::Z);
 const REDO: KeyboardShortcut = shortcut(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
 const START: KeyboardShortcut = shortcut(Modifiers::NONE, Key::F5);
 const STOP: KeyboardShortcut = shortcut(Modifiers::SHIFT, Key::F5);
+/// Deixa passar um segundo de tempo simulado. Só age com a simulação rodando.
+const ADVANCE: KeyboardShortcut = shortcut(Modifiers::NONE, Key::F8);
+/// O tempo que `ADVANCE` e o botão deixam passar, em milissegundos.
+const SECOND: u64 = 1000;
 const INSERT: KeyboardShortcut = shortcut(Modifiers::NONE, Key::Insert);
 const INSERT_LETTER: KeyboardShortcut = shortcut(Modifiers::NONE, Key::A);
 
@@ -519,6 +523,8 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         } else if pressed(START) {
             self.canvas.use_keys();
             self.start();
+        } else if pressed(ADVANCE) && self.project().simulation().is_some() {
+            self.perform(&Action::Wait(SECOND));
         }
         // Em um campo de texto, desfazer vale para o texto.
         if !ui.ctx().text_edit_focused() {
@@ -679,7 +685,14 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             if ui.selectable_label(self.show_problems, text).clicked() {
                 self.show_problems = !self.show_problems;
             }
-            ui.separator();
+            if running {
+                let elapsed = self.project().simulation().map_or(0, |found| found.elapsed_ms());
+                ui.label(texts.elapsed(&elapsed.to_string()));
+                if ui.button(texts.advance_time()).on_hover_text(keys(ui, ADVANCE)).clicked() {
+                    self.perform(&Action::Wait(SECOND));
+                }
+                ui.separator();
+            }
             let (pointer, keys) = match &self.canvas.tool {
                 Tool::Insert(..) => (texts.hint_insert(), texts.hint_insert_keys()),
                 Tool::Wire(None) => (texts.hint_wire_start(), texts.hint_wire_start_keys()),
@@ -782,6 +795,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                             rotation: Rotation::R0,
                             coil: None,
                             color: None,
+                            delays: None,
                         };
                         let line = ui.visuals().text_color();
                         let ink = Ink { line, active: line, dark: false };
@@ -848,6 +862,9 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         if matches!(role, Some(ElectricalRole::Contact { .. })) {
             self.coil_field(ui, &id, component.coil.as_ref());
         }
+        if role.is_some_and(|role| role.accepts_delays()) {
+            self.delay_fields(ui, &id, component.delays);
+        }
         let colors = role.map_or(&[][..], |role| role.colors());
         if !colors.is_empty() {
             let current = component.color.as_ref().map(Pick::as_str);
@@ -876,6 +893,28 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         });
         if let Some(found) = symbol::metadata(&component.kind) {
             self.symbol_notes(ui, component.kind.as_str(), found);
+        }
+    }
+
+    /// Os atrasos de uma bobina temporizadora, em milissegundos. Zero nos dois é o mesmo que nenhum.
+    fn delay_fields(&mut self, ui: &mut Ui, id: &ComponentId, current: Option<Delays>) {
+        let texts = self.texts;
+        let unit = format!(" {}", texts.unit_ms());
+        let (mut on, mut off) = current.map_or((0, 0), |found| (found.on_ms(), found.off_ms()));
+        let mut changed = false;
+        ui.horizontal(|ui| {
+            let name = ui.label(texts.delay_on());
+            let field = DragValue::new(&mut on).range(0..=MAX_DELAY_MS).suffix(unit.clone());
+            changed |= ui.add(field).labelled_by(name.id).changed();
+        });
+        ui.horizontal(|ui| {
+            let name = ui.label(texts.delay_off());
+            let field = DragValue::new(&mut off).range(0..=MAX_DELAY_MS).suffix(unit.clone());
+            changed |= ui.add(field).labelled_by(name.id).changed();
+        });
+        if changed {
+            let delays = if on == 0 && off == 0 { None } else { Delays::new(on, off).ok() };
+            self.perform(&Action::Edit(Edit::Delays { id: id.clone(), delays }));
         }
     }
 

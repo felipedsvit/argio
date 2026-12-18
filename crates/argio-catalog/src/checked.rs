@@ -43,6 +43,9 @@ pub enum CatalogError {
     /// Um componente que não é contato informa uma bobina.
     #[error("component {0} is not a contact and cannot be linked to a coil")]
     NotAContact(ComponentId),
+    /// O componente informa atrasos, mas o tipo não os aceita.
+    #[error("component {0} does not accept delays")]
+    DelayNotAccepted(ComponentId),
     /// O contato aponta para algo que não é bobina.
     #[error("contact {contact} is linked to {target}, which is not a coil")]
     NotACoil {
@@ -122,6 +125,9 @@ fn verify(document: &Document) -> Result<(), CatalogError> {
         {
             return Err(CatalogError::UnknownColor { id: id.clone(), color: color.clone() });
         }
+        if component.delays.is_some() && !own.accepts_delays() {
+            return Err(CatalogError::DelayNotAccepted(id.clone()));
+        }
         let Some(target) = &component.coil else { continue };
         if !matches!(own, ElectricalRole::Contact { .. }) {
             return Err(CatalogError::NotAContact(id.clone()));
@@ -168,6 +174,7 @@ mod tests {
             rotation: Rotation::R0,
             coil: coil.map(cid),
             color: None,
+            delays: None,
         }
     }
 

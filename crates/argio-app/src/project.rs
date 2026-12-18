@@ -161,6 +161,14 @@ impl<F: FnMut() -> Uuid> Project<F> {
                 self.simulation = Some(Simulation::start(self.simulations, circuit)?);
             }
             Action::Stop => self.simulation = None,
+            Action::Wait(ms) => {
+                if self.simulation.is_none() {
+                    return Err(ActionError::NotRunning);
+                }
+                if let Some(simulation) = self.simulation.take() {
+                    self.simulation = Some(simulation.wait(*ms)?);
+                }
+            }
             Action::Press(id, by) => {
                 self.require_buttons([id])?;
                 // Soltar não desfaz a posição de um comando com retenção; acionar de novo, sim.

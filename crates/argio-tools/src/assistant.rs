@@ -66,6 +66,12 @@ pub struct Simulate {
     /// `tripped: [[], ["Q1"]]`.
     #[serde(default)]
     pub tripped: Vec<Vec<String>>,
+    /// Optional. One number per event, like `events`: milliseconds that pass before that event,
+    /// with the buttons and protections kept as they were. Missing numbers at the end mean zero.
+    /// Example, a timed contact that closes 1500 ms after its coil is energized:
+    /// `events: [["S1"], []]`, `waits: [0, 1500]`.
+    #[serde(default)]
+    pub waits: Vec<u64>,
 }
 
 impl Simulate {
@@ -81,11 +87,22 @@ impl Simulate {
                 "tripped has more lists than events; use one list per event",
             ));
         }
+        if self.waits.len() > self.events.len() {
+            return Err(Problem::new(
+                Code::InvalidArguments,
+                "waits has more numbers than events; use one number per event",
+            ));
+        }
         let none = std::iter::repeat(&[][..]);
         let tripped = self.tripped.iter().map(Vec::as_slice).chain(none);
-        let moments = self.events.iter().zip(tripped);
+        let waits = self.waits.iter().copied().chain(std::iter::repeat(0));
+        let moments = self.events.iter().zip(tripped).zip(waits);
         Ok(moments
-            .map(|(held, tripped)| Moment { held: held.clone(), tripped: tripped.to_vec() })
+            .map(|((held, tripped), wait_ms)| Moment {
+                held: held.clone(),
+                tripped: tripped.to_vec(),
+                wait_ms,
+            })
             .collect())
     }
 }

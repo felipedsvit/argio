@@ -1,9 +1,9 @@
-//! Estruturas compartilhadas do arquivo nas versões 1 a 9, separadas dos tipos do domínio.
+//! Estruturas compartilhadas do arquivo nas versões 1 a 10, separadas dos tipos do domínio.
 
 use super::{CURRENT, ReadError};
 use argio_domain::{
-    Choice, Component, ComponentId, Document, DomainError, Endpoint, Junction, JunctionId, Point,
-    Rotation, Wire, WireId,
+    Choice, Component, ComponentId, Delays, Document, DomainError, Endpoint, Junction, JunctionId,
+    Point, Rotation, Wire, WireId,
 };
 use serde::{Deserialize, Deserializer, Serialize};
 use std::borrow::Cow;
@@ -23,8 +23,8 @@ struct File<'a> {
     wires: Vec<FileWire<'a>>,
 }
 
-/// Os parâmetros de um componente. Só a cor existe, e só em alguns tipos. Ausente é a cor padrão,
-/// e um `null` explícito é erro.
+/// Os parâmetros de um componente, só nos tipos que os aceitam. Ausente é o padrão, e um `null`
+/// explícito é erro. Os atrasos são em milissegundos.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Params<'a> {
@@ -35,6 +35,10 @@ struct Params<'a> {
         skip_serializing_if = "Option::is_none"
     )]
     color: Option<Cow<'a, str>>,
+    #[serde(default, deserialize_with = "present_number", skip_serializing_if = "Option::is_none")]
+    on_ms: Option<u32>,
+    #[serde(default, deserialize_with = "present_number", skip_serializing_if = "Option::is_none")]
+    off_ms: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -57,6 +61,10 @@ struct FileComponent<'a> {
 /// Ausente é `None`. Um `null` explícito é erro, como exige o esquema.
 fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Cow<'de, str>>, D::Error> {
     String::deserialize(deserializer).map(|text| Some(text.into()))
+}
+
+fn present_number<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u32>, D::Error> {
+    u32::deserialize(deserializer).map(Some)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -111,8 +119,17 @@ fn component(file: &FileComponent<'_>) -> Result<(ComponentId, Component), Domai
         rotation: Rotation::try_from(file.rotation)?,
         coil: file.coil.as_deref().map(ComponentId::try_from).transpose()?,
         color: file.params.color.as_deref().map(Choice::try_from).transpose()?,
+        delays: delays(&file.params)?,
     };
     Ok(((&*file.id).try_into()?, component))
+}
+
+/// Ausentes valem zero. Sem nenhum dos dois, o componente não tem atrasos.
+fn delays(params: &Params<'_>) -> Result<Option<Delays>, DomainError> {
+    match (params.on_ms, params.off_ms) {
+        (None, None) => Ok(None),
+        (on, off) => Delays::new(on.unwrap_or(0), off.unwrap_or(0)).map(Some),
+    }
 }
 
 fn junction(file: &FileJunction<'_>) -> Result<(JunctionId, Junction), DomainError> {
@@ -144,7 +161,11 @@ pub(super) fn write(document: &Document) -> serde_json::Result<Vec<u8>> {
         x: c.at.x(),
         y: c.at.y(),
         rotation: c.rotation.degrees(),
-        params: Params { color: c.color.as_ref().map(|color| color.as_str().into()) },
+        params: Params {
+            color: c.color.as_ref().map(|color| color.as_str().into()),
+            on_ms: c.delays.map(Delays::on_ms),
+            off_ms: c.delays.map(Delays::off_ms),
+        },
         coil: c.coil.as_ref().map(|coil| coil.as_str().into()),
     });
     lines(&mut out, "components", components)?;

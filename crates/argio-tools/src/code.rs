@@ -103,6 +103,10 @@ codes! {
     UnknownColor = "unknown_color", "O componente";
     /// O tipo de condutor pedido não existe. O detalhe traz o tipo.
     UnknownConductor = "unknown_conductor", "";
+    /// O atraso passa do máximo de uma hora.
+    InvalidDelay = "invalid_delay", "";
+    /// O componente informa atrasos, mas o tipo não os aceita.
+    DelayNotAccepted = "delay_not_accepted", "O componente citado";
     /// A mudança não é válida no desenho atual, por outro motivo.
     Refused = "refused", "";
 

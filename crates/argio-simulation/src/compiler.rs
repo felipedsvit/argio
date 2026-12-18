@@ -1,6 +1,6 @@
 use crate::network::Nets;
 use crate::{Blocker, Warning};
-use argio_catalog::{CheckedDocument, ContactState, ElectricalRole, Polarity};
+use argio_catalog::{CheckedDocument, ContactState, ElectricalRole, Polarity, Timing};
 use argio_domain::{ComponentId, Document, Endpoint, JunctionId, Label};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -21,6 +21,16 @@ pub(crate) enum Driver {
     Trip,
     /// Índice da bobina em [`Circuit::coils`].
     Coil(usize),
+    /// Índice do temporizador em [`Circuit::timers`], que muda com atraso.
+    Timed(usize),
+}
+
+/// Um contato temporizado: a bobina que o comanda e os atrasos, em milissegundos, para cada
+/// sentido. Zero quando o contato não atrasa naquele sentido.
+pub(crate) struct Timer {
+    pub(crate) coil: usize,
+    pub(crate) on: u64,
+    pub(crate) off: u64,
 }
 
 pub(crate) struct Load {
@@ -37,6 +47,7 @@ pub struct Circuit {
     pub(crate) switches: Vec<Switch>,
     pub(crate) loads: Vec<Load>,
     pub(crate) coils: Vec<ComponentId>,
+    pub(crate) timers: Vec<Timer>,
     warnings: Vec<Warning>,
 }
 
@@ -66,6 +77,7 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
         .map(|(i, (id, ..))| (id, i))
         .collect();
     let (mut positive, mut negative, mut switches, mut loads) = (None, None, vec![], vec![]);
+    let mut timers = vec![];
     for (id, component, role) in document.roles() {
         let mut ends = role.terminals().map(|t| net_of[&(id, t)]);
         let (a, b) = (ends.next().unwrap_or_default(), ends.next().unwrap_or_default());
@@ -77,9 +89,25 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
                 let driver = if actuator.trips_only() { Driver::Trip } else { Driver::Button };
                 paths(&mut switches, (id, role), &net_of, driver);
             }
-            ElectricalRole::Contact { .. } => {
-                if let Some(&coil) = component.coil.as_ref().and_then(|c| coils.get(c)) {
-                    paths(&mut switches, (id, role), &net_of, Driver::Coil(coil));
+            ElectricalRole::Contact { timing, .. } => {
+                if let Some(target) = component.coil.as_ref()
+                    && let Some(&coil) = coils.get(target)
+                {
+                    let driver = if timing == Timing::Instant {
+                        Driver::Coil(coil)
+                    } else {
+                        let delays =
+                            document.document().components().get(target).and_then(|c| c.delays);
+                        let (on, off) = delays
+                            .map_or((0, 0), |d| (u64::from(d.on_ms()), u64::from(d.off_ms())));
+                        timers.push(Timer {
+                            coil,
+                            on: if timing.on_energize() { on } else { 0 },
+                            off: if timing.on_deenergize() { off } else { 0 },
+                        });
+                        Driver::Timed(timers.len() - 1)
+                    };
+                    paths(&mut switches, (id, role), &net_of, driver);
                 }
             }
             ElectricalRole::Block { .. } | ElectricalRole::Through { .. } => {}
@@ -99,6 +127,7 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
         switches,
         loads,
         coils: coils.into_keys().cloned().collect(),
+        timers,
         warnings: warnings(document.document()),
     })
 }

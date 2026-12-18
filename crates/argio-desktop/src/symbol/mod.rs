@@ -64,10 +64,18 @@ fn shape(pen: &Pen<'_>, definition: &Definition, state: State, active: Color32) 
         ElectricalRole::Source { .. } if definition.key == BATTERY => battery(pen),
         ElectricalRole::Source { .. } => source(pen),
         ElectricalRole::Pole { polarity, .. } => single_pole(pen, polarity),
-        ElectricalRole::Contact { .. } if is_common(definition.role) => {
-            common(pen, columns(definition.role, state).first().is_some_and(|c| c.closed));
+        ElectricalRole::Contact { timing, .. } if is_common(definition.role) => {
+            let to_first = columns(definition.role, state).first().is_some_and(|c| c.closed);
+            let link = common(pen, to_first);
+            contacts::delay(pen, timing, 0.0, link);
         }
-        ElectricalRole::Contact { .. } => contacts(pen, &columns(definition.role, state)),
+        ElectricalRole::Contact { timing, .. } => {
+            let columns = columns(definition.role, state);
+            contacts(pen, &columns);
+            if let Some(first) = columns.first() {
+                contacts::delay(pen, timing, first.x, first.crossing());
+            }
+        }
         ElectricalRole::Button { actuator, .. } => button(pen, definition, actuator, state),
         ElectricalRole::Block { pins, round, size } => {
             block(pen, pins, round, f32::from(size) / 10.0);

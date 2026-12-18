@@ -375,3 +375,43 @@ fn text_should_explain_problems_and_usage_errors() {
     let catalog = folder.run(&["catalog"], "");
     assert!(String::from_utf8(catalog.stdout).unwrap().contains("coil.relay"));
 }
+
+#[test]
+fn ca_61_simulate_from_the_command_line_should_let_time_pass_before_each_event() {
+    let folder = Folder::new();
+    let operations = json!([
+        { "op": "insert", "type": "source.dc2", "label": "G1" },
+        { "op": "insert", "type": "button.momentary.no", "label": "S1" },
+        { "op": "insert", "type": "coil.relay", "label": "K1" },
+        { "op": "insert", "type": "contact.timed_on.no", "label": "C1", "coil": "K1" },
+        { "op": "insert", "type": "lamp.pilot", "label": "H1" },
+        { "op": "connect", "from": "G1.+", "to": "S1.1" },
+        { "op": "connect", "from": "S1.2", "to": "K1.A1" },
+        { "op": "connect", "from": "K1.A2", "to": "G1.-" },
+        { "op": "connect", "from": "G1.+", "to": "C1.1" },
+        { "op": "connect", "from": "C1.2", "to": "H1.X1" },
+        { "op": "connect", "from": "H1.X2", "to": "G1.-" },
+        { "op": "delay", "component": "K1", "on_ms": 1500, "off_ms": 0 },
+    ]);
+    let (code, changed) =
+        folder.json(&["edit", "atraso.aio", "--create", "--ops", "-"], &operations.to_string());
+    assert_eq!((code, &changed["ready"]), (0, &json!(true)), "{changed}");
+
+    // S1 aperto em 0, e de novo em 1499 e 1500 ms: a lâmpada acende só no último.
+    let (code, simulated) = folder.json(&["simulate", "atraso.aio", "S1", "+1499 S1", "+1 S1"], "");
+    assert_eq!(code, 0, "{simulated}");
+    let states = simulated["states"].as_array().unwrap();
+    assert_eq!(states.len(), 4);
+    assert_eq!(states[2]["at_ms"], 1499);
+    assert_eq!(states[3]["at_ms"], 1500);
+    assert_eq!(states[2]["lit"], json!([]));
+    assert_eq!(states[3]["lit"], json!(["H1"]));
+
+    // `+1500` sozinho espera com os botões como estavam: a lâmpada acende sem soltar S1.
+    let (_, waited) = folder.json(&["simulate", "atraso.aio", "S1", "+1500"], "");
+    assert_eq!(waited["states"][2]["lit"], json!(["H1"]));
+
+    // Um número que não é de milissegundos é recusado.
+    let (code, refused) = folder.json(&["simulate", "atraso.aio", "+dez S1"], "");
+    assert_ne!(code, 0, "{refused}");
+}

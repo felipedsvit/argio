@@ -1,27 +1,57 @@
+use crate::Halt;
+use crate::compiler::Circuit;
 use crate::engine::evaluate;
-use crate::{Circuit, Halt};
 use argio_domain::ComponentId;
 use std::collections::{BTreeSet, HashMap};
 
+/// Maior número de mudanças temporizadas em uma única espera. Um temporizador que oscila para
+/// sempre com atrasos pequenos encerra aqui, em vez de demorar sem fim.
+const MAX_CHANGES: usize = 10_000;
+
+/// Estado de um contato temporizado: a última entrada vista, quando ela mudou e a saída.
+#[derive(Clone, Copy)]
+struct Timed {
+    input: bool,
+    since: u64,
+    output: bool,
+}
+
 /// Simulação em execução, sempre em um estado estável.
 ///
-/// Um evento que não estabiliza consome a sessão. Assim, um estado parcial nunca fica visível.
+/// Um evento que não estabiliza consome a sessão. Assim, um estado parcial nunca fica visível. O
+/// tempo só avança por [`Session::wait`], e nunca sozinho: o chamador decide quanto.
 pub struct Session {
     circuit: Circuit,
     coils: Vec<bool>,
+    timed: Vec<Timed>,
     loads: Vec<bool>,
     switches: Vec<bool>,
+    pressed: BTreeSet<ComponentId>,
+    tripped: BTreeSet<ComponentId>,
+    clock: u64,
 }
 
 impl Session {
-    /// Inicia com os botões soltos e as bobinas desenergizadas, e espera a estabilização.
+    /// Inicia com os botões soltos, as bobinas desenergizadas e o relógio em zero, e espera a
+    /// estabilização.
     ///
     /// # Errors
     ///
     /// [`Halt`] se o repouso já tiver curto, cargas em série ou não estabilizar.
     pub fn start(circuit: Circuit) -> Result<Self, Halt> {
         let coils = vec![false; circuit.coils.len()];
-        Self { circuit, coils, loads: vec![], switches: vec![] }.press(&BTreeSet::new())
+        let timed = vec![Timed { input: false, since: 0, output: false }; circuit.timers.len()];
+        let session = Self {
+            circuit,
+            coils,
+            timed,
+            loads: vec![],
+            switches: vec![],
+            pressed: BTreeSet::new(),
+            tripped: BTreeSet::new(),
+            clock: 0,
+        };
+        session.settle()
     }
 
     /// Aplica em um único evento o conjunto completo de botões pressionados.
@@ -45,23 +75,36 @@ impl Session {
         pressed: &BTreeSet<ComponentId>,
         tripped: &BTreeSet<ComponentId>,
     ) -> Result<Self, Halt> {
-        let limit = (2 * self.coils.len()).max(64);
-        let mut seen: HashMap<Vec<u64>, usize> = HashMap::new();
-        for step in 0..limit {
-            let next = evaluate(&self.circuit, pressed, tripped, &self.coils)?;
-            if next.coils == self.coils {
-                self.loads = next.loads;
-                self.switches = next.switches;
-                return Ok(self);
+        self.pressed.clone_from(pressed);
+        self.tripped.clone_from(tripped);
+        self.settle()
+    }
+
+    /// Deixa o tempo passar por `ms` milissegundos, com os mesmos botões e disparos, e aplica cada
+    /// contato temporizado no instante em que ele atua.
+    ///
+    /// # Errors
+    ///
+    /// [`Halt`] se alguma mudança não estabilizar, ou se houver mais de 10 000 mudanças temporizadas.
+    pub fn wait(mut self, ms: u64) -> Result<Self, Halt> {
+        let target = self.clock.saturating_add(ms);
+        let mut changes = 0;
+        while let Some(at) = self.next_change().filter(|&at| at <= target) {
+            changes += 1;
+            if changes > MAX_CHANGES {
+                return Err(Halt::LimitReached(MAX_CHANGES));
             }
-            seen.insert(pack(&self.coils), step);
-            self.coils = next.coils;
-            let current = pack(&self.coils);
-            if let Some(&first) = seen.get(&current) {
-                return Err(Halt::Oscillation(self.unstable(&current, &seen, first)));
-            }
+            self.clock = self.clock.max(at);
+            self = self.settle()?;
         }
-        Err(Halt::LimitReached(limit))
+        self.clock = target;
+        Ok(self)
+    }
+
+    /// Milissegundos desde o início da simulação.
+    #[must_use]
+    pub fn elapsed_ms(&self) -> u64 {
+        self.clock
     }
 
     /// Bobinas energizadas, lâmpadas acesas e avisos sonoros tocando, em ordem de identificador.
@@ -74,6 +117,92 @@ impl Session {
     pub fn closed(&self) -> impl Iterator<Item = (&ComponentId, usize)> {
         let switches = self.circuit.switches.iter().zip(&self.switches);
         switches.filter(|(_, on)| **on).map(|(switch, _)| (&switch.id, switch.path))
+    }
+
+    /// Repete a avaliação até nada mudar, com o relógio atual.
+    fn settle(mut self) -> Result<Self, Halt> {
+        let limit = (2 * (self.coils.len() + self.timed.len())).max(64);
+        let mut seen: HashMap<Vec<u64>, usize> = HashMap::new();
+        for step in 0..limit {
+            let outputs: Vec<bool> = self.timed.iter().map(|t| t.output).collect();
+            let next =
+                evaluate(&self.circuit, &self.pressed, &self.tripped, &self.coils, &outputs)?;
+            let before = pack(&self.state());
+            if next.coils != self.coils {
+                self.coils = next.coils;
+                self.observe();
+            } else if !self.flip_due() {
+                self.loads = next.loads;
+                self.switches = next.switches;
+                return Ok(self);
+            }
+            seen.insert(before, step);
+            let current = pack(&self.state());
+            if let Some(&first) = seen.get(&current) {
+                return Err(Halt::Oscillation(self.unstable(&current, &seen, first)));
+            }
+        }
+        Err(Halt::LimitReached(limit))
+    }
+
+    /// Registra quando cada entrada de contato temporizado mudou, a partir do relógio atual.
+    fn observe(&mut self) {
+        for (timer, timed) in self.circuit.timers.iter().zip(&mut self.timed) {
+            let input = self.coils[timer.coil];
+            if input != timed.input {
+                *timed = Timed { input, since: self.clock, output: timed.output };
+            }
+        }
+    }
+
+    /// Atrasos já vencidos viram saída. Devolve se alguma mudou.
+    fn flip_due(&mut self) -> bool {
+        let clock = self.clock;
+        let mut flipped = false;
+        for (index, timed) in self.timed.iter_mut().enumerate() {
+            let delay = if timed.input {
+                self.circuit.timers[index].on
+            } else {
+                self.circuit.timers[index].off
+            };
+            if timed.input != timed.output && clock >= timed.since.saturating_add(delay) {
+                timed.output = timed.input;
+                flipped = true;
+            }
+        }
+        flipped
+    }
+
+    /// O instante do próximo atraso que vence, se houver.
+    fn next_change(&self) -> Option<u64> {
+        self.timed
+            .iter()
+            .enumerate()
+            .filter(|(_, timed)| timed.input != timed.output)
+            .map(|(index, timed)| {
+                let delay = if timed.input {
+                    self.circuit.timers[index].on
+                } else {
+                    self.circuit.timers[index].off
+                };
+                timed.since.saturating_add(delay)
+            })
+            .min()
+    }
+
+    /// A configuração que a repetição compara: bobinas, saídas e quais atrasos já venceram. Sem
+    /// os atrasos vencidos, duas passagens pelo mesmo estado em instantes diferentes pareceriam
+    /// um ciclo.
+    fn state(&self) -> Vec<bool> {
+        let clock = self.clock;
+        let coils = self.coils.iter().copied();
+        let outputs = self.timed.iter().map(|t| t.output);
+        let due = self.timed.iter().enumerate().map(|(index, t)| {
+            let timer = &self.circuit.timers[index];
+            let delay = if t.input { timer.on } else { timer.off };
+            t.input != t.output && clock >= t.since.saturating_add(delay)
+        });
+        coils.chain(outputs).chain(due).collect()
     }
 
     /// Bobinas cujo estado varia dentro do ciclo iniciado no passo `first`.
@@ -97,7 +226,7 @@ impl Session {
     }
 }
 
-/// Um bit por bobina, para guardar a história de um evento sem ocupar um byte por estado.
+/// Um bit por estado, para guardar a história de um evento sem ocupar um byte por estado.
 fn pack(states: &[bool]) -> Vec<u64> {
     states
         .chunks(64)

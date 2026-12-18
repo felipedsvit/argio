@@ -4,7 +4,9 @@
 //! da IEC 60617, citada nos comentários dos desenhos. Não se presume que correspondam aos
 //! identificadores atuais da base oficial, que ficam pendentes até alguém conferir.
 
-use argio_app::model::{Actuator, ContactState, ElectricalRole, ThroughSymbol, TypeKey, find};
+use argio_app::model::{
+    Actuator, ContactState, ElectricalRole, ThroughSymbol, Timing, TypeKey, find,
+};
 
 /// Até onde o desenho de um símbolo foi conferido.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,7 +78,18 @@ pub fn metadata(kind: &TypeKey) -> Option<SymbolMetadata> {
             ThroughSymbol::ConnectorIn => reviewing("03-03-01"),
             ThroughSymbol::ConnectorOut => reviewing("03-03-03"),
         },
-        ElectricalRole::Contact { .. } => by_rest(rest, "07-02-01", "07-02-03"),
+        ElectricalRole::Contact { timing: Timing::Instant, .. } => {
+            by_rest(rest, "07-02-01", "07-02-03")
+        }
+        ElectricalRole::Contact { timing: Timing::OnEnergize, .. } => {
+            by_rest(rest, "07-05-01", "07-05-03")
+        }
+        ElectricalRole::Contact { timing: Timing::OnDeenergize, .. } => {
+            by_rest(rest, "07-05-02", "07-05-04")
+        }
+        ElectricalRole::Contact { timing: Timing::OnBoth, .. } => {
+            by_rest(rest, "07-05-05", "07-05-05")
+        }
         ElectricalRole::Button { actuator, .. } => match actuator {
             Actuator::Push => by_rest(rest, "07-02-01, 02-13-05", "07-02-03, 02-13-05"),
             Actuator::Rotary => by_rest(rest, "07-02-01, 02-13-04", "07-02-03, 02-13-04"),

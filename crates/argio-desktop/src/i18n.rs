@@ -216,7 +216,8 @@ messages! {
         never_saved damaged_copy copy_not_recovered moments_ago
         finishing close_without_waiting
         accept_assistants assistants_need_permission assistants_unavailable
-        permission_warning allow refuse disconnect assistant_changed;
+        permission_warning allow refuse disconnect assistant_changed
+        delay_on delay_off advance_time unit_ms;
     filled:
         installed_version(version) update_last(time) offer_version(size, version) download_progress(percent)
         package_saved(path)
@@ -224,7 +225,8 @@ messages! {
         unsaved_body(name)
         components_selected(count) wires_selected(count)
         connected_to(names) and_more(count, list) cursor_at(what, x, y)
-        permission_to_edit(name) permission_to_save(name) assistant_connected(name);
+        permission_to_edit(name) permission_to_save(name) assistant_connected(name)
+        elapsed(time);
     counted:
         problems minutes_ago hours_ago days_ago;
 }

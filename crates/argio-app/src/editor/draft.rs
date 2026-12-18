@@ -6,8 +6,8 @@ use super::route::{Xy, reroute, simplify, split};
 use super::{Anchor, EditError, Selection};
 use argio_catalog::{CatalogError, find, terminals};
 use argio_domain::{
-    Change, Choice, Component, ComponentId, Document, DomainError, Endpoint, Junction, JunctionId,
-    Label, Point, Replace, Wire, WireId,
+    Change, Choice, Component, ComponentId, Delays, Document, DomainError, Endpoint, Junction,
+    JunctionId, Label, Point, Replace, Wire, WireId,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
@@ -161,6 +161,15 @@ impl<'a, F: FnMut() -> Uuid> Draft<'a, F> {
         color: Option<Choice>,
     ) -> Result<(), EditError> {
         self.update(id, |component| component.color = color)
+    }
+
+    /// Troca os atrasos de um componente. `None` os remove.
+    pub(super) fn delay(
+        &mut self,
+        id: &ComponentId,
+        delays: Option<Delays>,
+    ) -> Result<(), EditError> {
+        self.update(id, |component| component.delays = delays)
     }
 
     /// Troca o tipo de condutor de um fio. `None` o torna um fio comum.

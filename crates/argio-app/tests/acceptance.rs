@@ -13,7 +13,7 @@ use argio_app::editor::{Anchor, Edit, EditError, Editor, Selection};
 use argio_app::{Action, ActionError, Origin, Project};
 use argio_catalog::{CONDUCTORS, CatalogError, ChangeError, CheckedDocument, check};
 use argio_domain::{
-    Component, ComponentId, Document, DomainError, Endpoint, Point, Rotation, Wire,
+    Component, ComponentId, Delays, Document, DomainError, Endpoint, Point, Rotation, Wire,
 };
 use argio_simulation::{Blocker, Halt, Session, Warning, compile};
 use argio_storage::{ReadError, read, write};
@@ -46,6 +46,7 @@ fn schematic(parts: &[Part<'_>], wires: &[&str]) -> CheckedDocument {
             rotation: Rotation::R0,
             coil: (!coil.is_empty()).then(|| cid(coil)),
             color: None,
+            delays: None,
         };
         (cid(id), component)
     });
@@ -974,4 +975,149 @@ fn ca_60_cables_and_connectors_should_keep_every_channel_independent() {
             assert!(matches!(run(&short, &[]), Err(Halt::Short(_))), "{kind}");
         }
     }
+}
+
+/// Esquema com S1, uma bobina K1 com atrasos, um contato `kind` comandado por K1 e uma lâmpada.
+fn timed(kind: &str, on_ms: u32, off_ms: u32) -> CheckedDocument {
+    let document = schematic(
+        &[SOURCE, ("s1", PUSH, ""), ("k1", COIL, ""), ("c1", kind, "k1"), ("h1", LAMP, "")],
+        &["v.+ s1.1 c1.1", "s1.2 k1.A1", "c1.2 h1.X1", "v.- k1.A2 h1.X2"],
+    );
+    let mut edits = editor(document);
+    let delays = Some(Delays::new(on_ms, off_ms).unwrap());
+    edits.edit(&Edit::Delays { id: cid("k1"), delays }).unwrap();
+    edits.document().as_ref().clone()
+}
+
+/// Liga a sessão e aperta ou solta S1, sem tempo passar.
+fn pressed(session: Session, on: bool) -> Result<Session, Halt> {
+    let set: BTreeSet<_> = if on { [cid("s1")].into() } else { BTreeSet::new() };
+    session.press(&set)
+}
+
+fn sim_lit(session: &Session) -> String {
+    session.active().map(ComponentId::as_str).collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn ca_61_timed_on_contact_should_act_only_after_the_coil_delay() {
+    let document = timed("contact.timed_on.no", 1500, 0);
+    let session = Session::start(compile(&document).unwrap()).unwrap();
+    let session = pressed(session, true).unwrap();
+    assert_eq!((session.elapsed_ms(), sim_lit(&session)), (0, "k1".to_owned()));
+    let session = session.wait(1499).unwrap();
+    assert_eq!(sim_lit(&session), "k1");
+    let session = session.wait(1).unwrap();
+    assert_eq!((session.elapsed_ms(), sim_lit(&session)), (1500, "h1 k1".to_owned()));
+}
+
+#[test]
+fn ca_61_releasing_before_the_delay_should_not_switch_the_timed_contact() {
+    let document = timed("contact.timed_on.no", 1500, 0);
+    let session = pressed(Session::start(compile(&document).unwrap()).unwrap(), true).unwrap();
+    let session = session.wait(1000).unwrap();
+    let session = pressed(session, false).unwrap();
+    let session = session.wait(5000).unwrap();
+    assert_eq!((session.elapsed_ms(), sim_lit(&session)), (6000, String::new()));
+}
+
+#[test]
+fn ca_61_off_delay_should_hold_the_contact_after_the_coil_drops() {
+    // Atraso só na desenergização: o contato atua na hora ao energizar e solta depois do atraso.
+    let document = timed("contact.timed_off.no", 0, 1000);
+    let session = pressed(Session::start(compile(&document).unwrap()).unwrap(), true).unwrap();
+    assert_eq!(sim_lit(&session), "h1 k1");
+    let session = pressed(session, false).unwrap();
+    let session = session.wait(999).unwrap();
+    assert_eq!(sim_lit(&session), "h1");
+    let session = session.wait(1).unwrap();
+    assert_eq!(sim_lit(&session), "");
+}
+
+#[test]
+fn ca_61_both_delays_should_apply_to_a_normally_closed_contact_in_each_direction() {
+    // Em repouso fechado: abre depois de 300 ms ao energizar e fecha 700 ms depois de soltar.
+    let document = timed("contact.timed_on_off.nc", 300, 700);
+    let session = Session::start(compile(&document).unwrap()).unwrap();
+    assert_eq!(sim_lit(&session), "h1");
+    let session = pressed(session, true).unwrap().wait(300).unwrap();
+    assert_eq!(sim_lit(&session), "k1");
+    let session = pressed(session, false).unwrap().wait(699).unwrap();
+    assert_eq!(sim_lit(&session), "");
+    let session = session.wait(1).unwrap();
+    assert_eq!(sim_lit(&session), "h1");
+}
+
+#[test]
+fn ca_61_zero_delays_should_behave_like_an_instant_contact() {
+    let timed_contact = timed("contact.timed_on_off.no", 0, 0);
+    let instant = timed("contact.aux.no", 0, 0);
+    for document in [&timed_contact, &instant] {
+        let session = pressed(Session::start(compile(document).unwrap()).unwrap(), true).unwrap();
+        assert_eq!(sim_lit(&session), "h1 k1");
+        let session = session.wait(10_000).unwrap();
+        assert_eq!(sim_lit(&session), "h1 k1");
+    }
+}
+
+#[test]
+fn ca_61_time_should_pass_only_when_asked_and_keep_the_buttons() {
+    let document = timed("contact.timed_on.no", 1500, 0);
+    let session = pressed(Session::start(compile(&document).unwrap()).unwrap(), true).unwrap();
+    let session = session.wait(0).unwrap();
+    assert_eq!((session.elapsed_ms(), sim_lit(&session)), (0, "k1".to_owned()));
+    let session = session.wait(1500).unwrap();
+    assert_eq!(sim_lit(&session), "h1 k1");
+    let session = session.wait(60_000).unwrap();
+    assert_eq!((session.elapsed_ms(), sim_lit(&session)), (61_500, "h1 k1".to_owned()));
+}
+
+#[test]
+fn ca_61_a_timed_loop_should_keep_blinking_and_an_instant_one_should_halt() {
+    // A bobina solta o próprio contato NF temporizado. Com atraso, ela pisca; sem, oscila.
+    let blinking = schematic(
+        &[SOURCE, ("s1", PUSH, ""), ("k1", COIL, ""), ("c1", "contact.timed_on.nc", "k1")],
+        &["v.+ c1.1", "c1.2 s1.1", "s1.2 k1.A1", "k1.A2 v.-"],
+    );
+    let mut first = editor(blinking);
+    first
+        .edit(&Edit::Delays { id: cid("k1"), delays: Some(Delays::new(100, 0).unwrap()) })
+        .unwrap();
+    let blinking = first.document().as_ref().clone();
+    let session = pressed(Session::start(compile(&blinking).unwrap()).unwrap(), true).unwrap();
+    assert_eq!(sim_lit(&session), "k1");
+    let session = session.wait(1000).unwrap();
+    assert_eq!(session.elapsed_ms(), 1000);
+    // Um atraso de 1 ms faz 100 000 mudanças em 100 s, e o limite as conta: a espera para.
+    let fast = schematic(
+        &[SOURCE, ("s1", PUSH, ""), ("k1", COIL, ""), ("c1", "contact.timed_on.nc", "k1")],
+        &["v.+ c1.1", "c1.2 s1.1", "s1.2 k1.A1", "k1.A2 v.-"],
+    );
+    let mut second = editor(fast);
+    second.edit(&Edit::Delays { id: cid("k1"), delays: Some(Delays::new(1, 0).unwrap()) }).unwrap();
+    let fast = second.document().as_ref().clone();
+    let session = pressed(Session::start(compile(&fast).unwrap()).unwrap(), true).unwrap();
+    assert!(matches!(session.wait(100_000), Err(Halt::LimitReached(10_000))));
+    // Sem atraso, a mesma realimentação oscila sem tempo algum.
+    let instant = schematic(
+        &[SOURCE, ("s1", PUSH, ""), ("k1", COIL, ""), ("c1", "contact.aux.nc", "k1")],
+        &["v.+ c1.1", "c1.2 s1.1", "s1.2 k1.A1", "k1.A2 v.-"],
+    );
+    let circuit = compile(&instant).unwrap();
+    let session = Session::start(circuit).unwrap();
+    assert!(matches!(pressed(session, true), Err(Halt::Oscillation(_))));
+}
+
+#[test]
+fn ca_61_delays_should_be_refused_on_types_that_do_not_take_them() {
+    let document = schematic(&[SOURCE, ("h1", LAMP, "")], &["v.+ h1.X1", "h1.X2 v.-"]);
+    let mut edits = editor(document);
+    let refused =
+        edits.edit(&Edit::Delays { id: cid("h1"), delays: Some(Delays::new(10, 0).unwrap()) });
+    assert!(matches!(
+        refused,
+        Err(EditError::Refused(ChangeError::Catalog(CatalogError::DelayNotAccepted(id))))
+            if id == cid("h1")
+    ));
+    assert!(Delays::new(3_600_001, 0).is_err());
 }

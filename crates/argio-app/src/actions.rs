@@ -43,6 +43,9 @@ pub enum Action {
     Trip(ComponentId),
     /// Solta, em um único evento, todos os botões não travados. Usada quando a janela perde o foco.
     ReleaseUnlocked,
+    /// Deixa o tempo passar, em milissegundos, com os mesmos botões e disparos. Os contatos
+    /// temporizados mudam no instante em que atuam. Sem simulação, não tem efeito.
+    Wait(u64),
     /// Deixa acionados exatamente estes botões e disparadas exatamente estas proteções, em um
     /// único evento.
     ///
