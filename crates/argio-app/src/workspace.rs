@@ -292,6 +292,8 @@ impl<D: Disk + Send + Sync + 'static> Workspace<D> {
                         Event::Saved(saved.unconfirmed.is_none())
                     }
                     Err(error) => {
+                        // Um pedido de gravação feito durante esta falha é descartado sem evento
+                        // próprio: `SaveFailed` avisa a interface, que decide de novo.
                         self.next_save = None;
                         Event::SaveFailed(path, error, self.project.owns(version))
                     }
