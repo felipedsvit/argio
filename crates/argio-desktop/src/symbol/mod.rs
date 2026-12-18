@@ -10,6 +10,7 @@ mod contacts;
 mod detectors;
 mod dimensions;
 mod indicators;
+mod loads;
 mod metadata;
 mod pen;
 mod protection;
@@ -29,9 +30,10 @@ use coils::coil;
 use contacts::{contact, contact_tip, link_x};
 use eframe::egui::{Color32, Painter};
 use indicators::{buzzer, lamp, siren};
+use loads::{emitter, resistor};
 use pen::Pen;
 use protection::{Mark, breaker, fuse, pole};
-use sources::{battery, source};
+use sources::{battery, single_pole, source};
 
 /// Desenha um componente.
 pub fn draw(painter: &Painter, view: &View, component: &Component, mode: RenderMode, ink: Ink) {
@@ -46,6 +48,7 @@ fn shape(pen: &Pen<'_>, definition: &Definition, state: State, active: Color32) 
     match definition.role {
         ElectricalRole::Source { .. } if definition.key == BATTERY => battery(pen),
         ElectricalRole::Source { .. } => source(pen),
+        ElectricalRole::Pole { polarity, .. } => single_pole(pen, polarity),
         ElectricalRole::Contact { rest, .. } => contact(pen, rest, state.closed),
         ElectricalRole::Button { rest, actuator, .. } => match actuator {
             Actuator::Push
@@ -69,5 +72,7 @@ fn shape(pen: &Pen<'_>, definition: &Definition, state: State, active: Color32) 
             siren(pen, state.active, active);
         }
         ElectricalRole::Sounder { .. } => buzzer(pen, state.active, active),
+        ElectricalRole::Resistor { .. } => resistor(pen, state.active, active),
+        ElectricalRole::Emitter { .. } => emitter(pen, state.active, active),
     }
 }

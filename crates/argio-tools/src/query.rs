@@ -15,10 +15,11 @@ pub struct Kind {
     /// Chave usada ao inserir.
     #[serde(rename = "type")]
     pub key: &'static str,
-    /// `source`, `contact`, `button`, `coil`, `lamp` ou `sounder`.
+    /// `source`, `contact`, `button`, `coil`, `lamp`, `sounder`, `resistor` ou `emitter`.
     pub role: &'static str,
-    /// Terminais. Todos precisam estar ligados para simular.
-    pub terminals: [&'static str; 2],
+    /// Terminais. Todos precisam estar ligados para simular. Uma `source` de um terminal só é um
+    /// polo avulso: todos os de mesmo nome são o mesmo ponto da fonte.
+    pub terminals: Vec<&'static str>,
     /// Posição sem acionamento, para contatos e botões: `open` ou `closed`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rest: Option<&'static str>,
@@ -28,12 +29,14 @@ pub struct Kind {
 #[must_use]
 pub fn catalog() -> Vec<Kind> {
     let kind = |role: ElectricalRole| match role {
-        ElectricalRole::Source { .. } => ("source", None),
+        ElectricalRole::Source { .. } | ElectricalRole::Pole { .. } => ("source", None),
         ElectricalRole::Contact { rest, .. } => ("contact", Some(rest)),
         ElectricalRole::Button { rest, .. } => ("button", Some(rest)),
         ElectricalRole::Coil { .. } => ("coil", None),
         ElectricalRole::Lamp { .. } => ("lamp", None),
         ElectricalRole::Sounder { .. } => ("sounder", None),
+        ElectricalRole::Resistor { .. } => ("resistor", None),
+        ElectricalRole::Emitter { .. } => ("emitter", None),
     };
     definitions()
         .iter()
@@ -43,7 +46,8 @@ pub fn catalog() -> Vec<Kind> {
                 ContactState::Open => "open",
                 ContactState::Closed => "closed",
             });
-            Kind { key: definition.key, role, terminals: definition.role.terminals(), rest }
+            let terminals = definition.role.terminals().collect();
+            Kind { key: definition.key, role, terminals, rest }
         })
         .collect()
 }
@@ -148,6 +152,15 @@ pub struct State {
     pub lit: Vec<String>,
     /// Sirenes e cigarras tocando.
     pub sounding: Vec<String>,
+    /// Resistores com corrente. Omitida se vazia.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub conducting: Vec<String>,
+    /// Emissores fotoelétricos alimentados. Omitida se vazia.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub emitting: Vec<String>,
+    /// Proteções disparadas e ainda não rearmadas. Omitida se vazia.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tripped: Vec<String>,
     /// Contatos e botões fechados.
     pub closed: Vec<String>,
 }
@@ -167,11 +180,18 @@ impl State {
         let is_lamp = |id: &&ComponentId| matches!(role(id), Some(ElectricalRole::Lamp { .. }));
         let is_sounder =
             |id: &&ComponentId| matches!(role(id), Some(ElectricalRole::Sounder { .. }));
+        let is_resistor =
+            |id: &&ComponentId| matches!(role(id), Some(ElectricalRole::Resistor { .. }));
+        let is_emitter =
+            |id: &&ComponentId| matches!(role(id), Some(ElectricalRole::Emitter { .. }));
         Self {
             pressed: list(&mut simulation.pressed().iter()),
             energized: list(&mut simulation.active().filter(is_coil)),
             lit: list(&mut simulation.active().filter(is_lamp)),
             sounding: list(&mut simulation.active().filter(is_sounder)),
+            conducting: list(&mut simulation.active().filter(is_resistor)),
+            emitting: list(&mut simulation.active().filter(is_emitter)),
+            tripped: list(&mut simulation.tripped().iter()),
             closed: list(&mut simulation.closed()),
         }
     }

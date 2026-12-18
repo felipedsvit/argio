@@ -110,11 +110,14 @@ fn changes(
                 None => State::rest(component),
             };
             let order = match find(&component.kind)?.role {
-                ElectricalRole::Lamp { .. } | ElectricalRole::Sounder { .. } => 0,
+                ElectricalRole::Lamp { .. }
+                | ElectricalRole::Sounder { .. }
+                | ElectricalRole::Resistor { .. }
+                | ElectricalRole::Emitter { .. } => 0,
                 ElectricalRole::Coil { .. } => 1,
                 ElectricalRole::Button { .. } => 2,
                 ElectricalRole::Contact { .. } => 3,
-                ElectricalRole::Source { .. } => 4,
+                ElectricalRole::Source { .. } | ElectricalRole::Pole { .. } => 4,
             };
             let label = component.label.as_str();
             let text = || format!("{label} {}", spoken(component, state, &running, texts));

@@ -110,7 +110,7 @@ fn verify(document: &Document) -> Result<(), CatalogError> {
     }
     for end in document.wires().values().flat_map(|w| w.ends()) {
         if let Endpoint::Terminal(id, terminal) = end
-            && !role(id).is_some_and(|r| r.terminals().contains(&terminal.as_str()))
+            && !role(id).is_some_and(|r| r.terminals().any(|name| name == terminal.as_str()))
         {
             return Err(CatalogError::UnknownTerminal {
                 id: id.clone(),

@@ -1,6 +1,6 @@
 {
   "format": "aio",
-  "version": 5,
+  "version": 6,
   "components": [
     {
       "id": "g1",

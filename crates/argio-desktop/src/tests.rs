@@ -609,6 +609,68 @@ fn ca_54_properties_should_tell_where_the_symbol_comes_from() {
     assert!(screen.shows("Referência anterior: nenhuma"));
 }
 
+/// Dois polos `+` e um `-` alimentam um botão com lâmpada, um resistor e um emissor.
+fn single_poles() -> Screen {
+    let mut screen = Screen::empty();
+    let mut desk = Desk::new(&screen.folder, true).unwrap();
+    let version = desk.call("describe", json!({})).unwrap()["version"].clone();
+    let operations = json!([
+        { "op": "insert", "type": "source.dc.plus", "label": "P1" },
+        { "op": "insert", "type": "source.dc.plus", "label": "P2" },
+        { "op": "insert", "type": "source.dc.minus", "label": "N1" },
+        { "op": "insert", "type": "button.momentary.no", "label": "S1" },
+        { "op": "insert", "type": "lamp.pilot", "label": "H1" },
+        { "op": "insert", "type": "power.resistor.i", "label": "R1" },
+        { "op": "insert", "type": "detector.photo.emitter", "label": "B1" },
+        { "op": "connect", "from": "P1.+", "to": "S1.1" },
+        { "op": "connect", "from": "S1.2", "to": "H1.X1" },
+        { "op": "connect", "from": "H1.X2", "to": "N1.-" },
+        { "op": "connect", "from": "P2.+", "to": "R1.1" },
+        { "op": "connect", "from": "R1.2", "to": "N1.-" },
+        { "op": "connect", "from": "P2.+", "to": "B1.BN" },
+        { "op": "connect", "from": "B1.BU", "to": "N1.-" },
+    ]);
+    desk.call("edit", json!({ "version": version, "operations": operations })).unwrap();
+    desk.call("save", json!({ "path": "polos.aio" })).unwrap();
+    let path = screen.path("polos.aio");
+    screen.open(path);
+    screen
+}
+
+#[test]
+fn ca_55_single_poles_should_supply_the_resistor_and_the_emitter() {
+    let mut screen = single_poles();
+    screen.press("Simular");
+    assert_eq!(screen.active(), labels(&["B1", "R1"]));
+    assert!(screen.shows("com corrente") && screen.shows("emitindo"));
+    let button = screen.symbol("S1");
+    screen.down(button);
+    assert_eq!(screen.active(), labels(&["B1", "H1", "R1"]));
+}
+
+/// Shift+clique dispara; o acionamento seguinte rearma ainda aberto, e o outro liga.
+#[test]
+fn ca_56_protection_should_trip_with_shift_click_and_reset_open() {
+    for (kind, word) in
+        [("protection.mcb.i", "disparado"), ("protection.fuse_disconnector.i", "queimado")]
+    {
+        let mut screen = circuit_with(kind);
+        screen.press("Simular");
+        let device = screen.symbol("S1");
+        screen.click(device);
+        assert_eq!(screen.active(), labels(&["H1"]), "{kind}");
+        screen.button(device, true, Modifiers::SHIFT);
+        screen.button(device, false, Modifiers::SHIFT);
+        assert_eq!(screen.active(), labels(&[]), "{kind} disparado");
+        assert!(screen.shows(word), "{kind}");
+        screen.click(device);
+        assert_eq!(screen.active(), labels(&[]), "{kind} rearmado continua aberto");
+        assert!(!screen.shows(word), "{kind}");
+        screen.click(device);
+        assert_eq!(screen.active(), labels(&["H1"]), "{kind} ligado de novo");
+    }
+}
+
 #[test]
 fn ca_12_copy_should_be_offered_after_a_crash() {
     let mut screen = Screen::seal();

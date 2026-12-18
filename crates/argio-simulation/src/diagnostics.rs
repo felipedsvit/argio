@@ -3,9 +3,9 @@ use argio_domain::{ComponentId, JunctionId, Label};
 /// Impedimento encontrado antes de iniciar a simulação.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Blocker {
-    /// O esquema não tem fonte.
+    /// O esquema não tem fonte, ou tem polos avulsos de um só sinal.
     MissingSource,
-    /// O esquema tem mais de uma fonte.
+    /// O esquema tem mais de uma fonte de dois polos, ou mistura uma com polos avulsos.
     MultipleSources(Vec<ComponentId>),
     /// Componentes diferentes têm o mesmo rótulo.
     DuplicateLabel(Label, Vec<ComponentId>),

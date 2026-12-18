@@ -39,10 +39,10 @@ macro_rules! codes {
 
 codes! {
     // Circuito
-    /// O esquema não tem fonte.
+    /// O esquema não tem fonte, ou só tem polos avulsos de um sinal.
     MissingSource = "missing_source", "";
-    /// O esquema tem mais de uma fonte.
-    MultipleSources = "multiple_sources", "As fontes";
+    /// O esquema tem mais de uma fonte de dois polos, ou mistura uma com polos avulsos.
+    MultipleSources = "multiple_sources", "As fontes e os polos";
     /// Componentes diferentes têm o mesmo rótulo.
     DuplicateLabel = "duplicate_label", "Os componentes com o rótulo";
     /// Um terminal obrigatório não tem nenhum fio.

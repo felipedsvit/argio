@@ -16,9 +16,11 @@ fn terminal_offset_should_be_the_one_of_the_catalog() {
     for definition in definitions() {
         let found: Vec<_> = terminals(&sample(definition.key, Rotation::R0)).collect();
         let offsets: Vec<_> = found.iter().map(|(_, at)| *at).collect();
-        assert_eq!(offsets, [(0, -2), (0, 2)], "{}", definition.key);
+        // Os polos avulsos só têm o terminal de baixo.
+        let both = [(0, -2), (0, 2)];
+        assert!(offsets == both || offsets == both[1..], "{}: {offsets:?}", definition.key);
         #[expect(clippy::cast_precision_loss, reason = "o deslocamento do catálogo é pequeno")]
-        let distance = offsets[1].1 as f32;
+        let distance = offsets[offsets.len() - 1].1 as f32;
         assert!((distance - TERMINAL_Y).abs() < f32::EPSILON);
     }
 }

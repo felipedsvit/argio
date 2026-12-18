@@ -191,3 +191,30 @@ fn wires_of_moved_components_should_be_drawn_again() {
         }
     }
 }
+
+/// O disparo indicado pela pessoa aparece para o assistente, até ser rearmado (CA-56).
+#[test]
+fn ca_56_tripped_protection_should_be_listed_for_the_assistant() {
+    let (mut project, mut assistant) = (seal(), Assistant::default());
+    let operations = json!([
+        { "op": "insert", "type": "protection.mcb.i", "label": "Q1" },
+        { "op": "insert", "type": "lamp.pilot", "label": "H2" },
+        { "op": "connect", "from": "G1.+", "to": "Q1.1" },
+        { "op": "connect", "from": "Q1.2", "to": "H2.X1" },
+        { "op": "connect", "from": "H2.X2", "to": "G1.-" },
+    ]);
+    let edit = json!({ "version": project.version().to_string(), "operations": operations });
+    call(&mut assistant, &mut project, "edit", edit).unwrap();
+    let document = project.editor().document().document();
+    let found = document.components().iter().find(|(_, c)| c.label.as_str() == "Q1");
+    let breaker = found.unwrap().0.clone();
+    project.perform(&Action::Start).unwrap();
+    project.perform(&Action::ToggleLock(breaker.clone())).unwrap();
+    project.perform(&Action::Trip(breaker.clone())).unwrap();
+    let described = call(&mut assistant, &mut project, "describe", json!({})).unwrap();
+    assert_eq!(described["simulation"]["tripped"], json!(["Q1"]));
+    assert_eq!(described["simulation"]["lit"], json!([]));
+    project.perform(&Action::ToggleLock(breaker)).unwrap();
+    let described = call(&mut assistant, &mut project, "describe", json!({})).unwrap();
+    assert!(described["simulation"].get("tripped").is_none(), "{described}");
+}

@@ -3,7 +3,7 @@
 
 use super::route::Xy;
 use super::router::{Canvas, Mark};
-use argio_catalog::ElectricalRole;
+use argio_catalog::{ElectricalRole, Polarity};
 use argio_domain::{MAX_COORDINATE, Rotation};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -17,7 +17,7 @@ const REACH: i32 = 24;
 /// Maior quantidade de posições comparadas.
 const MAX_CANDIDATES: i32 = 40_000;
 
-/// Um componente, com as redes dos dois terminais.
+/// Um componente, com as redes dos dois terminais. Um polo avulso repete a do único terminal.
 ///
 /// A ordem da lista resolve os empates, portanto não deve depender de identificadores aleatórios.
 pub(super) struct Part {
@@ -45,11 +45,23 @@ fn sketch(parts: &[Part]) -> Vec<Place> {
     let mut uses = vec![0; count];
     parts.iter().flat_map(|part| part.nets).for_each(|net| uses[net] += 1);
     let source = parts.iter().position(is_source);
-    let (plus, minus) = source.map(|i| (parts[i].nets[0], parts[i].nets[1])).unzip();
-    let (wired, loose): (Vec<_>, Vec<_>) =
-        (0..parts.len()).filter(|index| movable(index) && Some(*index) != source).partition(
-            |&index| !is_source(&parts[index]) && parts[index].nets.iter().any(|&n| uses[n] > 1),
+    let pole = |sign: Polarity| {
+        let found = parts.iter().find(
+            |part| matches!(part.role, ElectricalRole::Pole { polarity, .. } if polarity == sign),
         );
+        found.map(|part| part.nets[0])
+    };
+    let (plus, minus) = match source {
+        Some(i) => (Some(parts[i].nets[0]), Some(parts[i].nets[1])),
+        None => (pole(Polarity::Positive), pole(Polarity::Negative)),
+    };
+    let poles: Vec<_> =
+        (0..parts.len()).filter(|&index| movable(&index) && is_pole(&parts[index])).collect();
+    let (wired, loose): (Vec<_>, Vec<_>) = (0..parts.len())
+        .filter(|index| movable(index) && Some(*index) != source && !is_pole(&parts[*index]))
+        .partition(|&index| {
+            !is_source(&parts[index]) && parts[index].nets.iter().any(|&n| uses[n] > 1)
+        });
 
     let order = net_order(parts, count, plus, minus);
     let ends = |index: usize| {
@@ -83,6 +95,18 @@ fn sketch(parts: &[Part]) -> Vec<Place> {
     if let Some(index) = source.filter(&movable) {
         places.push((index, (0, last / 2 * PITCH), Rotation::R0));
         next_column = 1;
+    }
+    // Os polos avulsos ficam acima do primeiro ramo, os positivos, e abaixo das cargas, os
+    // negativos, com o terminal voltado para o circuito.
+    let (mut above, mut below_loads) = (0, 0);
+    for &index in &poles {
+        let ElectricalRole::Pole { polarity, .. } = parts[index].role else { continue };
+        let (column, y, rotation) = match polarity {
+            Polarity::Positive => (&mut above, -PITCH, Rotation::R0),
+            Polarity::Negative => (&mut below_loads, (last + 1) * PITCH, Rotation::R180),
+        };
+        places.push((index, (*column * PITCH, y), rotation));
+        *column += 1;
     }
     let mut taken = BTreeSet::new();
     let mut reached = vec![false; count];
@@ -149,7 +173,7 @@ fn net_order(
     minus: Option<usize>,
 ) -> Vec<usize> {
     let mut beside: Vec<Vec<usize>> = vec![vec![]; count];
-    for part in parts.iter().filter(|part| !is_source(part)) {
+    for part in parts.iter().filter(|part| !is_source(part) && !is_pole(part)) {
         let [a, b] = part.nets;
         beside[a].push(b);
         beside[b].push(a);
@@ -301,21 +325,31 @@ fn is_source(part: &Part) -> bool {
     matches!(part.role, ElectricalRole::Source { .. })
 }
 
+fn is_pole(part: &Part) -> bool {
+    matches!(part.role, ElectricalRole::Pole { .. })
+}
+
 fn is_load(role: ElectricalRole) -> bool {
     matches!(
         role,
-        ElectricalRole::Coil { .. } | ElectricalRole::Lamp { .. } | ElectricalRole::Sounder { .. }
+        ElectricalRole::Coil { .. }
+            | ElectricalRole::Lamp { .. }
+            | ElectricalRole::Sounder { .. }
+            | ElectricalRole::Resistor { .. }
+            | ElectricalRole::Emitter { .. }
     )
 }
 
 /// Ordem dos ramos, da esquerda para a direita: primeiro o comando, depois a sinalização.
 fn precedence(role: ElectricalRole) -> u8 {
     match role {
-        ElectricalRole::Source { .. } => 0,
+        ElectricalRole::Source { .. } | ElectricalRole::Pole { .. } => 0,
         ElectricalRole::Button { .. } => 1,
         ElectricalRole::Contact { .. } => 2,
         ElectricalRole::Coil { .. } => 3,
         ElectricalRole::Lamp { .. } => 4,
         ElectricalRole::Sounder { .. } => 5,
+        ElectricalRole::Resistor { .. } => 6,
+        ElectricalRole::Emitter { .. } => 7,
     }
 }

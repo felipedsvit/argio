@@ -2,6 +2,7 @@
 
 use super::dimensions::TERMINAL_Y;
 use super::pen::Pen;
+use argio_app::model::Polarity;
 
 /// Célula (dois traços, o maior no positivo) e os sinais ao lado. É a forma da célula
 /// eletroquímica, usada aqui para a fonte CC ideal; a fonte de alimentação genérica ainda não existe.
@@ -26,4 +27,16 @@ pub(super) fn battery(pen: &Pen<'_>) {
     pen.dashed((0.0, -0.4), (0.0, 0.4));
     pen.line(&[(0.4, -1.4), (1.0, -1.4)]);
     pen.line(&[(0.7, -1.7), (0.7, -1.1)]);
+}
+
+/// Polo avulso: o terminal embaixo, um círculo e o sinal acima dele. Girado meia volta, fica com
+/// o terminal em cima, como o negativo abaixo do circuito.
+pub(super) fn single_pole(pen: &Pen<'_>, polarity: Polarity) {
+    pen.line(&[(0.0, TERMINAL_Y), (0.0, 0.0)]);
+    pen.circle((0.0, -0.35), 0.35);
+    pen.line(&[(-0.32, -1.2), (0.32, -1.2)]);
+    match polarity {
+        Polarity::Positive => pen.line(&[(0.0, -1.52), (0.0, -0.88)]),
+        Polarity::Negative => {}
+    }
 }

@@ -36,6 +36,11 @@ pub enum Action {
     Release(ComponentId, Origin),
     /// Trava um botão pressionado, ou desfaz a trava.
     ToggleLock(ComponentId),
+    /// Dispara uma proteção que admite disparo ([`Actuator::trips`]): ela abre e fica disparada
+    /// até ser acionada de novo, o que a rearma ainda aberta. Em outro botão, não tem efeito.
+    ///
+    /// [`Actuator::trips`]: crate::model::Actuator::trips
+    Trip(ComponentId),
     /// Solta, em um único evento, todos os botões não travados. Usada quando a janela perde o foco.
     ReleaseUnlocked,
     /// Deixa pressionados exatamente estes botões, em um único evento.

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Projeto ArgIO (.aio), versão 4",
+  "title": "Projeto ArgIO (.aio), versão 5",
   "type": "object",
   "additionalProperties": false,
   "required": [

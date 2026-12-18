@@ -322,6 +322,32 @@ fn ca_40_simulation_should_be_heard_once_and_run_from_the_reader() {
     assert_eq!(screen.active(), None);
 }
 
+/// O leitor de tela diz disparado, com corrente e emitindo (CA-55 e CA-56).
+#[test]
+fn ca_56_tripped_breaker_and_new_loads_should_be_spoken() {
+    let mut screen = circuit_with("protection.mcb.i");
+    screen.press("Simular");
+    let breaker = screen.symbol("S1");
+    screen.click(breaker);
+    assert!(about(&screen, "S1, Disjuntor").starts_with("ligado. "));
+    screen.button(breaker, true, Modifiers::SHIFT);
+    screen.button(breaker, false, Modifiers::SHIFT);
+    assert!(about(&screen, "S1, Disjuntor").starts_with("disparado. "));
+    drop(screen);
+
+    let mut screen = single_poles();
+    // O polo avulso tem um terminal só.
+    assert_eq!(about(&screen, "P1.+"), "ligado a S1.1");
+    assert!(node_names(&screen).iter().all(|name| !name.starts_with("P1.") || name == "P1.+"));
+    screen.press("Simular");
+    assert!(about(&screen, "R1, Resistor").starts_with("com corrente. "));
+    assert!(about(&screen, "B1, Emissor fotoelétrico").starts_with("emitindo. "));
+}
+
+fn node_names(screen: &Screen) -> Vec<String> {
+    nodes(screen).into_iter().map(|node| node.name).collect()
+}
+
 /// Um contato fechado em repouso liga a lâmpada já no início.
 #[test]
 fn start_should_tell_what_is_already_on() {

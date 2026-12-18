@@ -108,7 +108,19 @@ pub fn spoken(component: &Component, state: State, running: &Running, texts: Tex
             if state.locked { texts.blown() } else { texts.intact() }.to_owned()
         }
         Some(ElectricalRole::Button { actuator: Actuator::Breaker, .. }) if running.is_on() => {
-            if state.locked { texts.switched_on() } else { texts.switched_off() }.to_owned()
+            if state.tripped {
+                texts.tripped()
+            } else if state.locked {
+                texts.switched_on()
+            } else {
+                texts.switched_off()
+            }
+            .to_owned()
+        }
+        Some(ElectricalRole::Button { actuator: Actuator::FuseDisconnector, .. })
+            if state.tripped =>
+        {
+            format!("{}, {closed}", texts.blown())
         }
         Some(ElectricalRole::Button {
             actuator: Actuator::Disconnector | Actuator::FuseDisconnector,
@@ -145,11 +157,20 @@ pub fn spoken(component: &Component, state: State, running: &Running, texts: Tex
         Some(ElectricalRole::Sounder { .. }) if running.is_on() => {
             if state.active { texts.sounding() } else { texts.silent() }.to_owned()
         }
+        Some(ElectricalRole::Resistor { .. }) if running.is_on() => {
+            if state.active { texts.conducting() } else { texts.not_conducting() }.to_owned()
+        }
+        Some(ElectricalRole::Emitter { .. }) if running.is_on() => {
+            if state.active { texts.emitting() } else { texts.not_emitting() }.to_owned()
+        }
         Some(
             ElectricalRole::Coil { .. }
             | ElectricalRole::Lamp { .. }
             | ElectricalRole::Sounder { .. }
-            | ElectricalRole::Source { .. },
+            | ElectricalRole::Resistor { .. }
+            | ElectricalRole::Emitter { .. }
+            | ElectricalRole::Source { .. }
+            | ElectricalRole::Pole { .. },
         )
         | None => String::new(),
     }

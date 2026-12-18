@@ -45,7 +45,7 @@ Ler a parte relevante antes de mudar comportamento, e atualizá-la na mesma muda
 - `docs/DDD.md`: modelo de domínio, invariantes e etapas de validação.
 - `docs/FERRAMENTAS.md`: ferramentas de toda mudança, de entrega e de diagnóstico por sintoma.
 - `docs/CODIGOS.md`: códigos de problema, gerado a partir de `argio-tools/src/code.rs`. Código novo é uma variante de `Code`. Para atualizar a tabela: `ARGIO_ATUALIZAR=1 cargo test --locked -p argio-tools --lib code`.
-- `docs/formato/aio-v5.schema.json` e `docs/exemplos/selo.aio`: formato do projeto (a leitura ainda aceita as versões 1 a 4). Os testes incluem o exemplo na compilação, então alterá-lo muda resultados.
+- `docs/formato/aio-v6.schema.json` e `docs/exemplos/selo.aio`: formato do projeto (a leitura ainda aceita as versões 1 a 5). Os testes incluem o exemplo na compilação, então alterá-lo muda resultados.
 
 ## Arquitetura
 
@@ -68,7 +68,7 @@ Um projeto passa por estas etapas, e cada tipo prova que a anterior ocorreu:
 
 Pontos que não se percebem lendo um arquivo só:
 
-- **O domínio trata tipo de componente e terminal como texto opaco.** O significado elétrico está em `ElectricalRole`, no catálogo.
+- **O domínio trata tipo de componente e terminal como texto opaco.** O significado elétrico está em `ElectricalRole`, no catálogo. Um papel tem um ou dois terminais: os polos avulsos (`ElectricalRole::Pole`) têm um, e todos os de mesmo sinal viram a mesma rede ao compilar.
 - **Um esquema incompleto é válido.** Contato sem bobina ou terminal solto abre, edita e salva. Só `compile` o recusa.
 - **Toda edição é um `Change`**, com valor anterior e posterior de cada entidade. `apply` é tudo ou nada, e `inverse()` desfaz. Uma operação nova é uma variante de `argio_app::editor::Edit`, planejada em `editor/draft.rs`. O `Draft` junta várias alterações da mesma entidade, que `apply` recusaria repetidas.
 - **Fio só tem trechos horizontais e verticais, e nunca passa sobre componente** (RF-15). `editor/settle.rs` garante isso no fim de cada edição ou lote: retraça ou recusa. Dentro de um lote, o estado intermediário pode violar a regra. `assert_readable`, em `argio-app/tests/common`, confere o resultado.

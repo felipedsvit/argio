@@ -77,12 +77,14 @@ impl Problem {
         match blocker {
             Blocker::MissingSource => Self::new(
                 Code::MissingSource,
-                "the schematic has no source; insert a source.dc2 or source.battery",
+                "the schematic has no complete source; insert a source.dc2 or source.battery, \
+                 or a source.dc.plus and a source.dc.minus",
             ),
-            Blocker::MultipleSources(ids) => {
-                Self::new(Code::MultipleSources, "the schematic must have exactly one source")
-                    .about(document, ids)
-            }
+            Blocker::MultipleSources(ids) => Self::new(
+                Code::MultipleSources,
+                "the schematic must have exactly one source: a two-pole one, or single poles",
+            )
+            .about(document, ids),
             Blocker::DuplicateLabel(_, ids) => {
                 Self::new(Code::DuplicateLabel, "these components have the same label; rename them")
                     .about(document, ids)

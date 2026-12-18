@@ -35,6 +35,15 @@ pub enum Actuator {
     Detector(Detects),
 }
 
+/// Sinal de um polo avulso de alimentação.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Polarity {
+    /// Polo positivo.
+    Positive,
+    /// Polo negativo, de retorno.
+    Negative,
+}
+
 /// O que um detector percebe.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Detects {
@@ -71,6 +80,22 @@ impl Actuator {
             | Self::Detector(_) => true,
         }
     }
+
+    /// Se a pessoa pode indicar o disparo da proteção, que abre o circuito até o rearme.
+    #[must_use]
+    pub fn trips(self) -> bool {
+        match self {
+            Self::Breaker | Self::FuseDisconnector => true,
+            Self::Push
+            | Self::Rotary
+            | Self::Mushroom
+            | Self::Fuse
+            | Self::Disconnector
+            | Self::Manual
+            | Self::Limit
+            | Self::Detector(_) => false,
+        }
+    }
 }
 
 /// O que um componente faz no circuito.
@@ -84,6 +109,13 @@ pub enum ElectricalRole {
         positive: &'static str,
         /// Terminal negativo.
         negative: &'static str,
+    },
+    /// Polo avulso de uma fonte ideal. Todos os polos de mesmo sinal são o mesmo ponto da fonte.
+    Pole {
+        /// O único terminal.
+        terminal: &'static str,
+        /// Sinal do polo.
+        polarity: Polarity,
     },
     /// Contato comandado por uma bobina.
     Contact {
@@ -116,19 +148,48 @@ pub enum ElectricalRole {
         /// Os dois terminais.
         poles: [&'static str; 2],
     },
+    /// Resistor, uma carga sem outro estado além da corrente.
+    Resistor {
+        /// Os dois terminais.
+        poles: [&'static str; 2],
+    },
+    /// Emissor de barreira fotoelétrica, que emite enquanto alimentado. O feixe não comanda o
+    /// receptor: a pessoa indica a detecção nele.
+    Emitter {
+        /// Os dois terminais.
+        poles: [&'static str; 2],
+    },
 }
 
 impl ElectricalRole {
     /// Os terminais, na ordem da definição. Todos são obrigatórios para simular.
-    #[must_use]
-    pub fn terminals(&self) -> [&'static str; 2] {
-        match *self {
-            Self::Source { positive, negative } => [positive, negative],
+    pub fn terminals(&self) -> impl Iterator<Item = &'static str> + Clone + use<> {
+        let names = match *self {
+            Self::Source { positive, negative } => [Some(positive), Some(negative)],
+            Self::Pole { terminal, .. } => [Some(terminal), None],
             Self::Contact { poles, .. }
             | Self::Button { poles, .. }
             | Self::Coil { poles }
             | Self::Lamp { poles }
-            | Self::Sounder { poles } => poles,
+            | Self::Sounder { poles }
+            | Self::Resistor { poles }
+            | Self::Emitter { poles } => poles.map(Some),
+        };
+        names.into_iter().flatten()
+    }
+
+    /// Posição de cada terminal em relação à origem, na ordem de [`Self::terminals`] (ADR-002).
+    fn offsets(&self) -> &'static [(i32, i32)] {
+        match self {
+            Self::Pole { .. } => &[(0, 2)],
+            Self::Source { .. }
+            | Self::Contact { .. }
+            | Self::Button { .. }
+            | Self::Coil { .. }
+            | Self::Lamp { .. }
+            | Self::Sounder { .. }
+            | Self::Resistor { .. }
+            | Self::Emitter { .. } => &[(0, -2), (0, 2)],
         }
     }
 
@@ -136,17 +197,18 @@ impl ElectricalRole {
     #[must_use]
     pub fn label_prefix(&self) -> &'static str {
         match self {
-            Self::Source { .. } => "G",
+            Self::Source { .. } | Self::Pole { .. } => "G",
             Self::Contact { .. } => "C",
             Self::Button { actuator: Actuator::Fuse, .. } => "F",
             Self::Button {
                 actuator: Actuator::Disconnector | Actuator::FuseDisconnector | Actuator::Breaker,
                 ..
             } => "Q",
-            Self::Button { actuator: Actuator::Detector(_), .. } => "B",
+            Self::Button { actuator: Actuator::Detector(_), .. } | Self::Emitter { .. } => "B",
             Self::Button { .. } => "S",
             Self::Coil { .. } => "K",
             Self::Lamp { .. } | Self::Sounder { .. } => "H",
+            Self::Resistor { .. } => "R",
         }
     }
 }
@@ -170,7 +232,7 @@ pub const BATTERY: &str = "source.battery";
 /// Chave da sirene, que tem símbolo diferente do da cigarra.
 pub const SIREN: &str = "signal.siren";
 
-static DEFINITIONS: [Definition; 36] = [
+static DEFINITIONS: [Definition; 40] = [
     Definition { key: "source.dc2", role: ElectricalRole::Source { positive: "+", negative: "-" } },
     Definition {
         key: "contact.aux.no",
@@ -190,7 +252,16 @@ static DEFINITIONS: [Definition; 36] = [
     },
     Definition { key: "coil.relay", role: ElectricalRole::Coil { poles: ["A1", "A2"] } },
     Definition { key: "lamp.pilot", role: ElectricalRole::Lamp { poles: ["X1", "X2"] } },
+    Definition { key: "power.resistor.i", role: ElectricalRole::Resistor { poles: ["1", "2"] } },
     Definition { key: BATTERY, role: ElectricalRole::Source { positive: "+", negative: "-" } },
+    Definition {
+        key: "source.dc.plus",
+        role: ElectricalRole::Pole { terminal: "+", polarity: Polarity::Positive },
+    },
+    Definition {
+        key: "source.dc.minus",
+        role: ElectricalRole::Pole { terminal: "-", polarity: Polarity::Negative },
+    },
     Definition {
         key: "switch.maintained.no",
         role: ElectricalRole::Button { poles: ["1", "2"], rest: Open, actuator: Rotary },
@@ -351,21 +422,22 @@ static DEFINITIONS: [Definition; 36] = [
             actuator: Detector(Detects::Beam),
         },
     },
+    Definition {
+        key: "detector.photo.emitter",
+        role: ElectricalRole::Emitter { poles: ["BN", "BU"] },
+    },
     Definition { key: SIREN, role: ElectricalRole::Sounder { poles: ["X1", "X2"] } },
     Definition { key: "signal.buzzer", role: ElectricalRole::Sounder { poles: ["X1", "X2"] } },
 ];
-
-/// Posição dos terminais em relação à origem, na ordem de [`ElectricalRole::terminals`]. É a mesma
-/// em todos os tipos desta versão (ADR-002).
-const OFFSETS: [(i32, i32); 2] = [(0, -2), (0, 2)];
 
 /// Nome e posição no desenho de cada terminal, em unidades de grade. Vazio se o tipo não existir.
 ///
 /// A posição pode passar um pouco dos limites de [`argio_domain::Point`] se o componente estiver na
 /// borda.
 pub fn terminals(component: &Component) -> impl Iterator<Item = (&'static str, (i32, i32))> {
-    let names = find(&component.kind).map(|definition| definition.role.terminals());
-    names.into_iter().flatten().zip(OFFSETS).map(|(name, offset)| {
+    let role = find(&component.kind).map(|definition| definition.role);
+    let offsets = role.into_iter().flat_map(|role| role.offsets());
+    role.into_iter().flat_map(|role| role.terminals()).zip(offsets).map(|(name, &offset)| {
         let (x, y) = component.rotation.apply(offset);
         (name, (component.at.x() + x, component.at.y() + y))
     })

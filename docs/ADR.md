@@ -102,10 +102,14 @@ Cada definição declara um papel elétrico tipado. O motor decide o comportamen
 ```rust
 pub enum ElectricalRole {
     Source { positive: &'static str, negative: &'static str },
+    Pole { terminal: &'static str, polarity: Polarity },
     Contact { poles: [&'static str; 2], rest: ContactState },
-    Button { poles: [&'static str; 2], rest: ContactState },
+    Button { poles: [&'static str; 2], rest: ContactState, actuator: Actuator },
     Coil { poles: [&'static str; 2] },
+    Sounder { poles: [&'static str; 2] },
     Lamp { poles: [&'static str; 2] },
+    Resistor { poles: [&'static str; 2] },
+    Emitter { poles: [&'static str; 2] },
 }
 ```
 
@@ -119,7 +123,7 @@ A ausência de `coil` representa uma associação pendente e impede apenas a sim
 
 **Identificadores** — São únicos por tipo de entidade: um componente e um fio podem ter o mesmo texto, pois `ComponentId` e `WireId` são tipos distintos. Itens novos recebem um UUID v4 em texto, sem reutilizar o de itens removidos. O gerador é injetado, para que os testes usem sequências fixas. Arquivos com outros identificadores que respeitem o esquema continuam válidos.
 
-**Geometria** — Coordenadas são inteiros em unidades de grade, com `y` crescendo para baixo. O catálogo define o deslocamento de cada terminal em relação à origem do componente, e a rotação é horária em torno dela. Nos tipos da primeira versão, o primeiro terminal (`+`, `1`, `A1`, `X1`) fica em `(0, −2)` e o segundo (`−`, `2`, `A2`, `X2`) em `(0, 2)`. `points` guarda apenas os vértices intermediários do fio. Um fio editado só tem trechos horizontais e verticais e não passa sobre componentes ([ADR-003](#adr-003--edição-por-comandos-e-sessão-de-simulação-isolada)). O formato não exige isso: um arquivo com fios inclinados abre e não muda até ser editado. Coordenadas são `i32`. Produtos de coordenadas, usados em cruzamentos e distâncias, são calculados em `i64`, pois podem exceder `i32` dentro dos limites do formato.
+**Geometria** — Coordenadas são inteiros em unidades de grade, com `y` crescendo para baixo. O catálogo define o deslocamento de cada terminal em relação à origem do componente, e a rotação é horária em torno dela. Nos tipos da primeira versão, o primeiro terminal (`+`, `1`, `A1`, `X1`, `BN`) fica em `(0, −2)` e o segundo (`−`, `2`, `A2`, `X2`, `BU`) em `(0, 2)`. Os polos avulsos `source.dc.plus` e `source.dc.minus` têm um terminal só, em `(0, 2)`. `points` guarda apenas os vértices intermediários do fio. Um fio editado só tem trechos horizontais e verticais e não passa sobre componentes ([ADR-003](#adr-003--edição-por-comandos-e-sessão-de-simulação-isolada)). O formato não exige isso: um arquivo com fios inclinados abre e não muda até ser editado. Coordenadas são `i32`. Produtos de coordenadas, usados em cruzamentos e distâncias, são calculados em `i64`, pois podem exceder `i32` dentro dos limites do formato.
 
 **Alternativas e consequências** — Inferir vínculos pelo nome ou pela coincidência de coordenadas simplificaria a inserção inicial. Também permitiria que uma renomeação ou um arraste alterasse o circuito. Com referências explícitas, o editor precisa criar junções intencionalmente e restaurar os mesmos identificadores ao desfazer uma exclusão.
 
@@ -166,10 +170,10 @@ A aplicação mantém, para cada botão, o conjunto de origens ativas (ponteiro,
 - **Regra do desenho** — Um fio só tem trechos horizontais e verticais e não passa sobre componentes. Também não corre junto de um fio de outra rede nem dobra sobre ele, o que pareceria uma ligação. Cruzar em ângulo reto é permitido. Toda edição, ou lote, termina com um acerto (`editor/settle.rs`) que retraça os fios fora da regra entre as mesmas pontas. Só entram no acerto os fios alterados, os que um componente cobriu e os de uma rede dividida.
 - **Sem lugar** — Colocar um componente sobre outro é recusado com `Occupied`. Se uma junção ficar sob um componente ou sobre outra rede, a rede é refeita sem ela. Se não houver caminho para um fio, a edição é recusada com `NoRoute`. Um desenho que já chegou fora da regra pode continuar assim, para que corrigi-lo aos poucos seja possível. A edição não pode piorá-lo: um fio sem caminho só fica como está se não ganhar nenhuma irregularidade nova, como outro componente no meio dele.
 - **Mover e girar** — O fio com as duas pontas deslocadas por igual mantém a forma. Nos demais, o vértice vizinho acompanha a ponta, e um fio reto ganha vértices no meio. O resultado vale se respeitar a regra acima. Cada componente gira em torno da própria origem, inclusive em uma seleção múltipla.
-- **Desenho automático** — `Edit::Arrange` posiciona os componentes escolhidos e refaz os fios deles. Um circuito novo sai na forma usual de comando: positivo em cima, negativo embaixo, um ramo por coluna, paralelos lado a lado e cargas na última linha. Um componente acrescentado vai para o lugar livre mais próximo dos terminais a que se liga. Cada rede é religada como uma árvore, pelo caminho mais curto com poucas dobras e cruzamentos, com junções nas derivações. O fio cruza outra rede apenas em ângulo reto. Empates são resolvidos pelo rótulo, e não pelo identificador, que é aleatório: o mesmo pedido gera o mesmo desenho. Se não houver caminho livre, vale a recusa da regra do desenho.
+- **Desenho automático** — `Edit::Arrange` posiciona os componentes escolhidos e refaz os fios deles. Um circuito novo sai na forma usual de comando: positivo em cima, negativo embaixo, um ramo por coluna, paralelos lado a lado e cargas na última linha. Os polos avulsos `+` ficam acima do primeiro ramo, e os `−`, abaixo das cargas. Um componente acrescentado vai para o lugar livre mais próximo dos terminais a que se liga. Cada rede é religada como uma árvore, pelo caminho mais curto com poucas dobras e cruzamentos, com junções nas derivações. O fio cruza outra rede apenas em ângulo reto. Empates são resolvidos pelo rótulo, e não pelo identificador, que é aleatório: o mesmo pedido gera o mesmo desenho. Se não houver caminho livre, vale a recusa da regra do desenho.
 - **Desligar um terminal** — `Edit::Disconnect` solta um terminal e religa os demais entre si. Remover um componente, por outro lado, leva os fios ligados a ele.
 - **Lote** — `Editor::batch` aplica várias edições em uma única etapa. Cada uma enxerga o resultado das anteriores. O acerto do desenho ocorre só no fim, então um estado intermediário pode ter componentes sobrepostos. Se uma edição ou o acerto falhar, nenhuma vale.
-- **Rótulos sugeridos** — `G`, `S`, `K` e `H`, seguidos do primeiro número livre. Um contato inserido recebe `C`, pois ainda não tem bobina.
+- **Rótulos sugeridos** — `G` (fontes e polos), `S` (comandos), `F` (fusível), `Q` (seccionadoras e disjuntores), `B` (detectores e emissor), `K`, `H` e `R` (resistor), seguidos do primeiro número livre. Um contato inserido recebe `C`, pois ainda não tem bobina.
 
 **Histórico** — Guarda até 200 operações. Toda edição é representada por um único tipo, `Change`, com o valor anterior e o posterior de cada entidade afetada ([DDD](DDD.md#uma-única-forma-de-mudança)). O inverso é a troca dos dois. Uma nova operação do editor só precisa planejar seu `Change`, sem escrever código próprio para desfazer.
 
@@ -178,6 +182,7 @@ A aplicação mantém, para cada botão, o conjunto de origens ativas (ponteiro,
 | Documento | Editor e domínio | Persiste no arquivo, inclusive quando o esquema está incompleto. |
 | Seleção, zoom, prévia e histórico | Editor | Duram enquanto o projeto estiver aberto. |
 | Botões pressionados, bobinas, contatos e indicadores | Motor | Duram até o fim da sessão de simulação. |
+| Travas e disparos indicados pela pessoa | `argio-app` | Também duram até o fim da sessão. Um disparo abre a proteção sem gerar estado novo no motor. |
 
 Ao iniciar, o editor fornece ao motor uma visão imutável do esquema. O motor cria seu próprio circuito executável ou devolve diagnósticos vinculados aos elementos do documento. Durante a execução, o editor encaminha os acionamentos ao motor e bloqueia comandos de edição, inclusive desfazer e refazer. A interface desenha os estados recebidos sobre os símbolos. Parar descarta a sessão.
 
@@ -187,9 +192,9 @@ Ao iniciar, o editor fornece ao motor uma visão imutável do esquema. O motor c
 
 ## ADR-004 — Simulação determinística por eventos discretos
 
-**Decisão proposta** — Usar um modelo lógico com uma fonte ideal de dois polos, fios, junções, contatos, botões e cargas binárias. O motor avança ao iniciar a sessão e a cada acionamento ou liberação de botão. A frequência de atualização da tela não participa do cálculo.
+**Decisão proposta** — Usar um modelo lógico com uma fonte ideal de dois polos, fios, junções, contatos, botões e cargas binárias. A fonte pode ser desenhada como polos avulsos: todos os `+` são um polo, e todos os `−`, o outro. O motor avança ao iniciar a sessão e a cada acionamento ou liberação de botão. A frequência de atualização da tela não participa do cálculo.
 
-1. **Compilar o esquema.** Validar terminais, referências, fonte e modelos. Agrupar os terminais unidos por fios e junções em redes. Manter contatos e botões como ligações que podem abrir e fechar. Preservar os identificadores originais para os diagnósticos.
+1. **Compilar o esquema.** Validar terminais, referências, fonte e modelos. Agrupar os terminais unidos por fios e junções em redes, e numa só rede os polos avulsos de mesmo sinal. Manter contatos e botões como ligações que podem abrir e fechar. Preservar os identificadores originais para os diagnósticos.
 2. **Aplicar a entrada.** Na partida, usar botões em repouso e bobinas desenergizadas. Nos eventos seguintes, partir do último estado estável e aplicar todas as mudanças do evento antes de avaliar os caminhos. Isso preserva a memória do circuito de selo.
 3. **Avaliar os caminhos.** Unir temporariamente as redes ligadas por contatos fechados. As cargas não unem redes. Montar um grafo em que cada rede é um vértice e cada carga é uma aresta, e então:
    - Se os dois polos estiverem na mesma rede, há curto.
@@ -213,14 +218,14 @@ O circuito de selo ilustra por que a ordem importa. Quando S1 é solto, K1.2 já
 
 ## ADR-005 — Projetos locais com formato versionado
 
-**Decisão proposta** — Usar a extensão `.aio` com conteúdo JSON em UTF-8 e formato versionado de forma independente do aplicativo, hoje na versão `5`. A estrutura está no [esquema JSON](formato/aio-v5.schema.json), com um [circuito de selo de exemplo](exemplos/selo.aio). Gravar os dados do documento definidos em ADR-002. Excluir o histórico, o estado da janela, as redes compiladas e os estados da simulação.
+**Decisão proposta** — Usar a extensão `.aio` com conteúdo JSON em UTF-8 e formato versionado de forma independente do aplicativo, hoje na versão `6`. A estrutura está no [esquema JSON](formato/aio-v6.schema.json), com um [circuito de selo de exemplo](exemplos/selo.aio). Gravar os dados do documento definidos em ADR-002. Excluir o histórico, o estado da janela, as redes compiladas e os estados da simulação.
 
 - **Abertura** — Ler em memória temporária, verificar a versão e validar a estrutura antes de substituir o documento ativo. Arquivos corrompidos, versões futuras e tipos desconhecidos produzem mensagens específicas e preservam o projeto atual. Um esquema conhecido com terminais ainda livres pode ser aberto e editado.
 - **Limites** — Recusar, antes de interpretar o JSON, arquivos com mais de 16 MiB. O formato limita a 5.000 componentes, 10.000 junções, 20.000 fios, 256 pontos por fio e 100.000 pontos no total. O total de pontos não é expresso no esquema JSON e é conferido na leitura. O editor aplica os mesmos limites. Identificadores repetidos e referências inexistentes, que o esquema JSON não verifica, também invalidam o arquivo.
 - **Tamanho de saída** — Um projeto dentro das contagens sempre cabe no limite de bytes. O pior caso calculado na forma canônica é de 11,9 MiB. Por isso o editor só confere contagens e não serializa o projeto a cada edição. Um teste grava o pior caso e o reabre. Sem o total de pontos, os limites anteriores permitiam 136 MiB.
 - **Forma canônica** — Gravar uma entidade por linha, em ordem de ID dentro de cada coleção, com campos em ordem fixa. O mesmo documento produz sempre os mesmos bytes, o que permite comparar versões linha a linha. A leitura aceita qualquer ordem e espaçamento.
 - **Leitura estrita** — Ler primeiro apenas `version`, para que uma versão futura não seja relatada como arquivo corrompido. Depois, ler a estrutura da versão com `deny_unknown_fields`. Um `Option` comum do `serde` aceita `null`: o campo `coil` precisa de desserialização própria para recusá-lo.
-- **Versões** — A versão 2 acrescentou `source.battery`, `signal.siren` e `signal.buzzer`. A versão 3 acrescentou `switch.maintained.no`, `switch.maintained.nc`, `button.mushroom.no` e `button.mushroom.nc`. A estrutura é a da [versão 1](formato/aio-v1.schema.json), e as três compartilham o mesmo DTO. A versão 4 acrescentou `protection.fuse.i`, `switch.disconnector.i`, `protection.fuse_disconnector.i`, `protection.mcb.i` e `protection.motor_breaker.i`. A versão 5 acrescentou `switch.manual.i`, `switch.limit.no`, `switch.limit.nc` e os detectores de dois fios `detector.thermostat.*`, `detector.vacuum.*`, `detector.pressure.*`, `detector.magnetic.2w.*`, `detector.capacitive.2w.*`, `detector.inductive.2w.*` e `detector.photo.2w.*`, cada um NA e NF. Um projeto de versão anterior abre e, ao ser salvo, passa à 5, que versões anteriores do aplicativo recusam.
+- **Versões** — A versão 2 acrescentou `source.battery`, `signal.siren` e `signal.buzzer`. A versão 3 acrescentou `switch.maintained.no`, `switch.maintained.nc`, `button.mushroom.no` e `button.mushroom.nc`. A estrutura é a da [versão 1](formato/aio-v1.schema.json), e as três compartilham o mesmo DTO. A versão 4 acrescentou `protection.fuse.i`, `switch.disconnector.i`, `protection.fuse_disconnector.i`, `protection.mcb.i` e `protection.motor_breaker.i`. A versão 5 acrescentou `switch.manual.i`, `switch.limit.no`, `switch.limit.nc` e os detectores de dois fios `detector.thermostat.*`, `detector.vacuum.*`, `detector.pressure.*`, `detector.magnetic.2w.*`, `detector.capacitive.2w.*`, `detector.inductive.2w.*` e `detector.photo.2w.*`, cada um NA e NF. A versão 6 acrescentou os polos avulsos `source.dc.plus` e `source.dc.minus`, de um terminal cada, `power.resistor.i` e `detector.photo.emitter`. Um projeto de versão anterior abre e, ao ser salvo, passa à 6, que versões anteriores do aplicativo recusam.
 - **Parâmetros** — Nenhum tipo tem parâmetros, e `params` deve ser um objeto vazio.
 - **Gravação** — Seguir a sequência de gravação atômica abaixo. Se a operação falhar, preservar o arquivo anterior e manter a indicação de alterações pendentes.
 - **Evolução** — Qualquer mudança no que o arquivo aceita, inclusive um novo tipo de componente, incrementa `version`. O aplicativo lê a versão atual e as anteriores e grava a atual. Uma versão antiga do aplicativo recusa arquivos de versão nova.
@@ -323,7 +328,7 @@ O catálogo de componentes fornece chaves de tipo independentes do idioma. No [c
 | --- | --- | --- |
 | Botão normalmente fechado (NF) | Pulsador normalmente cerrado (NC) | Normally closed push button (NC) |
 
-O [formato `.aio`](formato/aio-v5.schema.json) e as cópias de recuperação preservam as chaves, os valores numéricos e os textos do autor. A preferência de idioma fica fora desses arquivos.
+O [formato `.aio`](formato/aio-v6.schema.json) e as cópias de recuperação preservam as chaves, os valores numéricos e os textos do autor. A preferência de idioma fica fora desses arquivos.
 
 **Alternativas e consequências** — Traduzir mensagens dentro do motor exigiria consultar o idioma durante a simulação e refazer diagnósticos na troca de idioma. Centralizar a apresentação permite testar o núcleo pelos códigos e identificadores. As traduções incorporadas funcionam sem rede, e sua atualização exige distribuir uma nova versão do aplicativo.
 

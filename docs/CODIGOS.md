@@ -12,8 +12,8 @@ ARGIO_ATUALIZAR=1 cargo test --locked -p argio-tools --lib code
 
 | Código | Significado | Elementos |
 | --- | --- | --- |
-| `missing_source` | O esquema não tem fonte. | — |
-| `multiple_sources` | O esquema tem mais de uma fonte. | As fontes |
+| `missing_source` | O esquema não tem fonte, ou só tem polos avulsos de um sinal. | — |
+| `multiple_sources` | O esquema tem mais de uma fonte de dois polos, ou mistura uma com polos avulsos. | As fontes e os polos |
 | `duplicate_label` | Componentes diferentes têm o mesmo rótulo. | Os componentes com o rótulo |
 | `loose_terminal` | Um terminal obrigatório não tem nenhum fio. | O componente, com o terminal |
 | `unlinked_contact` | Um contato não está associado a uma bobina. | O contato |

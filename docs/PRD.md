@@ -28,10 +28,11 @@ O [catálogo](componentes.md) reúne 19 categorias. O recorte abaixo cobre o exe
 
 | Categoria do catálogo | Elementos com simulação proposta | Comportamento observável |
 | --- | --- | --- |
-| 1 · Alimentações | Uma fonte ideal com polos `+` e `−`, como fonte CC ou bateria | Define a alimentação e o retorno dos ramos. |
+| 1 · Alimentações | Uma fonte ideal com polos `+` e `−`, como fonte CC ou bateria, ou polos avulsos `+` e `−` | Define a alimentação e o retorno dos ramos. Os polos avulsos de mesmo sinal são o mesmo ponto da fonte. |
 | 7 · Contatos | Auxiliares normalmente abertos (NA) e normalmente fechados (NF) | Mudam de posição conforme a bobina associada. |
-| 8 · Acionamentos | Botões momentâneos, interruptores, botões cogumelo, fusíveis, seccionadoras e disjuntores de um polo, fins de curso e detectores de dois fios | O botão muda de posição enquanto pressionado e volta ao repouso quando solto. Os demais ficam na posição até serem acionados de novo. O fusível atua uma vez e só volta ao ser acionado de novo, e o disparo do disjuntor não é simulado. Fim de curso e detector ficam na posição indicada pela pessoa, que representa o movimento ou o que é detectado. |
+| 8 · Acionamentos | Botões momentâneos, interruptores, botões cogumelo, fusíveis, seccionadoras e disjuntores de um polo, fins de curso e detectores de dois fios | O botão muda de posição enquanto pressionado e volta ao repouso quando solto. Os demais ficam na posição até serem acionados de novo. O fusível atua uma vez e só volta ao ser acionado de novo. A pessoa pode disparar o disjuntor e o fusível seccionável, que ficam abertos até serem rearmados. Fim de curso e detector ficam na posição indicada pela pessoa, que representa o movimento ou o que é detectado. |
 | 10 · Bobinas e sinalizações | Bobina de relé monoestável, lâmpada piloto, sirene e cigarra | Indicam se cada carga está alimentada. Uma bobina pode comandar vários contatos. |
+| 6 · Resistores e 9 · Detectores | Resistor e emissor da barreira fotoelétrica | Também são cargas e indicam se estão alimentados. O emissor não comanda o receptor: a pessoa indica a detecção nele. |
 | 19 · Cabos e conexões | Fios e junções explícitas | Formam caminhos e derivações. Um cruzamento sem junção mantém os fios independentes. |
 
 A simulação inicial representa estados lógicos de comando. O modelo admite ramos em paralelo com uma carga por caminho e contatos em série ou em paralelo. Não calcula tensão, corrente, potência ou tempo de atuação.
@@ -42,8 +43,8 @@ Bobinas são atualizadas simultaneamente. Um circuito real que se resolveria por
 
 ### Regras de montagem
 
-- **Fonte** — A simulação exige exatamente uma fonte. Com nenhuma ou mais de uma, o esquema pode ser salvo, mas não executado.
-- **Terminais obrigatórios** — Os dois polos da fonte e os dois terminais de cada contato, botão, bobina, lâmpada, sirene e cigarra precisam de pelo menos um fio. Uma ponta de fio solta em uma junção gera aviso e não impede a execução.
+- **Fonte** — A simulação exige exatamente uma fonte: uma de dois polos, ou polos avulsos com ao menos um `+` e um `−`. Com nenhuma, com polos de um só sinal, com mais de uma fonte de dois polos ou com as duas formas juntas, o esquema pode ser salvo, mas não executado.
+- **Terminais obrigatórios** — Os dois polos da fonte, o terminal de cada polo avulso e os dois terminais de cada contato, botão, bobina, lâmpada, sirene, cigarra, resistor e emissor precisam de pelo menos um fio. Uma ponta de fio solta em uma junção gera aviso e não impede a execução.
 - **Rótulos** — São únicos no projeto. O editor recusa uma renomeação repetida. Um arquivo com rótulos repetidos pode ser aberto, mas precisa de correção antes da simulação.
 - **Tamanho** — Um projeto comporta até 5.000 componentes, 10.000 junções, 20.000 fios, 256 pontos por fio e 100.000 pontos de fio no total. Uma edição que ultrapasse um limite é recusada com explicação.
 - **Vínculo de contato** — Um contato ainda sem bobina pode ser salvo e reaberto para edição. Se o arquivo informar um vínculo, ele deve apontar para uma bobina existente. Um vínculo inválido impede a abertura e preserva o projeto atual.
@@ -60,8 +61,8 @@ Temporizadores, motores, proteções, eletrônica de potência, lógica program�
 | RF-04 | Configurar componentes e associar contatos a uma bobina | Renomear K1 preserva os vínculos. Remover a bobina deixa os contatos afetados identificados para correção. O painel de propriedades diz de onde vem o desenho do símbolo e se ele já foi conferido com a IEC 60617. |
 | RF-05 | Desfazer e refazer edições | Desfazer uma remoção restaura o componente, os fios e os vínculos em uma única operação. Um arraste completo ocupa uma etapa no histórico. |
 | RF-06 | Verificar o esquema antes de simular | O aplicativo indica a causa e o local de cada erro. Terminais obrigatórios soltos, vínculos ausentes, elementos elétricos sem modelo, fonte ausente ou repetida e rótulos repetidos impedem a execução. |
-| RF-07 | Iniciar, interagir e parar | Durante a execução, os botões respondem ao usuário e a edição estrutural fica bloqueada. Shift+clique trava um botão pressionado até um novo clique, o que permite manter vários acionados. Perder o foco da janela ou soltar o ponteiro fora dela libera todos os botões não travados em um único evento. Parar descarta os estados simulados e libera a edição. |
-| RF-08 | Interpretar os resultados | O desenho distingue contatos abertos e fechados, bobinas energizadas, lâmpadas acesas e sirenes e cigarras tocando por forma ou texto, além da cor. A simulação informa quando não encontra um estado estável. |
+| RF-07 | Iniciar, interagir e parar | Durante a execução, os botões respondem ao usuário e a edição estrutural fica bloqueada. Shift+clique trava um botão pressionado até um novo clique, o que permite manter vários acionados. Em um disjuntor ou fusível seccionável, Shift+clique o dispara: ele abre e fica disparado até ser acionado de novo, o que o rearma ainda aberto. Perder o foco da janela ou soltar o ponteiro fora dela libera todos os botões não travados em um único evento. Parar descarta os estados simulados e libera a edição. |
+| RF-08 | Interpretar os resultados | O desenho distingue contatos abertos e fechados, bobinas energizadas, lâmpadas acesas, sirenes e cigarras tocando, resistores com corrente, emissores alimentados e proteções disparadas por forma ou texto, além da cor. A simulação informa quando não encontra um estado estável. |
 | RF-09 | Usar o editor somente com o teclado | Todas as operações de RF-01 a RF-08 têm caminho por teclado, com foco sempre visível. |
 | RF-10 | Recuperar trabalho após encerramento inesperado | Ao reiniciar, o aplicativo oferece a cópia de recuperação, inclusive de um projeto nunca salvo. |
 | RF-11 | Escolher o idioma da interface pelo teclado ou pelo mouse | A troca é imediata, funciona sem internet e vale nas próximas sessões. O usuário pode voltar a seguir o idioma do sistema. |
@@ -231,6 +232,8 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | CA-52 | Montar bateria, uma lâmpada e, em cada circuito, um fusível, uma seccionadora, um fusível seccionável, um disjuntor e um disjuntor-motor, todos de um polo. Simular, acionar o dispositivo, perder o foco da janela e acioná-lo de novo. | Com o fusível, a lâmpada começa acesa, apaga ao atuar e acende ao acionar de novo. Com os outros, começa apagada e acende ao acionar. O desenho mostra a posição por forma, o fusível queimado aparece com a linha interrompida, e o leitor de tela diz íntegro, queimado, ligado, desligado, aberto ou fechado. |
 | CA-53 | Montar uma fonte, uma lâmpada e, em cada circuito, um interruptor manual, um fim de curso ou um detector de dois fios (termostato, vacuostato, pressostato, magnético, capacitivo, indutivo ou barreira fotoelétrica), NA ou NF. Simular, acionar o dispositivo, perder o foco da janela e acioná-lo de novo. | Os NA começam com a lâmpada apagada e acendem ao acionar. Os NF fazem o inverso. A posição se mantém ao perder o foco e volta ao acionar de novo. O detector acionado aparece como detectado, e o leitor de tela diz detectado ou não detectado. |
 | CA-54 | Selecionar a bobina K1 e depois um detector indutivo. | Para K1, o painel mostra "Em revisão", o identificador `coil.relay`, a norma IEC 60617, a referência anterior 07-15-01 e o identificador oficial pendente. Para o detector, mostra "Rascunho, sem referência" e nenhuma referência anterior. |
+| CA-55 | Montar dois polos `+` e um `−`, um botão NA com uma lâmpada, um resistor e um emissor fotoelétrico, cada carga em um ramo. Simular e pressionar o botão. Depois, juntar uma fonte de dois polos; tirar o `−`; ligar os polos entre si; e pôr o resistor em série com a lâmpada. | Os dois `+` são o mesmo ponto: o resistor tem corrente e o emissor emite desde a partida, e a lâmpada acende só com o botão. Com a fonte junto, a simulação é recusada com `multiple_sources`; sem o `−`, com `missing_source`. Os polos ligados dão curto, e o resistor em série encerra a simulação como ligação em série. O desenho e o leitor de tela dizem com corrente e emitindo, e a linha de comando e o MCP trazem `conducting` e `emitting`. |
+| CA-56 | Montar fonte, lâmpada e um disjuntor, um disjuntor-motor ou um fusível seccionável. Simular, ligar o dispositivo, dispará-lo com Shift+clique ou Shift+Espaço, perder o foco da janela e acioná-lo duas vezes. | Disparado, o dispositivo abre, a lâmpada apaga, e o desenho e o leitor de tela dizem disparado, ou queimado no fusível seccionável. O disparo se mantém ao perder o foco. O primeiro acionamento rearma e o deixa aberto, e o segundo o fecha. Enquanto disparado, o MCP o traz em `tripped`. |
 
 ### Rastreabilidade
 
@@ -241,9 +244,9 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | RF-03 | CA-03, CA-19 |
 | RF-04 | CA-04, CA-18, CA-24, CA-54 |
 | RF-05 | CA-03, CA-04, CA-24 |
-| RF-06 | CA-04, CA-07, CA-26 |
-| RF-07 | CA-01, CA-02, CA-08, CA-09, CA-17, CA-23, CA-50, CA-51, CA-52, CA-53 |
-| RF-08 | CA-05, CA-10, CA-25 |
+| RF-06 | CA-04, CA-07, CA-26, CA-55 |
+| RF-07 | CA-01, CA-02, CA-08, CA-09, CA-17, CA-23, CA-50, CA-51, CA-52, CA-53, CA-56 |
+| RF-08 | CA-05, CA-10, CA-25, CA-55, CA-56 |
 | RF-09 | CA-11, CA-19 |
 | RF-10 | CA-12, CA-21 |
 | RF-11 | CA-14, CA-15, CA-16 |

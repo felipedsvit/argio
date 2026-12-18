@@ -119,6 +119,43 @@ fn ca_31_exit_code_should_separate_circuit_problems_from_failures() {
     assert_eq!(contents(), before);
 }
 
+/// Os polos avulsos passam pelo arranjo automático, e as cargas novas saem em listas próprias.
+#[test]
+fn ca_55_single_poles_should_supply_the_resistor_and_the_emitter_in_json() {
+    let folder = Folder::new();
+    let operations = json!([
+        { "op": "insert", "type": "source.dc.plus", "label": "P1" },
+        { "op": "insert", "type": "source.dc.plus", "label": "P2" },
+        { "op": "insert", "type": "source.dc.minus", "label": "N1" },
+        { "op": "insert", "type": "button.momentary.no", "label": "S1" },
+        { "op": "insert", "type": "lamp.pilot", "label": "H1" },
+        { "op": "insert", "type": "power.resistor.i", "label": "R1" },
+        { "op": "insert", "type": "detector.photo.emitter", "label": "B1" },
+        { "op": "connect", "from": "P1.+", "to": "S1.1" },
+        { "op": "connect", "from": "S1.2", "to": "H1.X1" },
+        { "op": "connect", "from": "H1.X2", "to": "N1.-" },
+        { "op": "connect", "from": "P2.+", "to": "R1.1" },
+        { "op": "connect", "from": "R1.2", "to": "N1.-" },
+        { "op": "connect", "from": "P2.+", "to": "B1.BN" },
+        { "op": "connect", "from": "B1.BU", "to": "N1.-" },
+    ]);
+    let arguments = ["edit", "polos.aio", "--create", "--ops", "-"];
+    let (code, changed) = folder.json(&arguments, &operations.to_string());
+    assert_eq!((code, &changed["ready"]), (0, &json!(true)), "{changed}");
+    let (code, result) = folder.json(&["simulate", "polos.aio", "S1"], "");
+    assert_eq!(code, 0, "{result}");
+    let states = result["states"].as_array().unwrap();
+    assert_eq!(
+        (&states[0]["conducting"], &states[0]["emitting"]),
+        (&json!(["R1"]), &json!(["B1"]))
+    );
+    assert_eq!((&states[0]["lit"], &states[1]["lit"]), (&json!([]), &json!(["H1"])));
+    assert!(states[0].get("tripped").is_none(), "lista vazia omitida");
+    let output = folder.run(&["simulate", "polos.aio", "S1"], "");
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("conducting R1") && text.contains("emitting   B1"), "{text}");
+}
+
 #[test]
 fn refused_edit_should_leave_the_file_unchanged() {
     let folder = Folder::new();

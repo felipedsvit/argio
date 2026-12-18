@@ -3,7 +3,7 @@ use crate::editor::{Batch, Edit, EditError, Editor, Selection};
 use crate::files::{Expected, ProjectFile, Saved};
 use crate::history::Revision;
 use crate::simulation::{Held, Simulation};
-use argio_catalog::{CheckedDocument, ElectricalRole, find};
+use argio_catalog::{Actuator, CheckedDocument, ElectricalRole, find};
 use argio_domain::{Change, ComponentId};
 use argio_simulation::{Halt, compile};
 use std::fmt;
@@ -175,6 +175,12 @@ impl<F: FnMut() -> Uuid> Project<F> {
                 self.require_buttons([id])?;
                 self.act(|held| held.toggle_lock(id))?;
             }
+            Action::Trip(id) => {
+                self.require_buttons([id])?;
+                if self.trips(id) {
+                    self.act(|held| held.trip(id))?;
+                }
+            }
             Action::ReleaseUnlocked => self.act(Held::release_unlocked)?,
             Action::Hold(buttons) => {
                 self.require_buttons(buttons)?;
@@ -193,9 +199,26 @@ impl<F: FnMut() -> Uuid> Project<F> {
     }
 
     fn retains(&self, id: &ComponentId) -> bool {
+        matches!(self.actuator(id), Some(actuator) if actuator.retains())
+    }
+
+    fn trips(&self, id: &ComponentId) -> bool {
+        matches!(self.actuator(id), Some(actuator) if actuator.trips())
+    }
+
+    fn actuator(&self, id: &ComponentId) -> Option<Actuator> {
         let component = self.editor.document().document().components().get(id);
-        let role = component.and_then(|component| find(&component.kind)).map(|found| found.role);
-        matches!(role, Some(ElectricalRole::Button { actuator, .. }) if actuator.retains())
+        match component.and_then(|component| find(&component.kind))?.role {
+            ElectricalRole::Button { actuator, .. } => Some(actuator),
+            ElectricalRole::Source { .. }
+            | ElectricalRole::Pole { .. }
+            | ElectricalRole::Contact { .. }
+            | ElectricalRole::Coil { .. }
+            | ElectricalRole::Lamp { .. }
+            | ElectricalRole::Sounder { .. }
+            | ElectricalRole::Resistor { .. }
+            | ElectricalRole::Emitter { .. } => None,
+        }
     }
 
     fn require_stopped(&self) -> Result<(), ActionError> {

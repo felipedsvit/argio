@@ -108,11 +108,16 @@ impl<F: FnMut() -> Uuid> Draft<'_, F> {
         for (id, component) in &components {
             let Some(definition) = find(&component.kind) else { continue };
             let mut ends = [(0, (0, 0)); 2];
+            let mut filled = 0;
             for (slot, (name, at)) in ends.iter_mut().zip(terminals(component)) {
                 let end = Endpoint::Terminal((*id).clone(), name.try_into()?);
                 let count = numbers.len();
                 // Renumera pela ordem dos rótulos, para não depender dos identificadores.
                 *slot = (*numbers.entry(nets.get(&end)).or_insert(count), at);
+                filled += 1;
+            }
+            if filled == 1 {
+                ends[1] = ends[0];
             }
             let fixed = (!moved.contains(*id))
                 .then(|| ((component.at.x(), component.at.y()), ends.map(|(_, at)| at)));

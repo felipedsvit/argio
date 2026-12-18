@@ -234,8 +234,10 @@ pub fn tools(scope: Scope) -> Vec<Tool> {
             false,
             "Change the drawing. Operations are applied in order as a single undo step, or none of \
              them. Send inserts and connections together, without positions: components are placed \
-             and wires are routed automatically. A command circuit needs one source; each coil, \
-             lamp and sounder must be connected to both poles on its own, never in series with another. \
+             and wires are routed automatically. A command circuit needs one source: a two-pole \
+             one, or single poles, where every + is the same point and every - another. Each \
+             load (coil, lamp, sounder, resistor, emitter) must be connected to both poles on its \
+             own, never in series with another. \
              Example: {\"version\": \"...\", \"operations\": [{\"op\": \"insert\", \"type\": \
              \"button.momentary.no\", \"label\": \"S1\"}, {\"op\": \"connect\", \"from\": \
              \"G1.+\", \"to\": \"S1.1\"}]}",

@@ -1,6 +1,6 @@
 use crate::network::Nets;
 use crate::{Blocker, Warning};
-use argio_catalog::{CheckedDocument, ContactState, ElectricalRole};
+use argio_catalog::{CheckedDocument, ContactState, ElectricalRole, Polarity};
 use argio_domain::{ComponentId, Document, Endpoint, JunctionId, Label};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -60,11 +60,14 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
         .enumerate()
         .map(|(i, (id, ..))| (id, i))
         .collect();
-    let (mut poles, mut switches, mut loads) = (None, vec![], vec![]);
+    let (mut positive, mut negative, mut switches, mut loads) = (None, None, vec![], vec![]);
     for (id, component, role) in document.roles() {
-        let [a, b] = role.terminals().map(|t| net_of[&(id, t)]);
+        let mut ends = role.terminals().map(|t| net_of[&(id, t)]);
+        let (a, b) = (ends.next().unwrap_or_default(), ends.next().unwrap_or_default());
         match role {
-            ElectricalRole::Source { .. } => poles = Some((a, b)),
+            ElectricalRole::Source { .. } => (positive, negative) = (Some(a), Some(b)),
+            ElectricalRole::Pole { polarity: Polarity::Positive, .. } => positive = Some(a),
+            ElectricalRole::Pole { polarity: Polarity::Negative, .. } => negative = Some(a),
             ElectricalRole::Contact { rest, .. } => {
                 if let Some(&coil) = component.coil.as_ref().and_then(|c| coils.get(c)) {
                     let driver = Driver::Coil(coil);
@@ -81,12 +84,14 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
             }
             ElectricalRole::Coil { .. }
             | ElectricalRole::Lamp { .. }
-            | ElectricalRole::Sounder { .. } => {
+            | ElectricalRole::Sounder { .. }
+            | ElectricalRole::Resistor { .. }
+            | ElectricalRole::Emitter { .. } => {
                 loads.push(Load { id: id.clone(), nets: (a, b), coil: coils.get(id).copied() });
             }
         }
     }
-    let Some(poles) = poles else { return Err(vec![Blocker::MissingSource]) };
+    let Some(poles) = positive.zip(negative) else { return Err(vec![Blocker::MissingSource]) };
     Ok(Circuit {
         nets,
         poles,
@@ -99,15 +104,33 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
 
 fn blockers(document: &CheckedDocument) -> Vec<Blocker> {
     let mut found = Vec::new();
-    let sources: Vec<_> = document
+    // Uma fonte de dois polos, ou polos avulsos dos dois sinais, mas não as duas formas.
+    let (mut sources, mut signs) = (0, [false; 2]);
+    let supplies: Vec<_> = document
         .roles()
-        .filter(|(.., role)| matches!(role, ElectricalRole::Source { .. }))
+        .filter(|(.., role)| match role {
+            ElectricalRole::Source { .. } => {
+                sources += 1;
+                true
+            }
+            ElectricalRole::Pole { polarity, .. } => {
+                signs[usize::from(*polarity == Polarity::Negative)] = true;
+                true
+            }
+            ElectricalRole::Contact { .. }
+            | ElectricalRole::Button { .. }
+            | ElectricalRole::Coil { .. }
+            | ElectricalRole::Lamp { .. }
+            | ElectricalRole::Sounder { .. }
+            | ElectricalRole::Resistor { .. }
+            | ElectricalRole::Emitter { .. } => false,
+        })
         .map(|(id, ..)| id.clone())
         .collect();
-    match sources.len() {
-        0 => found.push(Blocker::MissingSource),
-        1 => {}
-        _ => found.push(Blocker::MultipleSources(sources)),
+    if sources == 0 && signs != [true; 2] {
+        found.push(Blocker::MissingSource);
+    } else if supplies.len() > 1 && sources > 0 {
+        found.push(Blocker::MultipleSources(supplies));
     }
     let mut labels: BTreeMap<&Label, Vec<ComponentId>> = BTreeMap::new();
     for (id, component) in document.document().components() {
@@ -165,7 +188,7 @@ fn nets(document: &CheckedDocument) -> (u32, NetOf<'_>) {
     let mut junctions: BTreeMap<&JunctionId, u32> = BTreeMap::new();
     let mut nodes = 0..;
     for (id, _, role) in document.roles() {
-        terminals.extend(role.terminals().into_iter().map(|t| (id, t)).zip(&mut nodes));
+        terminals.extend(role.terminals().map(|t| (id, t)).zip(&mut nodes));
     }
     junctions.extend(document.document().junctions().keys().zip(&mut nodes));
     let mut sets = Nets::new(nodes.start);
@@ -175,6 +198,17 @@ fn nets(document: &CheckedDocument) -> (u32, NetOf<'_>) {
     };
     for wire in document.document().wires().values() {
         sets.union(node(&wire.from), node(&wire.to));
+    }
+    // Os polos avulsos de mesmo sinal são o mesmo ponto da fonte.
+    let mut first: [Option<u32>; 2] = [None, None];
+    for (id, _, role) in document.roles() {
+        if let ElectricalRole::Pole { terminal, polarity } = role {
+            let at = terminals[&(id, terminal)];
+            match &mut first[usize::from(polarity == Polarity::Negative)] {
+                Some(other) => sets.union(*other, at),
+                empty @ None => *empty = Some(at),
+            }
+        }
     }
     let mut dense: BTreeMap<u32, u32> = BTreeMap::new();
     let mut count = 0;

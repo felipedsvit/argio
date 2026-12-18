@@ -11,9 +11,10 @@ pub trait Text {
 impl Text for Vec<Kind> {
     fn text(&self) -> String {
         let mut out = String::new();
-        for Kind { key, role, terminals: [a, b], rest } in self {
+        for Kind { key, role, terminals, rest } in self {
             let rest = rest.map(|rest| format!("  {rest} at rest")).unwrap_or_default();
-            line(&mut out, format_args!("{key:<22} {role:<8} {a}, {b}{rest}"));
+            let terminals = terminals.join(", ");
+            line(&mut out, format_args!("{key:<22} {role:<8} {terminals}{rest}"));
         }
         out
     }
@@ -70,6 +71,16 @@ impl Text for Simulated {
             ] {
                 let list = if list.is_empty() { "-".to_owned() } else { list.join(", ") };
                 line(&mut out, format_args!("   {name:<10} {list}"));
+            }
+            // Só aparecem quando há o que mostrar, como no JSON.
+            for (name, list) in [
+                ("conducting", &state.conducting),
+                ("emitting", &state.emitting),
+                ("tripped", &state.tripped),
+            ] {
+                if !list.is_empty() {
+                    line(&mut out, format_args!("   {name:<10} {}", list.join(", ")));
+                }
             }
         }
         problems(&mut out, "error", &self.problems);

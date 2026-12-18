@@ -193,7 +193,7 @@ messages! {
         show_all simulate stop simulating
         components wire junction properties nothing_selected label coil no_coil
         unlinked energized lit locked
-        drawing open_state closed pressed released not_energized unlit sounding silent actuated at_rest blown intact switched_on switched_off detected undetected
+        drawing open_state closed pressed released not_energized unlit sounding silent actuated at_rest blown intact switched_on switched_off detected undetected conducting not_conducting emitting not_emitting tripped
         symbol_heading iec_60617 status_draft status_review status_verified pending none_given
         unconnected a_junction a_wire nothing_here simulation_started simulation_stopped
         menu_bar status_bar problem_list

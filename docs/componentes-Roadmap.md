@@ -2,7 +2,7 @@
 
 Controle do que já existe e do que falta do [catálogo](componentes.md). O catálogo diz **quais** componentes o ArgIO quer ter; este arquivo diz **em que situação** cada um está. O que entra na primeira versão continua definido pelo [PRD](PRD.md#escopo-da-primeira-versão): este roadmap não cria requisito nem promete prazo.
 
-Os símbolos da fonte CC, da bateria, do fim de curso, dos detectores, da sirene e da cigarra são desenho próprio, sem referência normativa; os demais seguem a numeração anterior da UNE-EN 60617. Nenhum foi conferido com a base oficial atual da IEC 60617; o painel de propriedades mostra a situação de cada um.
+Os símbolos da fonte CC, da bateria, dos polos avulsos, do resistor, do fim de curso, dos detectores, do emissor, da sirene e da cigarra são desenho próprio, sem referência normativa; os demais seguem a numeração anterior da UNE-EN 60617. Nenhum foi conferido com a base oficial atual da IEC 60617; o painel de propriedades mostra a situação de cada um.
 
 Nas linhas `Implementado` e `Parcial`, chave e terminais são os do código ([definitions.rs](../crates/argio-catalog/src/definitions.rs)). Nas demais, chave, terminais e propriedades são **propostas**: o catálogo só traz nomes. A numeração de terminais segue a prática IEC e precisa ser confirmada antes de implementar cada tipo.
 
@@ -10,7 +10,7 @@ Nas linhas `Implementado` e `Parcial`, chave e terminais são os do código ([de
 
 **79 componentes e 188 variações** acompanhados, nas categorias 1 a 11 e 19. As ferramentas de desenho ficam fora.
 
-Situação das variações: **29** `Implementado`, **17** `Parcial`, **109** `Proposto`, **5** `A definir`, **28** `Adiado`. O programa tem **36 tipos**, todos com dois terminais; além deles, fios e junções.
+Situação das variações: **35** `Implementado`, **16** `Parcial`, **106** `Proposto`, **3** `A definir`, **28** `Adiado`. O programa tem **40 tipos**: os polos avulsos têm um terminal, e os demais, dois. Além deles, fios e junções.
 
 **Adiadas** — As categorias 12 a 18 não são acompanhadas por enquanto: 12 Lógica, 13 Ladder, 14 GRAFCET, 15 Entrada/Saída e 16 Atuadores pneumáticos (39 componentes e 55 variações no catálogo), e 17 e 18, Símbolos 2D e 3D, que são formas de representar.
 
@@ -18,26 +18,26 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 
 | # | Categoria | Componentes | Variações | Implementado | Parcial | Adiado |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| 1 | Alimentações | 7 | 19 | 2 | 0 | 4 |
-| 2 | Fusíveis, Seccionadoras | 3 | 15 | 2 | 1 | 0 |
-| 3 | Disjuntores | 5 | 15 | 0 | 2 | 0 |
+| 1 | Alimentações | 7 | 19 | 4 | 0 | 4 |
+| 2 | Fusíveis, Seccionadoras | 3 | 15 | 3 | 0 | 0 |
+| 3 | Disjuntores | 5 | 15 | 2 | 0 | 0 |
 | 4 | Contatores, Interruptores | 3 | 9 | 1 | 0 | 1 |
 | 5 | Motores | 12 | 12 | 0 | 0 | 0 |
-| 6 | Potência | 8 | 14 | 0 | 0 | 11 |
+| 6 | Potência | 8 | 14 | 0 | 1 | 11 |
 | 7 | Contatos | 4 | 16 | 2 | 0 | 0 |
 | 8 | Acionamentos | 5 | 20 | 10 | 0 | 0 |
-| 9 | Detectores | 7 | 31 | 8 | 6 | 0 |
-| 10 | Bobinas, Sinalizações | 8 | 10 | 3 | 3 | 1 |
+| 9 | Detectores | 7 | 31 | 8 | 7 | 0 |
+| 10 | Bobinas, Sinalizações | 8 | 10 | 4 | 3 | 1 |
 | 11 | Relés eletrônicos | 11 | 11 | 0 | 0 | 11 |
 | 19 | Cabos e Conexões | 6 | 16 | 1 | 5 | 0 |
-| | **Total** | **79** | **188** | **29** | **17** | **28** |
+| | **Total** | **79** | **188** | **35** | **16** | **28** |
 
 ### Regra de contagem e pontos a confirmar
 
 - **Componente** é um nome do catálogo. **Variação** é cada combinação que se pode escolher (polos, NA/NF, entradas, cor).
 - **Detectores** — O catálogo lista "NA/NF, 2 fios, 3 fios NPN/PNP" sem dizer como se combinam. Termostato, vacuostato e pressostato foram contados como NA e NF; magnético, capacitivo, indutivo e o receptor da barreira, nas seis combinações.
 - **Dispositivo diferencial** — A lista termina em reticências. Foram contados IN e IIIN.
-- **Possíveis duplicados** — Contato auxiliar (categorias 7 e 8), controlador de motor de passo (6 e 11), e bobina de contator/relé com a monoestável. Estão contados como o catálogo lista.
+- **Possíveis duplicados** — Contato auxiliar (categorias 7 e 8), controlador de motor de passo (6 e 11), e bobina de contator/relé com a monoestável. Estão contados como o catálogo lista. A bobina de contator/relé usa o mesmo tipo da monoestável, `coil.relay`.
 
 ### Situações
 
@@ -63,7 +63,7 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 | Bobina vinculada | `Component::coil` | sim | referência pelo rótulo |
 | Rótulo, posição, rotação | `Component` | não | sim |
 
-Não há parâmetro elétrico (tensão, corrente, tempo, cor): `params`, no [formato v5](formato/aio-v5.schema.json), é sempre vazio.
+Não há parâmetro elétrico (tensão, corrente, tempo, cor): `params`, no [formato v6](formato/aio-v6.schema.json), é sempre vazio.
 
 ### Perfis
 
@@ -89,7 +89,7 @@ O que o programa precisa ganhar antes de cada variação. Uma linha pode ter mai
 | Código | O que falta |
 | --- | --- |
 | `—` | Nada no motor. Falta definição, símbolo, traduções e versão do formato. |
-| `T` | Mais de dois terminais. Hoje `ElectricalRole::terminals` devolve exatamente dois, e a posição deles é fixa. |
+| `T` | Mais de dois terminais. Hoje `ElectricalRole::terminals` devolve no máximo dois, e a posição deles é fixa. |
 | `P` | Papel elétrico novo (comportamento que o motor não tem). |
 | `TEMPO` | Tempo na simulação. |
 | `AC` | Corrente alternada, fases e mais de uma fonte ou condutor. |
@@ -104,8 +104,8 @@ Ordem sugerida, do que exige menos ao que exige mais. Cada família nova precisa
 
 | Onda | Conteúdo | Resolve |
 | ---: | --- | --- |
-| 1 | Bateria, sirene e cigarra (feito). O resistor ficou para depois: o motor aceita uma carga por caminho, e em série com outra ele encerra a simulação | `—` |
-| 2 | Papéis novos com dois terminais: interruptor, cogumelo, fim de curso, detectores de 2 fios | `P` |
+| 1 | Bateria, sirene, cigarra e resistor (feito). O motor aceita uma carga por caminho: o resistor em série com outra carga encerra a simulação | `—` |
+| 2 | Papéis novos (feito): interruptor, cogumelo, proteções com disparo, fim de curso, detectores de 2 fios, emissor fotoelétrico e polos avulsos | `P` |
 | 3 | Mais de dois terminais: NA+NF, comutado, contator, bornes, detectores de 3 fios | `T` |
 | 4 | Parâmetros: cores e identificação de fios | `COR` |
 | 5 | Tempo: contatos temporizados | `TEMPO` |
@@ -131,15 +131,15 @@ Perfil: FONTE.
 | C01-07 | Alimentação | L1+L2+L3+PE | `source.ac.3lpe` | L1, L2, L3, PE | fases presentes: L1, L2, L3, PE | 4 saída(s) nomeada(s) | AC, T | Proposto |
 | C01-08 | Alimentação | L1+L2+L3+N | `source.ac.3ln` | L1, L2, L3, N | fases presentes: L1, L2, L3, N | 4 saída(s) nomeada(s) | AC, T | Proposto |
 | C01-09 | Alimentação | L1+L2+L3+N+PE | `source.ac.3lnpe` | L1, L2, L3, N, PE | fases presentes: L1, L2, L3, N, PE | 5 saída(s) nomeada(s) | AC, T | Proposto |
-| C01-10 | Alimentação | + | `source.dc.plus` | + | polo positivo | 1 saída | P | Proposto |
-| C01-11 | Alimentação | − | `source.dc.minus` | − | polo de retorno | 1 saída | P | Proposto |
-| C01-12 | Alimentação | +− | `source.dc2` | +, - | fonte ideal; exatamente uma por circuito | prefixo G | — | Implementado |
+| C01-10 | Alimentação | + | `source.dc.plus` | + | polo positivo; todos os `+` são o mesmo ponto; não se mistura com fonte de dois polos | 1 terminal, em baixo; prefixo G | P | Implementado |
+| C01-11 | Alimentação | − | `source.dc.minus` | - | polo de retorno; todos os `−` são o mesmo ponto; não se mistura com fonte de dois polos | 1 terminal, em baixo; prefixo G | P | Implementado |
+| C01-12 | Alimentação | +− | `source.dc2` | +, - | fonte ideal; exatamente uma por circuito, sem polos avulsos | prefixo G | — | Implementado |
 | C01-13 | Transformador | Transformador | `supply.transformer` | L1, N1, L2, N2 (a definir) | isolação e saída alimentada se a entrada estiver | relação no rótulo | AC, T | A definir |
 | C01-14 | Diodo | Diodo | `power.diode` | A, K | conduz num só sentido | orientação do símbolo importa | P | Adiado |
 | C01-15 | Retificador | Retificador | `supply.rectifier` | L, N, +, − | saída CC com entrada CA | símbolo de ponte | AC, T | Adiado |
 | C01-16 | Fonte de alimentação | I | `supply.psu.1ph` | L, N, +, − | saída CC se houver L e N | tensão de saída no rótulo | AC, T | Adiado |
 | C01-17 | Fonte de alimentação | III | `supply.psu.3ph` | L1, L2, L3, +, − | saída CC se houver as três fases | tensão de saída no rótulo | AC, T | Adiado |
-| C01-18 | Bateria | Bateria | `source.battery` | +, - | fonte ideal, como `source.dc2`; exatamente uma fonte por circuito | duas células; prefixo G | — | Implementado |
+| C01-18 | Bateria | Bateria | `source.battery` | +, - | fonte ideal, como `source.dc2`; exatamente uma fonte por circuito, sem polos avulsos | duas células; prefixo G | — | Implementado |
 | C01-19 | Tomada | Tomada | `supply.socket` | L, N, PE | repassa a alimentação | símbolo de tomada | AC, T | Proposto |
 
 ### 2. Fusíveis, Seccionadoras
@@ -158,7 +158,7 @@ Perfil: PROTEÇÃO e MANOBRA.
 | C02-08 | Seccionadora | III | `switch.disconnector.iii` | 1, 2, 3, 4, 5, 6 | aberta ou fechada, mantida | 3 polo(s) | T, P | Proposto |
 | C02-09 | Seccionadora | IN | `switch.disconnector.in` | 1, 2, N, N′ | aberta ou fechada, mantida | 2 polo(s) | T, P | Proposto |
 | C02-10 | Seccionadora | IIIN | `switch.disconnector.iiin` | 1, 2, 3, 4, 5, 6, N, N′ | aberta ou fechada, mantida | 4 polo(s) | T, P | Proposto |
-| C02-11 | Fusível seccionável | I | `protection.fuse_disconnector.i` | 1, 2 | aberta em repouso; só a manobra é simulada, não a atuação do fusível | 1 polo(s) | P | Parcial |
+| C02-11 | Fusível seccionável | I | `protection.fuse_disconnector.i` | 1, 2 | aberta em repouso; manobra mantida; a pessoa indica a atuação do fusível com Shift, e o rearme a deixa aberta | 1 polo(s) | P | Implementado |
 | C02-12 | Fusível seccionável | II | `protection.fuse_disconnector.ii` | 1, 2, 3, 4 | manobra mantida e atuação do fusível | 2 polo(s) | T, P | Proposto |
 | C02-13 | Fusível seccionável | III | `protection.fuse_disconnector.iii` | 1, 2, 3, 4, 5, 6 | manobra mantida e atuação do fusível | 3 polo(s) | T, P | Proposto |
 | C02-14 | Fusível seccionável | IN | `protection.fuse_disconnector.in` | 1, 2, N, N′ | manobra mantida e atuação do fusível | 2 polo(s) | T, P | Proposto |
@@ -170,7 +170,7 @@ Perfil: PROTEÇÃO e MANOBRA.
 
 | ID | Componente | Variação | Chave | Terminais | Simulação | Esquema | Bloqueio | Situação |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| C03-01 | Disjuntor termomagnético | I | `protection.mcb.i` | 1, 2 | desligado em repouso; ligado depois de acionado. O disparo não é simulado | 1 polo(s); curva e corrente no rótulo | P | Parcial |
+| C03-01 | Disjuntor termomagnético | I | `protection.mcb.i` | 1, 2 | desligado em repouso; ligado depois de acionado; a pessoa o dispara com Shift, e o rearme o deixa desligado | 1 polo(s); curva e corrente no rótulo | P | Implementado |
 | C03-02 | Disjuntor termomagnético | II | `protection.mcb.ii` | 1, 2, 3, 4 | ligado, desligado ou disparado | 2 polo(s); curva e corrente no rótulo | T, P | Proposto |
 | C03-03 | Disjuntor termomagnético | III | `protection.mcb.iii` | 1, 2, 3, 4, 5, 6 | ligado, desligado ou disparado | 3 polo(s); curva e corrente no rótulo | T, P | Proposto |
 | C03-04 | Disjuntor termomagnético | IN | `protection.mcb.in` | 1, 2, N, N′ | ligado, desligado ou disparado | 2 polo(s); curva e corrente no rótulo | T, P | Proposto |
@@ -178,7 +178,7 @@ Perfil: PROTEÇÃO e MANOBRA.
 | C03-06 | Dispositivo diferencial residual | IN | `protection.rcd.in` | 1, 2, N, N′ | disparo simulado pela pessoa | sensibilidade no rótulo | T, P | Proposto |
 | C03-07 | Dispositivo diferencial residual | IIIN | `protection.rcd.iiin` | 1, 2, 3, 4, 5, 6, N, N′ | disparo simulado pela pessoa | sensibilidade no rótulo | T, P | Proposto |
 | C03-08 | Relé térmico | Relé térmico | `protection.overload` | 1, 2, 3, 4, 5, 6, 95, 96, 97, 98 | disparo muda 95-96 (NF) e 97-98 (NA) | elemento térmico e contatos auxiliares | T, P | A definir |
-| C03-09 | Disjuntor-motor | I | `protection.motor_breaker.i` | 1, 2 | desligado em repouso; ligado depois de acionado. O disparo não é simulado | faixa de ajuste no rótulo | P | Parcial |
+| C03-09 | Disjuntor-motor | I | `protection.motor_breaker.i` | 1, 2 | desligado em repouso; ligado depois de acionado; a pessoa o dispara com Shift, e o rearme o deixa desligado | faixa de ajuste no rótulo | P | Implementado |
 | C03-10 | Disjuntor-motor | II | `protection.motor_breaker.ii` | 1, 2, 3, 4 | ligado, desligado ou disparado | faixa de ajuste no rótulo | T, P | Proposto |
 | C03-11 | Disjuntor-motor | III | `protection.motor_breaker.iii` | 1, 2, 3, 4, 5, 6 | ligado, desligado ou disparado | faixa de ajuste no rótulo | T, P | Proposto |
 | C03-12 | Disjuntor-motor | IN | `protection.motor_breaker.in` | 1, 2, N, N′ | ligado, desligado ou disparado | faixa de ajuste no rótulo | T, P | Proposto |
@@ -227,7 +227,7 @@ Perfil: POTÊNCIA.
 
 | ID | Componente | Variação | Chave | Terminais | Simulação | Esquema | Bloqueio | Situação |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| C06-01 | Resistor | I | `power.resistor.i` | 1, 2 | carga no caminho | valor no rótulo | — | Proposto |
+| C06-01 | Resistor | I | `power.resistor.i` | 1, 2 | carga: com corrente quando sozinho entre os polos; em série com outra carga, encerra a simulação | valor no rótulo; prefixo R | — | Parcial |
 | C06-02 | Resistor | III | `power.resistor.iii` | U1, U2, V1, V2, W1, W2 | três cargas | três elementos | T, AC | Proposto |
 | C06-03 | Autotransformador | III | `power.autotransformer.iii` | L1, L2, L3, T1, T2, T3, 0 | saída reduzida | derivações | T, AC | A definir |
 | C06-04 | Soft starter | Partida eletrônica | `power.soft_starter` | L1, L2, L3, T1, T2, T3 | rampa de partida e parada | bloco com entradas e saídas | T, AC, C | Adiado |
@@ -322,7 +322,7 @@ Perfil: DETECTOR.
 | C09-22 | Detector indutivo | 3 fios NPN NF | `detector.inductive.npn.nc` | BN, BK, BU | detecta metal; saída comuta o negativo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
 | C09-23 | Detector indutivo | 3 fios PNP NA | `detector.inductive.pnp.no` | BN, BK, BU | detecta metal; saída comuta o positivo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
 | C09-24 | Detector indutivo | 3 fios PNP NF | `detector.inductive.pnp.nc` | BN, BK, BU | detecta metal; saída comuta o positivo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
-| C09-25 | Barreira fotoelétrica | Emissor | `detector.photo.emitter` | BN, BU | alimentado, emite o feixe | par com o receptor | P | A definir |
+| C09-25 | Barreira fotoelétrica | Emissor | `detector.photo.emitter` | BN, BU | carga: alimentado, emite; o feixe não comanda o receptor, em que a pessoa indica a detecção | par com o receptor não simulado; prefixo B | P | Parcial |
 | C09-26 | Barreira fotoelétrica | Receptor 2 fios NA | `detector.photo.2w.no` | 1, 2 | detecta interrupção do feixe; em série com a carga | símbolo com princípio de detecção | P | Implementado |
 | C09-27 | Barreira fotoelétrica | Receptor 2 fios NF | `detector.photo.2w.nc` | 1, 2 | detecta interrupção do feixe; em série com a carga | símbolo com princípio de detecção | P | Implementado |
 | C09-28 | Barreira fotoelétrica | Receptor 3 fios NPN NA | `detector.photo.npn.no` | BN, BK, BU | detecta interrupção do feixe; saída comuta o negativo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
@@ -336,7 +336,7 @@ Perfil: BOBINA e SINALIZAÇÃO.
 
 | ID | Componente | Variação | Chave | Terminais | Simulação | Esquema | Bloqueio | Situação |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| C10-01 | Bobina de contator/relé | Contator/relé | `coil.relay` | A1, A2 | mesmo comportamento da monoestável | possível duplicata de C10-02 | — | A definir |
+| C10-01 | Bobina de contator/relé | Contator/relé | `coil.relay` | A1, A2 | mesmo comportamento da monoestável | mesmo tipo de C10-02 | — | Implementado |
 | C10-02 | Bobina | Monoestável | `coil.relay` | A1, A2 | energizada enquanto alimentada; comanda vários contatos | prefixo K | — | Implementado |
 | C10-03 | Bobina | Biestável | `coil.latching` | A1, A2, B1, B2 | guarda o estado; define e apaga | símbolo de retenção | T, P | Proposto |
 | C10-04 | Bobina | Eletroválvula | `coil.solenoid` | A1, A2 | atua a válvula pneumática vinculada | prefixo Y; a válvula comandada está na categoria 16, adiada | P | Adiado |

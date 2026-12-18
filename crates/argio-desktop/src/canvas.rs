@@ -141,6 +141,7 @@ impl<'a> Running<'a> {
                 active: self.active.contains(id),
                 pressed: found.pressed().contains(id),
                 locked: found.locked().contains(id),
+                tripped: found.tripped().contains(id),
             },
         }
     }
@@ -823,6 +824,18 @@ fn note(
         ElectricalRole::Sounder { .. } if running && state.active => {
             Some((texts.sounding().to_owned(), false))
         }
+        ElectricalRole::Resistor { .. } if running && state.active => {
+            Some((texts.conducting().to_owned(), false))
+        }
+        ElectricalRole::Emitter { .. } if running && state.active => {
+            Some((texts.emitting().to_owned(), false))
+        }
+        ElectricalRole::Button { actuator: Actuator::Breaker, .. } if state.tripped => {
+            Some((texts.tripped().to_owned(), true))
+        }
+        ElectricalRole::Button { actuator: Actuator::FuseDisconnector, .. } if state.tripped => {
+            Some((texts.blown().to_owned(), true))
+        }
         ElectricalRole::Button { actuator: Actuator::Fuse, .. } if state.locked => {
             Some((texts.blown().to_owned(), false))
         }
@@ -845,7 +858,10 @@ fn note(
         | ElectricalRole::Coil { .. }
         | ElectricalRole::Lamp { .. }
         | ElectricalRole::Sounder { .. }
-        | ElectricalRole::Source { .. } => None,
+        | ElectricalRole::Resistor { .. }
+        | ElectricalRole::Emitter { .. }
+        | ElectricalRole::Source { .. }
+        | ElectricalRole::Pole { .. } => None,
     }
 }
 
@@ -901,6 +917,17 @@ fn is_button(component: &Component) -> bool {
     matches!(role, Some(ElectricalRole::Button { .. }))
 }
 
+/// O acionamento com Shift: dispara uma proteção que admite disparo, e trava os demais botões.
+fn alternate(document: &Document, id: ComponentId) -> Action {
+    let component = document.components().get(&id);
+    let role = component.and_then(|component| find(&component.kind)).map(|found| found.role);
+    if matches!(role, Some(ElectricalRole::Button { actuator, .. }) if actuator.trips()) {
+        Action::Trip(id)
+    } else {
+        Action::ToggleLock(id)
+    }
+}
+
 /// Solta o botão que o dispositivo mantém pressionado.
 fn held(project: &ActiveProject, origin: Origin) -> Option<Action> {
     let id = project.simulation()?.held_by(origin)?;
@@ -931,7 +958,7 @@ fn operate(
                     response.request_focus();
                     button_at(document, view, pos).map(|id| {
                         if modifiers.shift {
-                            Action::ToggleLock(id)
+                            alternate(document, id)
                         } else {
                             Action::Press(id, Origin::Pointer)
                         }
@@ -947,7 +974,7 @@ fn operate(
                     chosen.find(|id| document.components().get(*id).is_some_and(is_button));
                 chosen.cloned().map(|id| {
                     if modifiers.shift {
-                        Action::ToggleLock(id)
+                        alternate(document, id)
                     } else {
                         Action::Press(id, Origin::Keyboard)
                     }

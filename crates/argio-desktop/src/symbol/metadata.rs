@@ -63,7 +63,11 @@ pub fn metadata(kind: &TypeKey) -> Option<SymbolMetadata> {
         ContactState::Closed => reviewing(closed),
     };
     Some(match role {
-        ElectricalRole::Source { .. } | ElectricalRole::Sounder { .. } => draft(),
+        ElectricalRole::Source { .. }
+        | ElectricalRole::Pole { .. }
+        | ElectricalRole::Sounder { .. }
+        | ElectricalRole::Resistor { .. }
+        | ElectricalRole::Emitter { .. } => draft(),
         ElectricalRole::Contact { rest, .. } => by_rest(rest, "07-02-01", "07-02-03"),
         ElectricalRole::Button { rest, actuator, .. } => match actuator {
             Actuator::Push => by_rest(rest, "07-02-01, 02-13-05", "07-02-03, 02-13-05"),

@@ -8,6 +8,8 @@ use std::collections::BTreeSet;
 pub(crate) struct Held {
     origins: BTreeSet<(ComponentId, Origin)>,
     locked: BTreeSet<ComponentId>,
+    /// Proteções disparadas: abertas até serem rearmadas.
+    tripped: BTreeSet<ComponentId>,
 }
 
 impl Held {
@@ -20,10 +22,17 @@ impl Held {
         self.origins.remove(&(id.clone(), by));
     }
 
+    /// Um disparo pendente é desfeito primeiro: a proteção é rearmada e continua aberta.
     pub(crate) fn toggle_lock(&mut self, id: &ComponentId) {
-        if !self.locked.remove(id) {
+        if !self.tripped.remove(id) && !self.locked.remove(id) {
             self.locked.insert(id.clone());
         }
+    }
+
+    pub(crate) fn trip(&mut self, id: &ComponentId) {
+        self.locked.remove(id);
+        self.origins.retain(|(held, _)| held != id);
+        self.tripped.insert(id.clone());
     }
 
     pub(crate) fn release_unlocked(&mut self) {
@@ -33,6 +42,7 @@ impl Held {
     pub(crate) fn hold(&mut self, buttons: &BTreeSet<ComponentId>) {
         self.origins.clear();
         self.locked.clone_from(buttons);
+        self.tripped.retain(|id| !buttons.contains(id));
     }
 
     fn pressed(&self) -> BTreeSet<ComponentId> {
@@ -72,7 +82,7 @@ impl Simulation {
         self.number
     }
 
-    /// Bobinas energizadas e lâmpadas acesas.
+    /// Cargas alimentadas: bobinas, lâmpadas, avisos sonoros, resistores e emissores.
     pub fn active(&self) -> impl Iterator<Item = &ComponentId> {
         self.session.active()
     }
@@ -95,6 +105,11 @@ impl Simulation {
     /// Botões travados.
     pub fn locked(&self) -> &BTreeSet<ComponentId> {
         &self.held.locked
+    }
+
+    /// Proteções disparadas, ainda não rearmadas.
+    pub fn tripped(&self) -> &BTreeSet<ComponentId> {
+        &self.held.tripped
     }
 
     /// Situações suspeitas do esquema, que não impedem a simulação.

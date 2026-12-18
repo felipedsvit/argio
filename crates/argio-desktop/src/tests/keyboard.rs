@@ -617,6 +617,28 @@ fn ca_51_switch_should_toggle_with_each_press_of_the_space_bar() {
 }
 
 #[test]
+fn ca_56_breaker_should_trip_with_shift_and_the_space_bar() {
+    let mut keys = Keyboard::new(circuit_with("protection.motor_breaker.i"));
+    keys.key(Key::F5);
+    keys.select("S1");
+    let space = |keys: &mut Keyboard, modifiers: Modifiers| {
+        keys.0.harness.key_down_modifiers(modifiers, Key::Space);
+        keys.0.harness.run();
+        keys.0.harness.key_up_modifiers(modifiers, Key::Space);
+        keys.0.harness.run();
+    };
+    space(&mut keys, Modifiers::NONE);
+    assert_eq!(keys.0.active(), labels(&["H1"]));
+    space(&mut keys, Modifiers::SHIFT);
+    assert_eq!(keys.0.active(), labels(&[]));
+    assert!(keys.0.shows("disparado"));
+    space(&mut keys, Modifiers::NONE);
+    assert!(!keys.0.shows("disparado"));
+    space(&mut keys, Modifiers::NONE);
+    assert_eq!(keys.0.active(), labels(&["H1"]));
+}
+
+#[test]
 fn buttons_should_be_chosen_with_the_keyboard_during_the_simulation() {
     let mut keys = Keyboard::new(Screen::seal());
     keys.key(Key::F5);

@@ -14,6 +14,8 @@ pub struct State {
     pub pressed: bool,
     /// Botão que continua pressionado sozinho.
     pub locked: bool,
+    /// Proteção disparada, ainda não rearmada. Não muda o desenho: o texto abaixo do rótulo diz.
+    pub tripped: bool,
 }
 
 impl State {
@@ -25,13 +27,17 @@ impl State {
             }
             Some(
                 ElectricalRole::Source { .. }
+                | ElectricalRole::Pole { .. }
                 | ElectricalRole::Coil { .. }
                 | ElectricalRole::Lamp { .. }
-                | ElectricalRole::Sounder { .. },
+                | ElectricalRole::Sounder { .. }
+                | ElectricalRole::Resistor { .. }
+                | ElectricalRole::Emitter { .. },
             )
             | None => ContactState::Open,
         };
-        Self { closed: rest == ContactState::Closed, active: false, pressed: false, locked: false }
+        let closed = rest == ContactState::Closed;
+        Self { closed, active: false, pressed: false, locked: false, tripped: false }
     }
 
     /// Todas as combinações, para medir o espaço que um símbolo pode ocupar.
@@ -41,6 +47,7 @@ impl State {
             active: bits & 2 != 0,
             pressed: bits & 4 != 0,
             locked: bits & 8 != 0,
+            tripped: false,
         })
     }
 }

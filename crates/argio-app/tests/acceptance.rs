@@ -365,6 +365,93 @@ fn ca_26_each_blocker_has_its_own_diagnostic() {
     );
 }
 
+/// Cobre o motor. O desenho, as palavras e o JSON estão em `argio-desktop` e `argio-cli`.
+#[test]
+fn ca_55_single_poles_should_be_one_source_and_supply_the_new_loads() {
+    const PLUS: &str = "source.dc.plus";
+    const MINUS: &str = "source.dc.minus";
+    let circuit = schematic(
+        &[
+            ("p1", PLUS, ""),
+            ("p2", PLUS, ""),
+            ("n1", MINUS, ""),
+            ("s1", PUSH, ""),
+            ("h1", LAMP, ""),
+            ("r1", "power.resistor.i", ""),
+            ("e1", "detector.photo.emitter", ""),
+        ],
+        &[
+            "p1.+ s1.1",
+            "s1.2 h1.X1",
+            "h1.X2 n1.-",
+            "p2.+ r1.1",
+            "r1.2 n1.-",
+            "p2.+ e1.BN",
+            "e1.BU n1.-",
+        ],
+    );
+    assert_eq!(run(&circuit, &[]), active("e1 r1"));
+    assert_eq!(run(&circuit, &["s1"]), active("e1 h1 r1"));
+    assert_eq!(run(&circuit, &["s1", ""]), active("e1 r1"));
+
+    let lamp = ("h1", LAMP, "");
+    let blockers = |parts: &[Part<'_>], wires: &[&str]| compile(&schematic(parts, wires)).err();
+    assert_eq!(
+        blockers(&[("p1", PLUS, ""), ("p2", PLUS, ""), lamp], &["p1.+ h1.X1", "h1.X2 p2.+"]),
+        Some(vec![Blocker::MissingSource])
+    );
+    assert_eq!(
+        blockers(&[SOURCE, ("n1", MINUS, ""), lamp], &["v.+ h1.X1", "h1.X2 v.- n1.-"]),
+        Some(vec![Blocker::MultipleSources(ids("n1 v"))])
+    );
+    let series = schematic(
+        &[("p1", PLUS, ""), ("n1", MINUS, ""), ("r1", "power.resistor.i", ""), lamp],
+        &["p1.+ r1.1", "r1.2 h1.X1", "h1.X2 n1.-"],
+    );
+    assert_eq!(run(&series, &[]), Err(Halt::Series(ids("h1 r1"))));
+    let short = schematic(&[("p1", PLUS, ""), ("n1", MINUS, "")], &["p1.+ n1.-"]);
+    assert_eq!(run(&short, &[]), Err(Halt::Short(vec![])));
+}
+
+/// Cobre o comportamento. Shift+clique, Shift+Espaço e as palavras estão em `argio-desktop`.
+#[test]
+fn ca_56_tripped_protection_should_stay_open_until_reset() {
+    let tripped = |project: &Project<fn() -> Uuid>| {
+        let simulation = project.simulation().expect("a simulação deveria continuar");
+        simulation.tripped().iter().map(ComponentId::as_str).collect::<Vec<_>>().join(" ")
+    };
+    for kind in ["protection.mcb.i", "protection.motor_breaker.i", "protection.fuse_disconnector.i"]
+    {
+        let circuit = schematic(
+            &[SOURCE, ("q1", kind, ""), ("h1", LAMP, "")],
+            &["v.+ q1.1", "q1.2 h1.X1", "h1.X2 v.-"],
+        );
+        let once = [press("q1", Origin::Pointer), release("q1", Origin::Pointer)];
+        let mut project = perform(&circuit, &once);
+        assert_eq!(lit(&project), "h1", "{kind} ligado");
+        project.perform(&Action::Trip(cid("q1"))).unwrap();
+        assert_eq!((lit(&project), tripped(&project)), (String::new(), "q1".to_owned()), "{kind}");
+        project.perform(&Action::ReleaseUnlocked).unwrap();
+        assert_eq!(tripped(&project), "q1", "{kind} continua disparado ao perder o foco");
+        for action in &once {
+            project.perform(action).unwrap();
+        }
+        assert_eq!((lit(&project), tripped(&project)), (String::new(), String::new()), "{kind}");
+        for action in &once {
+            project.perform(action).unwrap();
+        }
+        assert_eq!(lit(&project), "h1", "{kind} ligado de novo");
+    }
+    // Um comando que não admite disparo continua como estava.
+    let circuit = schematic(
+        &[SOURCE, ("s1", "switch.maintained.no", ""), ("h1", LAMP, "")],
+        &["v.+ s1.1", "s1.2 h1.X1", "h1.X2 v.-"],
+    );
+    let mut project = perform(&circuit, &[press("s1", Origin::Pointer)]);
+    project.perform(&Action::Trip(cid("s1"))).unwrap();
+    assert_eq!((lit(&project), tripped(&project)), ("h1".to_owned(), String::new()));
+}
+
 #[test]
 fn loose_junction_should_warn_without_blocking() {
     let text = SEAL.replacen(
