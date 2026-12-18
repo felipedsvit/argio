@@ -608,3 +608,77 @@ fn ca_64_ca_65_alternating_sources_and_earth_should_be_reported_by_the_tools() {
     assert_eq!(found("supply.socket")["role"], json!("through"), "{drawn}");
     assert_eq!(found("protection.spd.iiin")["role"], json!("button"), "{drawn}");
 }
+
+#[test]
+fn ca_67_ca_68_motors_should_be_reported_with_direction_connection_and_faults() {
+    let folder = Folder::new();
+    let mut desk = folder.desk(true);
+    edit(
+        &mut desk,
+        json!([
+            insert("source.ac.3lpe", "G1"),
+            insert("motor.ac.3ph", "M1"),
+            insert("motor.ac.3ph", "M2"),
+            insert("motor.ac.3ph.star_delta", "M3"),
+            connect("G1.L1", "M1.U1"),
+            connect("G1.L2", "M1.V1"),
+            connect("G1.L3", "M1.W1"),
+            connect("G1.PE", "M1.PE"),
+            connect("G1.L1", "M2.U1"),
+            connect("G1.L3", "M2.V1"),
+            connect("G1.L2", "M2.W1"),
+            connect("G1.PE", "M2.PE"),
+            connect("G1.L1", "M3.U1"),
+            connect("G1.L1", "M3.V1"),
+            connect("G1.L3", "M3.W1"),
+            connect("M3.U2", "M3.V2"),
+            connect("M3.V2", "M3.W2"),
+            connect("G1.PE", "M3.PE"),
+        ]),
+    );
+    let result = call(&mut desk, "simulate", json!({ "events": [[]] }));
+    let state = &result["states"][0];
+    assert_eq!(state["running"]["M1"]["turning"], "right", "{result}");
+    assert_eq!(state["running"]["M2"]["turning"], "left", "{result}");
+    assert_eq!(state["running"].get("M3"), None, "{result}");
+    assert_eq!(state["faults"], json!({ "M3": "repeated_phase" }), "{result}");
+    let warning = &result["warnings"][0];
+    assert_eq!(warning["code"], "motor_fault", "{result}");
+    assert_eq!(warning["elements"][0]["label"], "M3", "{result}");
+    assert_eq!(result["warnings"].as_array().unwrap().len(), 1, "{result}");
+    let drawn = call(&mut desk, "catalog", json!({}));
+    let kinds = drawn["types"].as_array().unwrap();
+    let motor = kinds.iter().find(|kind| kind["type"] == "motor.ac.3ph").unwrap();
+    assert_eq!(motor["role"], "motor", "{drawn}");
+    assert_eq!(motor["terminals"], json!(["U1", "V1", "W1", "PE"]), "{drawn}");
+}
+
+#[test]
+fn ca_67_ca_68_every_motor_fault_should_have_its_own_name_in_the_report() {
+    let folder = Folder::new();
+    let mut desk = folder.desk(true);
+    edit(
+        &mut desk,
+        json!([
+            insert("source.ac.3lnpe", "G1"),
+            insert("motor.ac.3ph", "M1"),
+            insert("motor.ac.3ph.star_delta", "M2"),
+            connect("G1.L1", "M1.U1"),
+            connect("G1.L2", "M1.V1"),
+            connect("G1.N", "M1.W1"),
+            connect("G1.PE", "M1.PE"),
+            connect("G1.L1", "M2.U1"),
+            connect("G1.L2", "M2.V1"),
+            connect("G1.L3", "M2.W1"),
+            connect("G1.PE", "M2.PE"),
+            connect("G1.L1", "M2.U2"),
+            connect("G1.L2", "M2.V2"),
+            connect("G1.L3", "M2.W2"),
+        ]),
+    );
+    // M1 tem o neutro no lugar de uma fase, e M2 tem cada enrolamento em uma fase, sem estrela nem triângulo.
+    let result = call(&mut desk, "simulate", json!({ "events": [[]] }));
+    let faults = &result["states"][0]["faults"];
+    assert_eq!(faults["M1"], "missing_phase", "{result}");
+    assert_eq!(faults["M2"], "winding", "{result}");
+}

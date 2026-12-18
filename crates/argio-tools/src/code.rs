@@ -55,6 +55,8 @@ codes! {
     LooseJunction = "loose_junction", "A junção";
     /// Uma carga tem um terminal no condutor de proteção (PE) e nunca é alimentada. É um aviso.
     EarthLoad = "earth_load", "A carga";
+    /// Um motor alimentado tem um defeito: falta ou repete fase, enrolamentos sem fechamento, ou PE sem ligação. É um aviso.
+    MotorFault = "motor_fault", "O motor";
     /// Os polos da fonte, ou dois condutores vivos da alimentação, estão ligados. Encerra a simulação.
     ShortCircuit = "short_circuit", "Os contatos e botões do caminho, se houver";
     /// Um condutor da alimentação está ligado ao condutor de proteção (PE). Encerra a simulação.

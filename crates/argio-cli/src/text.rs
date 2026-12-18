@@ -111,6 +111,14 @@ impl Text for Simulated {
                     line(&mut out, format_args!("   {name:<10} {}", list.join(", ")));
                 }
             }
+            for (label, running) in &state.running {
+                let connection = running.connection.map_or(String::new(), |c| format!(", {c}"));
+                let turning = running.turning;
+                line(&mut out, format_args!("   {:<10} {label} {turning}{connection}", "running"));
+            }
+            for (label, fault) in &state.faults {
+                line(&mut out, format_args!("   {:<10} {label} {fault}", "faults"));
+            }
             for (label, count) in &state.counts {
                 line(&mut out, format_args!("   {:<10} {label} = {count}", "counts"));
             }

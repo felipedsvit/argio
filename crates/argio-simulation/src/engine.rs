@@ -1,7 +1,7 @@
-use crate::Halt;
-use crate::compiler::{Circuit, Driver, Effect, Switch};
+use crate::compiler::{Circuit, Driver, Effect, Motor, Switch};
 use crate::network::{Nets, edges_between};
-use argio_catalog::ContactState;
+use crate::{Connection, Fault, Halt, Motion, Spin};
+use argio_catalog::{ContactState, MotorKind, NEUTRAL};
 use argio_domain::ComponentId;
 use std::collections::BTreeSet;
 
@@ -10,6 +10,7 @@ pub(crate) struct Evaluation {
     pub(crate) switches: Vec<bool>,
     pub(crate) loads: Vec<bool>,
     pub(crate) coils: Vec<bool>,
+    pub(crate) motors: Vec<Motion>,
 }
 
 /// Avalia uma configuração (ADR-004, passo 3), sem alterar o estado anterior das bobinas. `timed`
@@ -102,7 +103,7 @@ pub(crate) fn evaluate(
             Effect::Relay(coil) => next[coil] = active,
             Effect::Set(coil) => set[coil] |= active,
             Effect::Reset(coil) => reset[coil] |= active,
-            Effect::Lamp | Effect::Count(_) | Effect::Clear(_) => {}
+            Effect::Lamp | Effect::Spin | Effect::Count(_) | Effect::Clear(_) => {}
         }
     }
     for ((state, set), reset) in next.iter_mut().zip(&set).zip(&reset) {
@@ -112,7 +113,74 @@ pub(crate) fn evaluate(
             *state = true;
         }
     }
-    Ok(Evaluation { switches, loads, coils: next })
+    let motors =
+        circuit.motors.iter().map(|motor| motion(circuit, motor, &mut nets, &loads)).collect();
+    Ok(Evaluation { switches, loads, coils: next, motors })
+}
+
+/// Como o motor está, a partir das redes depois dos contatos fechados.
+///
+/// A ordem das fases em `U1`, `V1` e `W1` dá o sentido: uma ordem par de condutores, como `L1`,
+/// `L2`, `L3` ou `L2`, `L3`, `L1`, gira à direita, e uma ordem ímpar, à esquerda.
+fn motion(circuit: &Circuit, motor: &Motor, nets: &mut Nets, loads: &[bool]) -> Motion {
+    let roots: Vec<u32> = circuit.conductors.iter().map(|c| nets.find(c.net)).collect();
+    let terminal = |nets: &mut Nets, at: usize| nets.find(motor.nets[at]);
+    let live =
+        |root: u32| circuit.conductors.iter().zip(&roots).any(|(c, &r)| !c.earth && r == root);
+    // O condutor de fase da rede: o primeiro que não é neutro nem terra.
+    let phase = |root: u32| {
+        let is_phase = |(c, &r): (&crate::compiler::Conductor, &u32)| {
+            !c.earth && c.name != NEUTRAL && r == root
+        };
+        circuit.conductors.iter().zip(&roots).position(is_phase)
+    };
+    let earth = circuit.conductors.iter().zip(&roots).find(|(c, _)| c.earth).map(|(_, &r)| r);
+    // Sem PE na alimentação, o terminal PE do motor não tem a que se ligar.
+    let unearthed = |nets: &mut Nets| {
+        let last = terminal(nets, motor.nets.len() - 1);
+        earth.is_some_and(|earth| earth != last)
+    };
+    let mut motion = Motion::STOPPED;
+    match motor.kind {
+        MotorKind::Single => {
+            if motor.load.is_some_and(|load| loads[load]) {
+                motion.spin = Spin::On;
+                motion.fault = unearthed(nets).then_some(Fault::Unearthed);
+            }
+        }
+        MotorKind::Three | MotorKind::StarDelta => {
+            let lines: Vec<u32> = (0..3).map(|at| terminal(nets, at)).collect();
+            if !lines.iter().any(|&root| live(root)) {
+                return motion;
+            }
+            let phases: Vec<Option<usize>> = lines.iter().map(|&root| phase(root)).collect();
+            let [Some(u), Some(v), Some(w)] = phases[..] else {
+                motion.fault = Some(Fault::MissingPhase);
+                return motion;
+            };
+            if u == v || v == w || u == w {
+                motion.fault = Some(Fault::RepeatedPhase);
+                return motion;
+            }
+            if motor.kind == MotorKind::StarDelta {
+                let more: Vec<u32> = (3..6).map(|at| terminal(nets, at)).collect();
+                let star = more[0] == more[1] && more[1] == more[2] && phase(more[0]).is_none();
+                let delta = lines[0] == more[2] && lines[1] == more[0] && lines[2] == more[1];
+                motion.connection = if star {
+                    Some(Connection::Star)
+                } else if delta {
+                    Some(Connection::Delta)
+                } else {
+                    motion.fault = Some(Fault::Winding);
+                    return motion;
+                };
+            }
+            let inversions = [(u, v), (v, w), (u, w)].iter().filter(|(a, b)| a > b).count();
+            motion.spin = if inversions % 2 == 0 { Spin::Right } else { Spin::Left };
+            motion.fault = unearthed(nets).then_some(Fault::Unearthed);
+        }
+    }
+    motion
 }
 
 fn short_path<'a>(

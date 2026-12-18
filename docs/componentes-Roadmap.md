@@ -10,7 +10,7 @@ Nas linhas `Implementado` e `Parcial`, chave e terminais são os do código ([de
 
 **79 componentes e 200 variações** acompanhados, nas categorias 1 a 11 e 19. As ferramentas de desenho ficam fora.
 
-Situação das variações: **121** `Implementado`, **24** `Parcial`, **13** `Proposto`, **2** `A definir`, **28** `Adiado`. O programa tem **144 tipos**, com de um a dez terminais. Além deles, fios e junções.
+Situação das variações: **124** `Implementado`, **24** `Parcial`, **10** `Proposto`, **2** `A definir`, **28** `Adiado`. O programa tem **147 tipos**, com de um a dez terminais. Além deles, fios e junções.
 
 **Adiadas** — As categorias 12 a 18 não são acompanhadas por enquanto: 12 Lógica, 13 Ladder, 14 GRAFCET, 15 Entrada/Saída e 16 Atuadores pneumáticos (39 componentes e 55 variações no catálogo), e 17 e 18, Símbolos 2D e 3D, que são formas de representar.
 
@@ -22,7 +22,7 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 | 2 | Fusíveis, Seccionadoras | 3 | 15 | 15 | 0 | 0 |
 | 3 | Disjuntores | 5 | 15 | 15 | 0 | 0 |
 | 4 | Contatores, Interruptores | 3 | 9 | 8 | 0 | 1 |
-| 5 | Motores | 12 | 12 | 0 | 0 | 0 |
+| 5 | Motores | 12 | 12 | 3 | 0 | 0 |
 | 6 | Potência | 8 | 14 | 0 | 1 | 11 |
 | 7 | Contatos | 4 | 16 | 16 | 0 | 0 |
 | 8 | Acionamentos | 5 | 20 | 20 | 0 | 0 |
@@ -65,7 +65,7 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 | Tipo de condutor | `Wire::conductor` | não | cor do traço e sigla sobre o fio |
 | Rótulo, posição, rotação | `Component` | não | sim |
 
-Não há parâmetro elétrico (tensão, corrente). `params`, no [formato v12](formato/aio-v12.schema.json), tem a cor e, na bobina temporizadora, os atrasos `on_ms` e `off_ms`; o fio tem o tipo de condutor. Os dois só marcam o desenho.
+Não há parâmetro elétrico (tensão, corrente). `params`, no [formato v13](formato/aio-v13.schema.json), tem a cor e, na bobina temporizadora, os atrasos `on_ms` e `off_ms`; o fio tem o tipo de condutor. Os dois só marcam o desenho.
 
 ### Perfis
 
@@ -112,7 +112,7 @@ Ordem sugerida, do que exige menos ao que exige mais. Cada família nova precisa
 | 4 | Parâmetros (feito): cor do sinalizador e tipo de condutor do fio. O motor não usa nenhum dos dois | `COR` |
 | 5 | Tempo: contatos temporizados (feito) | `TEMPO` |
 | 6 | Contagem: contador de pulsos (feito) | `C` |
-| 7 | Corrente alternada: fontes, tomada, PE, curtos e limitadores de sobretensão (feito); transformador, motores e o restante | `AC, M` |
+| 7 | Corrente alternada: fontes, tomada, PE, curtos e limitadores de sobretensão (feito); motores monofásico, trifásico e estrela-triângulo (feito); transformador e o restante | `AC, M` |
 
 ## Componentes por categoria
 
@@ -210,9 +210,9 @@ Perfil: MOTOR.
 
 | ID | Componente | Variação | Chave | Terminais | Simulação | Esquema | Bloqueio | Situação |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| C05-01 | Motor monofásico | Motor monofásico | `motor.ac.1ph` | U1, U2, PE | gira com L e N | M 1~ | T, AC, M | Proposto |
-| C05-02 | Motor trifásico | Motor trifásico | `motor.ac.3ph` | U1, V1, W1, PE | gira com três fases; sentido pela ordem | M 3~ | T, AC, M | Proposto |
-| C05-03 | Trifásico estrela-triângulo | Trifásico estrela-triângulo | `motor.ac.3ph.star_delta` | U1, V1, W1, U2, V2, W2, PE | estrela ou triângulo conforme as ligações | M 3~ com seis terminais | T, AC, M | Proposto |
+| C05-01 | Motor monofásico | Motor monofásico | `motor.ac.1ph` | U1, U2, PE | gira com L e N | M 1~ | T, AC, M | Implementado |
+| C05-02 | Motor trifásico | Motor trifásico | `motor.ac.3ph` | U1, V1, W1, PE | gira com três fases; sentido pela ordem | M 3~ | T, AC, M | Implementado |
+| C05-03 | Trifásico estrela-triângulo | Trifásico estrela-triângulo | `motor.ac.3ph.star_delta` | U1, V1, W1, U2, V2, W2, PE | estrela ou triângulo conforme as ligações | M 3~ com seis terminais | T, AC, M | Implementado |
 | C05-04 | Trifásico como monofásico | Trifásico como monofásico | `motor.ac.3ph.as_1ph` | U1, V1, W1, PE | gira com L, N e capacitor | M 3~ com capacitor | T, AC, M | Proposto |
 | C05-05 | Dahlander | Dahlander | `motor.ac.dahlander` | 1U, 1V, 1W, 2U, 2V, 2W, PE | uma de duas velocidades | M 3~ de polos comutáveis | T, AC, M | Proposto |
 | C05-06 | Duas velocidades | Duas velocidades | `motor.ac.two_speed` | 1U, 1V, 1W, 2U, 2V, 2W, PE | enrolamentos separados | dois enrolamentos | T, AC, M | Proposto |

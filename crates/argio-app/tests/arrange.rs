@@ -383,6 +383,29 @@ fn ca_64_alternating_sources_should_be_drawn_readably() {
     assert_readable(editor.document().document());
 }
 
+/// Motores com a alimentação trifásica, direto e pela estrela-triângulo: cada um tem até sete
+/// terminais, e a organização precisa ligá-los sem fio sobre componente.
+#[test]
+fn ca_67_motors_should_be_drawn_readably() {
+    let direct = [
+        "G1.L1 M1.U1 M2.U1",
+        "G1.L2 M1.V1 M2.V1",
+        "G1.L3 M1.W1 M2.W1",
+        "G1.PE M1.PE M2.PE",
+        "M2.U2 M2.V2 M2.W2",
+    ];
+    let parts =
+        [("G1", "source.ac.3lpe"), ("M1", "motor.ac.3ph"), ("M2", "motor.ac.3ph.star_delta")];
+    let wanted: Vec<_> = direct.iter().map(|net| (*net).to_owned()).collect();
+    let editor = build(&parts, &wanted);
+    assert_eq!(nets_of(&editor), expected(&wanted));
+    assert_readable(editor.document().document());
+    let single = ["G1.L M1.U1", "G1.N M1.U2", "G1.PE M1.PE"];
+    let editor = build(&[("G1", "source.ac.lnpe"), ("M1", "motor.ac.1ph")], &single);
+    assert_eq!(nets_of(&editor), expected(&single));
+    assert_readable(editor.document().document());
+}
+
 fn nets_of(editor: &Open) -> Nets {
     nets(editor.document().document())
 }

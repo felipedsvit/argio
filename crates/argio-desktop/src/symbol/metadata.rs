@@ -108,7 +108,7 @@ pub fn metadata(kind: &TypeKey) -> Option<SymbolMetadata> {
         },
         ElectricalRole::Coil { .. } => reviewing("07-15-01"),
         ElectricalRole::Latch { .. } => reviewing("07-15-04"),
-        ElectricalRole::Counter { .. } => draft(),
+        ElectricalRole::Counter { .. } | ElectricalRole::Motor { .. } => draft(),
         ElectricalRole::Lamp { .. } => reviewing("11-15-03"),
     })
 }

@@ -6,6 +6,6 @@ mod definitions;
 pub use checked::{CatalogError, ChangeError, CheckedDocument, check};
 pub use definitions::{
     Actuator, BATTERY, CONDUCTORS, ContactState, Definition, Detects, EARTH, ElectricalRole,
-    NEUTRAL, Path, Pin, Polarity, SIREN, ThroughSymbol, Timing, body, definitions, find, reach,
-    terminals,
+    MotorKind, NEUTRAL, Path, Pin, Polarity, SIREN, ThroughSymbol, Timing, body, definitions, find,
+    reach, terminals,
 };

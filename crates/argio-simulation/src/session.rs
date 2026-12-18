@@ -1,6 +1,6 @@
-use crate::Halt;
 use crate::compiler::{Circuit, Effect};
 use crate::engine::evaluate;
+use crate::{Halt, Motion};
 use argio_domain::ComponentId;
 use std::collections::{BTreeSet, HashMap};
 
@@ -25,6 +25,8 @@ pub struct Session {
     coils: Vec<bool>,
     timed: Vec<Timed>,
     loads: Vec<bool>,
+    /// O estado de cada motor, em [`Circuit::motors`].
+    motors: Vec<Motion>,
     switches: Vec<bool>,
     pressed: BTreeSet<ComponentId>,
     tripped: BTreeSet<ComponentId>,
@@ -52,6 +54,7 @@ impl Session {
             coils,
             timed,
             loads: vec![],
+            motors: vec![],
             switches: vec![],
             pressed: BTreeSet::new(),
             tripped: BTreeSet::new(),
@@ -123,10 +126,16 @@ impl Session {
             .loads
             .iter()
             .zip(&self.loads)
-            .filter(|(_, on)| **on)
+            .filter(|(load, on)| **on && !matches!(load.effect, Effect::Spin))
             .map(|(load, _)| &load.id)
             .collect();
         on.into_iter()
+    }
+
+    /// Os motores e como estão, em ordem de identificador: parados, girando para um lado ou para o
+    /// outro, ou com defeito. Um motor monofásico não aparece em [`Self::active`].
+    pub fn motors(&self) -> impl Iterator<Item = (&ComponentId, Motion)> {
+        self.circuit.motors.iter().zip(&self.motors).map(|(motor, &motion)| (&motor.id, motion))
     }
 
     /// Bobinas biestáveis ligadas, em ordem de identificador. Ficam ligadas até o par de desligar
@@ -162,6 +171,7 @@ impl Session {
                 self.observe();
             } else if !self.flip_due() {
                 self.loads = next.loads;
+                self.motors = next.motors;
                 self.switches = next.switches;
                 self.count();
                 return Ok(self);
@@ -185,7 +195,11 @@ impl Session {
             match load.effect {
                 Effect::Count(counter) => counting[counter] |= on,
                 Effect::Clear(counter) => clearing[counter] |= on,
-                Effect::Lamp | Effect::Relay(_) | Effect::Set(_) | Effect::Reset(_) => {}
+                Effect::Lamp
+                | Effect::Spin
+                | Effect::Relay(_)
+                | Effect::Set(_)
+                | Effect::Reset(_) => {}
             }
         }
         let inputs =

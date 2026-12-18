@@ -121,6 +121,11 @@ impl Simulation {
         self.session.counts()
     }
 
+    /// Motores e como estão, como [`Session::motors`].
+    pub fn motors(&self) -> impl Iterator<Item = (&ComponentId, argio_simulation::Motion)> {
+        self.session.motors()
+    }
+
     /// Botões pressionados, inclusive os travados.
     pub fn pressed(&self) -> &BTreeSet<ComponentId> {
         &self.pressed

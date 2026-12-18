@@ -111,6 +111,15 @@ impl Screen {
         screen
     }
 
+    /// Uma janela com a partida direta de três motores: trifásico, estrela-triângulo e monofásico.
+    fn motors() -> Self {
+        let mut screen = Self::empty();
+        let path = screen.path("motores.aio");
+        fs::write(&path, include_str!("../../../fuzz/seeds/aio-v13-motors.aio")).unwrap();
+        screen.open(path);
+        screen
+    }
+
     /// A partir daqui, a janela pode ser encontrada por assistentes.
     fn welcome_assistants(&mut self) {
         let host = Host::start(&self.path("encontro"), Arc::new(|| ())).unwrap();

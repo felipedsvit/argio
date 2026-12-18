@@ -13,7 +13,9 @@ use argio_app::model::{
     TypeKey, find, terminals,
 };
 use argio_app::workspace::ActiveProject;
-use argio_app::{Action, ActionError, Origin, Simulation, Version};
+use argio_app::{
+    Action, ActionError, Connection, Fault, Motion, Origin, Simulation, Spin, Version,
+};
 use eframe::egui::{
     Align2, Color32, CursorIcon, Event, EventFilter, FontId, Id, Key, Modifiers, MouseWheelSource,
     Painter, PointerButton, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, Visuals,
@@ -122,6 +124,7 @@ pub struct Running<'a> {
     closed: BTreeSet<&'a ComponentId>,
     latched: BTreeSet<&'a ComponentId>,
     counts: BTreeMap<&'a ComponentId, u32>,
+    motions: BTreeMap<&'a ComponentId, Motion>,
 }
 
 impl<'a> Running<'a> {
@@ -132,7 +135,8 @@ impl<'a> Running<'a> {
         let closed = closed.filter(|(_, path)| *path == 0).map(|(id, _)| id).collect();
         let latched = simulation.iter().flat_map(|found| found.latched()).collect();
         let counts = simulation.iter().flat_map(|found| found.counts()).collect();
-        Self { simulation, active, closed, latched, counts }
+        let motions = simulation.iter().flat_map(|found| found.motors()).collect();
+        Self { simulation, active, closed, latched, counts, motions }
     }
 
     pub fn is_on(&self) -> bool {
@@ -151,6 +155,7 @@ impl<'a> Running<'a> {
                 tripped: found.tripped().contains(id),
                 latched: self.latched.contains(id),
                 count: self.counts.get(id).copied().unwrap_or(0),
+                motion: self.motions.get(id).copied().unwrap_or(Motion::STOPPED),
             },
         }
     }
@@ -862,6 +867,27 @@ fn note(
     }
 }
 
+/// O que um motor faz, em palavras: o sentido, a ligação e o defeito, se houver.
+pub(crate) fn motion_text(motion: Motion, texts: Texts) -> String {
+    let spin = match motion.spin {
+        Spin::Stopped => texts.stopped(),
+        Spin::Right => texts.turning_right(),
+        Spin::Left => texts.turning_left(),
+        Spin::On => texts.turning(),
+    };
+    let connection = motion.connection.map(|found| match found {
+        Connection::Star => texts.star(),
+        Connection::Delta => texts.delta(),
+    });
+    let fault = motion.fault.map(|found| match found {
+        Fault::MissingPhase => texts.fault_missing_phase(),
+        Fault::RepeatedPhase => texts.fault_repeated_phase(),
+        Fault::Winding => texts.fault_winding(),
+        Fault::Unearthed => texts.fault_unearthed(),
+    });
+    [Some(spin), connection, fault].into_iter().flatten().collect::<Vec<_>>().join(", ")
+}
+
 fn state_note(
     document: &Document,
     component: &Component,
@@ -890,6 +916,7 @@ fn state_note(
         ElectricalRole::Counter { .. } if running => {
             Some((texts.counter_value(&state.count.to_string()), false))
         }
+        ElectricalRole::Motor { .. } if running => Some((motion_text(state.motion, texts), false)),
         ElectricalRole::Lamp { .. } if running && state.active => {
             Some((texts.lit().to_owned(), false))
         }
@@ -935,6 +962,7 @@ fn state_note(
         | ElectricalRole::Coil { .. }
         | ElectricalRole::Latch { .. }
         | ElectricalRole::Counter { .. }
+        | ElectricalRole::Motor { .. }
         | ElectricalRole::Lamp { .. }
         | ElectricalRole::Sounder { .. }
         | ElectricalRole::Resistor { .. }

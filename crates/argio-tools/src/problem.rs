@@ -4,7 +4,7 @@ use argio_app::files::{OpenError, ReadError, SaveError};
 use argio_app::model::{
     CatalogError, ChangeError, ComponentId, Document, DomainError, Endpoint, JunctionId,
 };
-use argio_app::{ActionError, Blocker, Halt, Warning};
+use argio_app::{ActionError, Blocker, Fault, Halt, Warning};
 use serde::Serialize;
 
 /// Um elemento do desenho citado em um problema.
@@ -126,6 +126,25 @@ impl Problem {
             )
             .about(document, [id]),
         }
+    }
+
+    /// Aviso de um motor alimentado que não gira como devia.
+    pub(crate) fn motor(document: &Document, id: &ComponentId, fault: Fault) -> Self {
+        let message = match fault {
+            Fault::MissingPhase => {
+                "this motor is powered but a phase terminal has no live phase, so it does not turn"
+            }
+            Fault::RepeatedPhase => {
+                "this motor is powered but two phase terminals carry the same conductor, so it does not turn"
+            }
+            Fault::Winding => {
+                "this motor is powered but neither the star nor the delta closes its windings, so it does not turn"
+            }
+            Fault::Unearthed => {
+                "this motor turns but its PE terminal is not connected to the supply earth"
+            }
+        };
+        Self::new(Code::MotorFault, message).about(document, [id])
     }
 
     pub(crate) fn halt(document: &Document, halt: &Halt) -> Self {

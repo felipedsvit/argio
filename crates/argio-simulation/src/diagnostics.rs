@@ -1,5 +1,57 @@
 use argio_domain::{ComponentId, JunctionId, Label};
 
+/// Como um motor está girando. O sentido é o da ordem das fases em `U1`, `V1` e `W1`: uma ordem
+/// e suas rotações cíclicas giram à direita, e a ordem trocada gira à esquerda.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Spin {
+    /// Parado, ou sem poder girar. Veja [`Fault`].
+    Stopped,
+    /// Gira à direita.
+    Right,
+    /// Gira à esquerda.
+    Left,
+    /// Gira, em um motor monofásico, que não tem sentido a calcular.
+    On,
+}
+
+/// Como os enrolamentos de um motor de seis terminais estão ligados.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Connection {
+    /// `U2`, `V2` e `W2` ligados entre si.
+    Star,
+    /// `U1` com `W2`, `V1` com `U2` e `W1` com `V2`.
+    Delta,
+}
+
+/// Defeito de um motor alimentado.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// Falta uma fase em `U1`, `V1` ou `W1`, ou o terminal está no neutro ou no PE. Não gira.
+    MissingPhase,
+    /// Duas das fases são o mesmo condutor. Não gira.
+    RepeatedPhase,
+    /// Alimentado, mas nem a estrela nem o triângulo fecham os enrolamentos. Não gira.
+    Winding,
+    /// A alimentação tem PE e o terminal `PE` do motor não está ligado a ele. Gira, mas avisa.
+    Unearthed,
+}
+
+/// O estado de um motor em um estado estável.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Motion {
+    /// Se gira, e para onde.
+    pub spin: Spin,
+    /// A ligação dos enrolamentos, em um motor de seis terminais que gira.
+    pub connection: Option<Connection>,
+    /// O defeito, se houver.
+    pub fault: Option<Fault>,
+}
+
+impl Motion {
+    /// Parado, sem ligação nem defeito.
+    pub const STOPPED: Self = Self { spin: Spin::Stopped, connection: None, fault: None };
+}
+
 /// Impedimento encontrado antes de iniciar a simulação.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Blocker {

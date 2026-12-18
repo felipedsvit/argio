@@ -157,6 +157,18 @@ pub enum ThroughSymbol {
     Socket,
 }
 
+/// Como um motor de corrente alternada é ligado.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MotorKind {
+    /// Monofásico: o par `U1`-`U2` alimenta o motor, como uma carga.
+    Single,
+    /// Trifásico: as fases em `U1`, `V1` e `W1`.
+    Three,
+    /// Trifásico com seis terminais: as fases em `U1`, `V1` e `W1`, e os outros três ligados em
+    /// estrela ou em triângulo.
+    StarDelta,
+}
+
 /// Quando um contato atua depois de a bobina mudar. Os atrasos são os da bobina (`coil.relay`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Timing {
@@ -272,6 +284,14 @@ pub enum ElectricalRole {
         /// O par que zera.
         clear: [&'static str; 2],
     },
+    /// Motor de corrente alternada, uma carga que gira. O sentido vem da ordem dos condutores nos
+    /// terminais de fase, e o último terminal é o `PE`.
+    Motor {
+        /// Os terminais, com a posição de cada um.
+        pins: &'static [Pin],
+        /// Como é ligado.
+        kind: MotorKind,
+    },
     /// Aviso sonoro, como sirene ou cigarra.
     Sounder {
         /// Os dois terminais.
@@ -309,6 +329,7 @@ impl ElectricalRole {
             | Self::Through { pins, .. }
             | Self::Latch { pins, .. }
             | Self::Counter { pins, .. }
+            | Self::Motor { pins, .. }
             | Self::Mains { pins } => (pins, [None, None]),
             Self::Source { positive, negative } => (&[], pair([positive, negative])),
             Self::Pole { terminal, .. } => (&[], [Some(Pin::new(terminal, 0, 2)), None]),
@@ -339,6 +360,7 @@ impl ElectricalRole {
             | Self::Coil { .. }
             | Self::Latch { .. }
             | Self::Counter { .. }
+            | Self::Motor { .. }
             | Self::Sounder { .. }
             | Self::Lamp { .. }
             | Self::Resistor { .. }
@@ -360,6 +382,7 @@ impl ElectricalRole {
             | Self::Coil { .. }
             | Self::Latch { .. }
             | Self::Counter { .. }
+            | Self::Motor { .. }
             | Self::Sounder { .. }
             | Self::Lamp { .. }
             | Self::Resistor { .. }
@@ -388,6 +411,7 @@ impl ElectricalRole {
             | Self::Coil { .. }
             | Self::Latch { .. }
             | Self::Counter { .. }
+            | Self::Motor { .. }
             | Self::Sounder { .. }
             | Self::Resistor { .. }
             | Self::Emitter { .. } => &[],
@@ -427,6 +451,7 @@ impl ElectricalRole {
             } => "X",
             Self::Coil { .. } | Self::Latch { .. } => "K",
             Self::Counter { .. } => "P",
+            Self::Motor { .. } => "M",
             Self::Lamp { .. } | Self::Sounder { .. } => "H",
             Self::Resistor { .. } => "R",
         }
@@ -624,6 +649,20 @@ const SPD_IIIN: &[Pin] = &[
 const SPD_IN_PATHS: &[Path] = paths!(Open; ("1", "PE"), ("N", "PE"));
 const SPD_IIIN_PATHS: &[Path] = paths!(Open; ("1", "PE"), ("3", "PE"), ("5", "PE"), ("N", "PE"));
 
+/// Motores: as fases em cima, o segundo grupo de enrolamentos embaixo e o PE.
+const MOTOR_1PH: &[Pin] = &[column!("U1", -1, -2), column!("U2", 1, -2), column!("PE", 0, 2)];
+const MOTOR_3PH: &[Pin] =
+    &[column!("U1", -2, -2), column!("V1", 0, -2), column!("W1", 2, -2), column!("PE", 0, 2)];
+const MOTOR_STAR_DELTA: &[Pin] = &[
+    column!("U1", -2, -2),
+    column!("V1", 0, -2),
+    column!("W1", 2, -2),
+    column!("U2", -2, 2),
+    column!("V2", 0, 2),
+    column!("W2", 2, 2),
+    column!("PE", 3, 0),
+];
+
 /// Cores do sinalizador, além da padrão.
 const LAMP_COLORS: &[&str] = &["red", "green", "amber"];
 
@@ -644,7 +683,7 @@ pub const BATTERY: &str = "source.battery";
 /// Chave da sirene, que tem símbolo diferente do da cigarra.
 pub const SIREN: &str = "signal.siren";
 
-static DEFINITIONS: [Definition; 144] = [
+static DEFINITIONS: [Definition; 147] = [
     Definition { key: "source.dc2", role: ElectricalRole::Source { positive: "+", negative: "-" } },
     Definition {
         key: "contact.aux.no",
@@ -1224,6 +1263,18 @@ static DEFINITIONS: [Definition; 144] = [
             paths: SPD_IIIN_PATHS,
             actuator: Actuator::Surge,
         },
+    },
+    Definition {
+        key: "motor.ac.1ph",
+        role: ElectricalRole::Motor { pins: MOTOR_1PH, kind: MotorKind::Single },
+    },
+    Definition {
+        key: "motor.ac.3ph",
+        role: ElectricalRole::Motor { pins: MOTOR_3PH, kind: MotorKind::Three },
+    },
+    Definition {
+        key: "motor.ac.3ph.star_delta",
+        role: ElectricalRole::Motor { pins: MOTOR_STAR_DELTA, kind: MotorKind::StarDelta },
     },
     through_size!("cable.multicore.2", Cable, 2),
     through_size!("cable.multicore.3", Cable, 3),

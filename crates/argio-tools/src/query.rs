@@ -4,7 +4,7 @@ use argio_app::editor::connections;
 use argio_app::model::{
     CheckedDocument, ComponentId, ContactState, ElectricalRole, Endpoint, Path, definitions, find,
 };
-use argio_app::{Action, ActionError, Project, Simulation};
+use argio_app::{Action, ActionError, Connection, Fault, Project, Simulation, Spin};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
@@ -50,6 +50,7 @@ pub fn catalog() -> Vec<Kind> {
         ElectricalRole::Through { .. } => "through",
         ElectricalRole::Coil { .. } | ElectricalRole::Latch { .. } => "coil",
         ElectricalRole::Counter { .. } => "signal",
+        ElectricalRole::Motor { .. } => "motor",
         ElectricalRole::Lamp { .. } => "lamp",
         ElectricalRole::Sounder { .. } => "sounder",
         ElectricalRole::Resistor { .. } => "resistor",
@@ -230,6 +231,13 @@ pub struct State {
     /// Contadores de pulsos e seu valor, por rótulo. Omitido se vazio.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub counts: BTreeMap<String, u32>,
+    /// Motores que giram, por rótulo, com o sentido. Omitido se vazio.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub running: BTreeMap<String, Running>,
+    /// Motores com defeito, por rótulo: `missing_phase`, `repeated_phase`, `winding` ou
+    /// `unearthed`. Omitido se vazio.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub faults: BTreeMap<String, &'static str>,
     /// Lâmpadas acesas.
     pub lit: Vec<String>,
     /// Sirenes e cigarras tocando.
@@ -249,6 +257,16 @@ pub struct State {
     /// Milissegundos desde o início da simulação. Omitido quando zero.
     #[serde(skip_serializing_if = "is_zero")]
     pub at_ms: u64,
+}
+
+/// Um motor que gira.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Running {
+    /// `right` ou `left`, pela ordem das fases, ou `on` em um motor monofásico.
+    pub turning: &'static str,
+    /// `star` ou `delta`, em um motor de seis terminais. Omitida nos demais.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub connection: Option<&'static str>,
 }
 
 fn is_zero(value: &u64) -> bool {
@@ -282,6 +300,34 @@ impl State {
             energized: list(&mut simulation.active().filter(is_coil)),
             latched: list(&mut simulation.latched()),
             counts: simulation.counts().map(|(id, count)| (names.of(id), count)).collect(),
+            running: simulation
+                .motors()
+                .filter_map(|(id, motion)| {
+                    let turning = match motion.spin {
+                        Spin::Stopped => return None,
+                        Spin::Right => "right",
+                        Spin::Left => "left",
+                        Spin::On => "on",
+                    };
+                    let connection = motion.connection.map(|found| match found {
+                        Connection::Star => "star",
+                        Connection::Delta => "delta",
+                    });
+                    Some((names.of(id), Running { turning, connection }))
+                })
+                .collect(),
+            faults: simulation
+                .motors()
+                .filter_map(|(id, motion)| {
+                    let fault = match motion.fault? {
+                        Fault::MissingPhase => "missing_phase",
+                        Fault::RepeatedPhase => "repeated_phase",
+                        Fault::Winding => "winding",
+                        Fault::Unearthed => "unearthed",
+                    };
+                    Some((names.of(id), fault))
+                })
+                .collect(),
             lit: list(&mut simulation.active().filter(is_lamp)),
             sounding: list(&mut simulation.active().filter(is_sounder)),
             conducting: list(&mut simulation.active().filter(is_resistor)),
@@ -371,6 +417,8 @@ fn run(
 ) -> Simulated {
     let mut project = Project::new(document.clone(), Uuid::nil);
     let mut result = Simulated { states: vec![], problems: vec![], warnings: vec![] };
+    // Um aviso por motor com defeito, mesmo que dure vários momentos.
+    let mut faulty = BTreeMap::new();
     // Cada momento é um passo: a espera e depois os botões. Um estado por passo.
     let steps = std::iter::once(vec![Action::Start]).chain(moments.iter().map(
         |(wait, pressed, tripped)| {
@@ -387,10 +435,17 @@ fn run(
         }
         if let Some(simulation) = project.simulation() {
             result.states.push(State::of(document, simulation));
+            let defects = simulation.motors().filter_map(|(id, motion)| Some((id, motion.fault?)));
+            for (id, fault) in defects {
+                faulty
+                    .entry(id.clone())
+                    .or_insert_with(|| Problem::motor(document.document(), id, fault));
+            }
             result.warnings = simulation
                 .warnings()
                 .iter()
                 .map(|warning| Problem::warning(document.document(), warning))
+                .chain(faulty.values().cloned())
                 .collect();
         }
     }

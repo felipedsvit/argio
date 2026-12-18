@@ -375,6 +375,26 @@ fn ca_62_ca_63_counter_and_latch_should_be_spoken_once_per_change() {
     assert!(heard.contains("K1 não retida"), "{heard}");
 }
 
+/// O leitor de tela diz o sentido, a ligação e o repouso dos motores, uma vez por mudança (CA-67
+/// e CA-68).
+#[test]
+fn ca_67_ca_68_motors_should_be_spoken_with_direction_and_connection() {
+    let mut screen = Screen::motors();
+    screen.press("Simular");
+    assert!(about(&screen, "M1, Motor trifásico").starts_with("parado"));
+    assert!(about(&screen, "M2, Motor trifásico estrela-triângulo").starts_with("parado"));
+    assert!(about(&screen, "M3, Motor monofásico").starts_with("gira"));
+
+    screen.request("S1, Botão NA", Action::Click);
+    let heard = screen.listen().join(" | ");
+    assert_eq!(heard.matches("M1 gira à direita").count(), 1, "{heard}");
+    assert_eq!(heard.matches("M2 gira à direita, estrela").count(), 1, "{heard}");
+    assert!(!heard.contains("M3"), "{heard}");
+    // O clique aperta e solta: com o botão solto, os motores voltam a parar.
+    assert!(about(&screen, "M1, Motor trifásico").starts_with("parado"));
+    assert!(about(&screen, "M3, Motor monofásico").starts_with("gira"));
+}
+
 /// O leitor de tela diz disparado, com corrente e emitindo (CA-55 e CA-56).
 #[test]
 fn ca_56_tripped_breaker_and_new_loads_should_be_spoken() {

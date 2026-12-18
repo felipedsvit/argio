@@ -1,6 +1,7 @@
 //! O que muda a aparência de um símbolo: o estado na simulação, o modo de desenho e as cores.
 
 use argio_app::model::{Component, ContactState, find};
+use argio_app::{Motion, Spin};
 use eframe::egui::Color32;
 
 /// Como um símbolo aparece durante a simulação. Cada estado muda a forma, além da cor.
@@ -20,6 +21,8 @@ pub struct State {
     pub latched: bool,
     /// Valor do contador de pulsos. Zero fora da simulação.
     pub count: u32,
+    /// Como o motor está. Parado fora da simulação.
+    pub motion: Motion,
 }
 
 impl State {
@@ -36,19 +39,24 @@ impl State {
             tripped: false,
             latched: false,
             count: 0,
+            motion: Motion::STOPPED,
         }
     }
 
     /// Todas as combinações, para medir o espaço que um símbolo pode ocupar.
     pub(super) fn every() -> impl Iterator<Item = Self> {
-        (0..16u8).map(|bits| Self {
-            closed: bits & 1 != 0,
-            active: bits & 2 != 0,
-            pressed: bits & 4 != 0,
-            locked: bits & 8 != 0,
-            tripped: false,
-            latched: false,
-            count: 0,
+        let turning = |spin| Motion { spin, ..Motion::STOPPED };
+        (0..16u8).flat_map(move |bits| {
+            [Spin::Stopped, Spin::Right, Spin::Left].map(|spin| Self {
+                closed: bits & 1 != 0,
+                active: bits & 2 != 0,
+                pressed: bits & 4 != 0,
+                locked: bits & 8 != 0,
+                tripped: false,
+                latched: false,
+                count: 0,
+                motion: turning(spin),
+            })
         })
     }
 }

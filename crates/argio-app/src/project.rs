@@ -234,6 +234,7 @@ impl<F: FnMut() -> Uuid> Project<F> {
             ElectricalRole::Button { actuator, .. } => Some(actuator),
             ElectricalRole::Source { .. }
             | ElectricalRole::Mains { .. }
+            | ElectricalRole::Motor { .. }
             | ElectricalRole::Pole { .. }
             | ElectricalRole::Contact { .. }
             | ElectricalRole::Block { .. }

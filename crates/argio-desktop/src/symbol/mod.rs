@@ -13,6 +13,7 @@ mod dimensions;
 mod indicators;
 mod loads;
 mod metadata;
+mod motors;
 mod pen;
 mod protection;
 mod sensors;
@@ -37,6 +38,7 @@ use contacts::{common, contacts};
 use eframe::egui::{Color32, Painter};
 use indicators::{buzzer, lamp, siren};
 use loads::{emitter, resistor};
+use motors::motor;
 use pen::Pen;
 use protection::{Column, Mark, breaker, fuse, overload, poles, surge};
 use sensors::sensor;
@@ -84,6 +86,7 @@ fn shape(pen: &Pen<'_>, definition: &Definition, state: State, active: Color32) 
         ElectricalRole::Through { pins, symbol: ThroughSymbol::Socket, .. } => socket(pen, pins),
         ElectricalRole::Through { pins, symbol, .. } => through(pen, pins, symbol),
         ElectricalRole::Mains { pins } => mains(pen, pins),
+        ElectricalRole::Motor { pins, kind } => motor(pen, pins, kind, state.motion, active),
         ElectricalRole::Coil { .. } => coil(pen, state.active, active),
         ElectricalRole::Latch { .. } => latch(pen, state.latched, active),
         ElectricalRole::Counter { .. } => counter(pen, state.active, active),

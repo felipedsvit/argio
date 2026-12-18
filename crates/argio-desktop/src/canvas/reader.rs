@@ -2,7 +2,7 @@
 //! componente e cada terminal ganha um nó próprio. O leitor age neles pelo caminho do teclado.
 
 use super::keys::stops;
-use super::{Canvas, Running, Tool, held, is_button};
+use super::{Canvas, Running, Tool, held, is_button, motion_text};
 use crate::i18n::Texts;
 use crate::symbol::State;
 use crate::view::{self, Hit, Spot, Xy, vec};
@@ -170,6 +170,7 @@ pub fn spoken(component: &Component, state: State, running: &Running, texts: Tex
         Some(ElectricalRole::Counter { .. }) if running.is_on() => {
             texts.counter_value(&state.count.to_string())
         }
+        Some(ElectricalRole::Motor { .. }) if running.is_on() => motion_text(state.motion, texts),
         Some(ElectricalRole::Lamp { .. }) if running.is_on() => {
             if state.active { texts.lit() } else { texts.unlit() }.to_owned()
         }
@@ -186,6 +187,7 @@ pub fn spoken(component: &Component, state: State, running: &Running, texts: Tex
             ElectricalRole::Coil { .. }
             | ElectricalRole::Latch { .. }
             | ElectricalRole::Counter { .. }
+            | ElectricalRole::Motor { .. }
             | ElectricalRole::Lamp { .. }
             | ElectricalRole::Sounder { .. }
             | ElectricalRole::Resistor { .. }

@@ -1,6 +1,8 @@
 use crate::network::Nets;
 use crate::{Blocker, Warning};
-use argio_catalog::{CheckedDocument, ContactState, EARTH, ElectricalRole, Polarity, Timing};
+use argio_catalog::{
+    CheckedDocument, ContactState, EARTH, ElectricalRole, MotorKind, Polarity, Timing,
+};
 use argio_domain::{ComponentId, Document, Endpoint, JunctionId, Label};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -48,6 +50,17 @@ pub(crate) enum Effect {
     Count(usize),
     /// Entrada que zera, em [`Circuit::counters`].
     Clear(usize),
+    /// Motor monofásico: só gira, e quem diz como é [`Motor`].
+    Spin,
+}
+
+/// Um motor, com a rede de cada terminal na ordem do catálogo.
+pub(crate) struct Motor {
+    pub(crate) id: ComponentId,
+    pub(crate) kind: MotorKind,
+    pub(crate) nets: Vec<u32>,
+    /// A carga do par `U1`-`U2`, em um motor monofásico.
+    pub(crate) load: Option<usize>,
 }
 
 pub(crate) struct Load {
@@ -61,6 +74,8 @@ pub(crate) struct Load {
 /// de proteção.
 #[derive(Clone, Copy)]
 pub(crate) struct Conductor {
+    /// O nome: `+` e `-` em corrente contínua, ou o do terminal da alimentação.
+    pub(crate) name: &'static str,
     pub(crate) net: u32,
     /// Se é o condutor de proteção (PE), que nunca alimenta uma carga.
     pub(crate) earth: bool,
@@ -78,6 +93,8 @@ pub struct Circuit {
     /// Se cada bobina de [`Circuit::coils`] é biestável, e por isso guarda o estado.
     pub(crate) latching: Vec<bool>,
     pub(crate) counters: Vec<ComponentId>,
+    /// Os motores, em ordem de identificador.
+    pub(crate) motors: Vec<Motor>,
     pub(crate) timers: Vec<Timer>,
     warnings: Vec<Warning>,
 }
@@ -123,6 +140,7 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
         .collect();
     let (mut positive, mut negative, mut switches, mut loads) = (None, None, vec![], vec![]);
     let mut timers = vec![];
+    let mut motors = vec![];
     let mut mains: BTreeMap<&'static str, u32> = BTreeMap::new();
     for (id, component, role) in document.roles() {
         let mut ends = role.terminals().map(|t| net_of[&(id, t)]);
@@ -185,6 +203,14 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
                     effect: Effect::Clear(counter),
                 });
             }
+            ElectricalRole::Motor { kind, .. } => {
+                let load = (kind == MotorKind::Single).then(|| {
+                    loads.push(Load { id: id.clone(), nets: (a, b), effect: Effect::Spin });
+                    loads.len() - 1
+                });
+                let nets = role.terminals().map(|t| net_of[&(id, t)]).collect();
+                motors.push(Motor { id: id.clone(), kind, nets, load });
+            }
             ElectricalRole::Lamp { .. }
             | ElectricalRole::Sounder { .. }
             | ElectricalRole::Resistor { .. }
@@ -197,9 +223,11 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
         let Some((positive, negative)) = positive.zip(negative) else {
             return Err(vec![Blocker::MissingSource]);
         };
-        [positive, negative].map(|net| Conductor { net, earth: false }).to_vec()
+        [("+", positive), ("-", negative)]
+            .map(|(name, net)| Conductor { name, net, earth: false })
+            .to_vec()
     } else {
-        mains.iter().map(|(&name, &net)| Conductor { net, earth: name == EARTH }).collect()
+        mains.iter().map(|(&name, &net)| Conductor { name, net, earth: name == EARTH }).collect()
     };
     let mut warnings = warnings(document.document());
     let earthed: BTreeSet<&ComponentId> = loads
@@ -220,6 +248,7 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
         coils: coils.into_keys().cloned().collect(),
         latching,
         counters,
+        motors,
         timers,
         warnings,
     })
@@ -254,6 +283,10 @@ fn blockers(document: &CheckedDocument) -> Vec<Blocker> {
             ElectricalRole::Pole { polarity, .. } => {
                 signs[usize::from(*polarity == Polarity::Negative)] = true;
                 true
+            }
+            ElectricalRole::Motor { .. } => {
+                alternating.push((*id).clone());
+                false
             }
             ElectricalRole::Mains { .. } => {
                 alternating.push((*id).clone());

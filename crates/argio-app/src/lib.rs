@@ -16,7 +16,7 @@ pub mod workspace;
 pub mod model {
     pub use argio_catalog::{
         Actuator, BATTERY, CONDUCTORS, CatalogError, ChangeError, CheckedDocument, ContactState,
-        Definition, Detects, EARTH, ElectricalRole, NEUTRAL, Path, Pin, Polarity, SIREN,
+        Definition, Detects, EARTH, ElectricalRole, MotorKind, NEUTRAL, Path, Pin, Polarity, SIREN,
         ThroughSymbol, Timing, body, check, definitions, find, reach, terminals,
     };
     pub use argio_domain::{
@@ -27,7 +27,7 @@ pub mod model {
 }
 
 pub use actions::{Action, ActionError, Origin};
-pub use argio_simulation::{Blocker, Halt, Warning};
+pub use argio_simulation::{Blocker, Connection, Fault, Halt, Motion, Spin, Warning};
 pub use history::Revision;
 pub use project::{Project, Version};
 pub use simulation::Simulation;

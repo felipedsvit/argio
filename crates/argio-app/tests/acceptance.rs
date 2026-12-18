@@ -15,7 +15,7 @@ use argio_catalog::{CONDUCTORS, CatalogError, ChangeError, CheckedDocument, chec
 use argio_domain::{
     Component, ComponentId, Delays, Document, DomainError, Endpoint, Point, Rotation, Wire,
 };
-use argio_simulation::{Blocker, Halt, Session, Warning, compile};
+use argio_simulation::{Blocker, Connection, Fault, Halt, Motion, Session, Spin, Warning, compile};
 use argio_storage::{ReadError, read, write};
 use std::collections::BTreeSet;
 use uuid::Uuid;
@@ -1568,4 +1568,294 @@ fn ca_65_loads_chained_through_the_earth_should_be_warned_and_not_counted_as_ser
     assert_eq!(started(&document), "");
     let warnings = compile(&document).unwrap().warnings().to_vec();
     assert_eq!(warnings, vec![Warning::EarthLoad(cid("h2")), Warning::EarthLoad(cid("h3"))]);
+}
+
+const THREE_PHASE: &str = "contactor.iii";
+
+/// O estado do motor `m1` na sessão.
+fn motion(session: &Session) -> Motion {
+    session.motors().find(|(id, _)| id.as_str() == "m1").map(|(_, motion)| motion).unwrap()
+}
+
+fn spin(spin: Spin) -> Motion {
+    Motion { spin, connection: None, fault: None }
+}
+
+fn broken(fault: Fault) -> Motion {
+    Motion { spin: Spin::Stopped, connection: None, fault: Some(fault) }
+}
+
+/// Um motor trifásico `m1`, alimentado pelos condutores dados, em `U1`, `V1` e `W1`.
+fn motor_on(source: &str, kind: &str, lines: [&str; 3], earth: &str) -> CheckedDocument {
+    let wires = [
+        format!("g.{} m1.U1", lines[0]),
+        format!("g.{} m1.V1", lines[1]),
+        format!("g.{} m1.W1", lines[2]),
+        earth.to_owned(),
+    ];
+    let wires: Vec<&str> = wires.iter().map(String::as_str).collect();
+    mains(source, &[("m1", kind, "")], &wires)
+}
+
+fn motor_started(document: &CheckedDocument) -> Motion {
+    motion(&Session::start(compile(document).unwrap()).unwrap())
+}
+
+/// Partida direta: S1 energiza K1 entre L1 e L2, e C1 liga os três polos ao motor.
+fn direct_start() -> CheckedDocument {
+    mains(
+        "source.ac.3lpe",
+        &[
+            ("s1", PUSH, ""),
+            ("k1", COIL, ""),
+            ("c1", THREE_PHASE, "k1"),
+            ("m1", "motor.ac.3ph", ""),
+        ],
+        &[
+            "g.L1 s1.1 c1.1",
+            "g.L2 c1.3 k1.A2",
+            "g.L3 c1.5",
+            "s1.2 k1.A1",
+            "c1.2 m1.U1",
+            "c1.4 m1.V1",
+            "c1.6 m1.W1",
+            "g.PE m1.PE",
+        ],
+    )
+}
+
+/// Inversão: C2 troca L2 e L3, e S2 o comanda.
+fn reversing() -> CheckedDocument {
+    mains(
+        "source.ac.3lpe",
+        &[
+            ("s1", PUSH, ""),
+            ("s2", PUSH, ""),
+            ("k1", COIL, ""),
+            ("k2", COIL, ""),
+            ("c1", THREE_PHASE, "k1"),
+            ("c2", THREE_PHASE, "k2"),
+            ("m1", "motor.ac.3ph", ""),
+        ],
+        &[
+            "g.L1 s1.1 s2.1 c1.1 c2.1",
+            "g.L2 k1.A2 k2.A2 c1.3 c2.5",
+            "g.L3 c1.5 c2.3",
+            "s1.2 k1.A1",
+            "s2.2 k2.A1",
+            "c1.2 c2.2 m1.U1",
+            "c1.4 c2.4 m1.V1",
+            "c1.6 c2.6 m1.W1",
+            "g.PE m1.PE",
+        ],
+    )
+}
+
+#[test]
+fn ca_67_direct_start_should_turn_right_while_the_button_is_held() {
+    let session = Session::start(compile(&direct_start()).unwrap()).unwrap();
+    assert_eq!(motion(&session), spin(Spin::Stopped));
+    let session = session.press(&held(&["s1"])).unwrap();
+    assert_eq!(motion(&session), spin(Spin::Right));
+    let session = session.press(&held(&[])).unwrap();
+    assert_eq!(motion(&session), spin(Spin::Stopped));
+}
+
+#[test]
+fn ca_67_every_cyclic_order_should_turn_right_and_every_swapped_order_left() {
+    let earth = "g.PE m1.PE";
+    for lines in [["L1", "L2", "L3"], ["L2", "L3", "L1"], ["L3", "L1", "L2"]] {
+        let document = motor_on("source.ac.3lpe", "motor.ac.3ph", lines, earth);
+        assert_eq!(motor_started(&document), spin(Spin::Right), "{lines:?}");
+    }
+    for lines in [["L1", "L3", "L2"], ["L3", "L2", "L1"], ["L2", "L1", "L3"]] {
+        let document = motor_on("source.ac.3lpe", "motor.ac.3ph", lines, earth);
+        assert_eq!(motor_started(&document), spin(Spin::Left), "{lines:?}");
+    }
+}
+
+#[test]
+fn ca_67_two_contactors_should_reverse_the_motor_and_together_should_short_the_phases() {
+    let session = Session::start(compile(&reversing()).unwrap()).unwrap();
+    let right = session.press(&held(&["s1"])).unwrap();
+    assert_eq!(motion(&right), spin(Spin::Right));
+    let left = right.press(&held(&["s2"])).unwrap();
+    assert_eq!(motion(&left), spin(Spin::Left));
+    let stopped = left.press(&held(&[])).unwrap();
+    assert_eq!(motion(&stopped), spin(Spin::Stopped));
+    let both = stopped.press(&held(&["s1", "s2"])).err();
+    assert_eq!(both, Some(Halt::Short(ids("c1 c2"))));
+}
+
+#[test]
+fn ca_67_a_missing_phase_should_not_turn_and_should_say_so() {
+    let document = mains(
+        "source.ac.3lpe",
+        &[("m1", "motor.ac.3ph", ""), ("b1", "terminal_block.round.2", "")],
+        &["g.L1 m1.U1", "g.L2 m1.V1", "m1.W1 b1.1 b1.2", "g.PE m1.PE"],
+    );
+    assert_eq!(motor_started(&document), broken(Fault::MissingPhase));
+    // Uma fase e o neutro não fazem as três fases: o neutro não conta.
+    let neutral = motor_on("source.ac.3lnpe", "motor.ac.3ph", ["L1", "L2", "N"], "g.PE m1.PE");
+    assert_eq!(motor_started(&neutral), broken(Fault::MissingPhase));
+}
+
+#[test]
+fn ca_67_repeated_phases_should_not_turn_and_should_say_so() {
+    let document = motor_on("source.ac.3lpe", "motor.ac.3ph", ["L1", "L2", "L2"], "g.PE m1.PE");
+    assert_eq!(motor_started(&document), broken(Fault::RepeatedPhase));
+}
+
+#[test]
+fn ca_67_a_motor_without_power_should_be_stopped_without_a_fault() {
+    let document = mains(
+        "source.ac.3lpe",
+        &[("m1", "motor.ac.3ph", ""), ("b1", "terminal_block.round.4", "")],
+        &["m1.U1 b1.1", "m1.V1 b1.2", "m1.W1 b1.3", "g.PE m1.PE b1.4"],
+    );
+    assert_eq!(motor_started(&document), spin(Spin::Stopped));
+}
+
+#[test]
+fn ca_67_a_motor_not_connected_to_the_earth_of_the_supply_should_turn_and_warn() {
+    let earthless = mains(
+        "source.ac.3lpe",
+        &[("m1", "motor.ac.3ph", ""), ("b1", "terminal_block.round.2", "")],
+        &["g.L1 m1.U1", "g.L2 m1.V1", "g.L3 m1.W1", "m1.PE b1.1 b1.2"],
+    );
+    let found = motor_started(&earthless);
+    assert_eq!((found.spin, found.fault), (Spin::Right, Some(Fault::Unearthed)));
+    let single = mains(
+        "source.ac.lnpe",
+        &[("m1", "motor.ac.1ph", ""), ("b1", "terminal_block.round.2", "")],
+        &["g.L m1.U1", "g.N m1.U2", "m1.PE b1.1 b1.2"],
+    );
+    let found = motor_started(&single);
+    assert_eq!((found.spin, found.fault), (Spin::On, Some(Fault::Unearthed)));
+    // Sem PE na alimentação, não há a que ligar o terminal, e não se avisa.
+    let without = mains(
+        "source.ac.3l",
+        &[("m1", "motor.ac.3ph", ""), ("b1", "terminal_block.round.2", "")],
+        &["g.L1 m1.U1", "g.L2 m1.V1", "g.L3 m1.W1", "m1.PE b1.1 b1.2"],
+    );
+    assert_eq!(motor_started(&without), spin(Spin::Right));
+}
+
+#[test]
+fn ca_67_single_phase_motor_should_turn_between_line_and_neutral_only() {
+    let wires = ["g.L m1.U1", "g.N m1.U2", "g.PE m1.PE"];
+    let on = mains("source.ac.lnpe", &[("m1", "motor.ac.1ph", "")], &wires);
+    let session = Session::start(compile(&on).unwrap()).unwrap();
+    assert_eq!(motion(&session), spin(Spin::On));
+    // O motor monofásico é uma carga que gira: não aparece entre as acesas.
+    assert_eq!(session.active().count(), 0);
+    let open = mains(
+        "source.ac.lnpe",
+        &[("m1", "motor.ac.1ph", ""), ("b1", "terminal_block.round.2", "")],
+        &["g.L m1.U1", "m1.U2 b1.1 b1.2", "g.PE m1.PE"],
+    );
+    assert_eq!(motor_started(&open), spin(Spin::Stopped));
+    let on_earth =
+        mains("source.ac.lnpe", &[("m1", "motor.ac.1ph", "")], &["g.L m1.U1", "g.PE m1.U2 m1.PE"]);
+    assert_eq!(motor_started(&on_earth), spin(Spin::Stopped));
+    assert_eq!(
+        compile(&on_earth).unwrap().warnings().to_vec(),
+        vec![Warning::EarthLoad(cid("m1"))]
+    );
+}
+
+/// Estrela-triângulo: C1 liga a linha, C2 fecha a estrela e C3 o triângulo.
+fn star_delta() -> CheckedDocument {
+    let buttons = [("s1", PUSH, ""), ("s2", PUSH, ""), ("s3", PUSH, "")];
+    let coils = [("k1", COIL, ""), ("k2", COIL, ""), ("k3", COIL, "")];
+    let contactors =
+        [("c1", THREE_PHASE, "k1"), ("c2", THREE_PHASE, "k2"), ("c3", THREE_PHASE, "k3")];
+    let mut parts: Vec<Part<'_>> = vec![("m1", "motor.ac.3ph.star_delta", "")];
+    parts.extend(buttons);
+    parts.extend(coils);
+    parts.extend(contactors);
+    mains(
+        "source.ac.3lpe",
+        &parts,
+        &[
+            "g.L1 s1.1 s2.1 s3.1 c1.1",
+            "g.L2 k1.A2 k2.A2 k3.A2 c1.3",
+            "g.L3 c1.5",
+            "s1.2 k1.A1",
+            "s2.2 k2.A1",
+            "s3.2 k3.A1",
+            "c1.2 c3.1 m1.U1",
+            "c1.4 c3.3 m1.V1",
+            "c1.6 c3.5 m1.W1",
+            "m1.U2 c2.1 c3.4",
+            "m1.V2 c2.3 c3.6",
+            "m1.W2 c2.5 c3.2",
+            "c2.2 c2.4 c2.6",
+            "g.PE m1.PE",
+        ],
+    )
+}
+
+#[test]
+fn ca_68_star_delta_should_turn_in_star_and_in_delta_and_not_with_the_line_alone() {
+    let session = Session::start(compile(&star_delta()).unwrap()).unwrap();
+    assert_eq!(motion(&session), spin(Spin::Stopped));
+    let line = session.press(&held(&["s1"])).unwrap();
+    assert_eq!(motion(&line), broken(Fault::Winding));
+    let star = line.press(&held(&["s1", "s2"])).unwrap();
+    let wanted =
+        |connection| Motion { spin: Spin::Right, connection: Some(connection), fault: None };
+    assert_eq!(motion(&star), wanted(Connection::Star));
+    let delta = star.press(&held(&["s1", "s3"])).unwrap();
+    assert_eq!(motion(&delta), wanted(Connection::Delta));
+    // Estrela e triângulo juntos ligam duas fases pelos enrolamentos: curto.
+    let both = delta.press(&held(&["s1", "s2", "s3"])).err();
+    assert!(matches!(both, Some(Halt::Short(_))), "{both:?}");
+    // Sem a linha, os fechamentos sozinhos não alimentam nada.
+    let session = Session::start(compile(&star_delta()).unwrap()).unwrap();
+    let alone = session.press(&held(&["s2", "s3"])).unwrap();
+    assert_eq!(motion(&alone), spin(Spin::Stopped));
+}
+
+#[test]
+fn ca_68_swapping_two_lines_should_reverse_the_star_delta_motor_in_star_and_in_delta() {
+    let star: &[&str] = &["m1.U2 m1.V2 m1.W2"];
+    let delta: &[&str] = &["m1.U1 m1.W2", "m1.V1 m1.U2", "m1.W1 m1.V2"];
+    for (lines, closing, connection, turn) in [
+        (["L1", "L2", "L3"], star, Connection::Star, Spin::Right),
+        (["L1", "L3", "L2"], star, Connection::Star, Spin::Left),
+        (["L1", "L2", "L3"], delta, Connection::Delta, Spin::Right),
+        (["L1", "L3", "L2"], delta, Connection::Delta, Spin::Left),
+    ] {
+        let mut wires = vec![
+            format!("g.{} m1.U1", lines[0]),
+            format!("g.{} m1.V1", lines[1]),
+            format!("g.{} m1.W1", lines[2]),
+            "g.PE m1.PE".to_owned(),
+        ];
+        wires.extend(closing.iter().map(|wire| (*wire).to_owned()));
+        let wires: Vec<&str> = wires.iter().map(String::as_str).collect();
+        let document = mains("source.ac.3lpe", &[("m1", "motor.ac.3ph.star_delta", "")], &wires);
+        let found = motor_started(&document);
+        assert_eq!(found.spin, turn, "{lines:?} {connection:?}");
+        assert_eq!(found.connection, Some(connection), "{lines:?}");
+    }
+}
+
+/// Uma estrela que fecha em uma fase não é estrela: os enrolamentos ficam ligados a ela.
+#[test]
+fn ca_68_a_star_point_on_a_phase_should_not_close_the_windings() {
+    let wires = ["g.L1 m1.U1", "g.L2 m1.V1", "g.L3 m1.W1", "g.PE m1.PE", "m1.U2 m1.V2 m1.W2 g.L1"];
+    let document = mains("source.ac.3lpe", &[("m1", "motor.ac.3ph.star_delta", "")], &wires);
+    let found = motor_started(&document);
+    assert_eq!((found.spin, found.fault), (Spin::Stopped, Some(Fault::Winding)));
+}
+
+#[test]
+fn ca_67_alternating_motors_should_not_mix_with_direct_current() {
+    let document = schematic(&[SOURCE, ("m1", "motor.ac.1ph", "")], &[]);
+    let blockers = compile(&document).err().unwrap();
+    assert!(blockers.contains(&Blocker::MixedSupplies(ids("m1 v"))), "{blockers:?}");
+    let alone = schematic(&[("m1", "motor.ac.1ph", "")], &[]);
+    assert!(compile(&alone).err().unwrap().contains(&Blocker::MissingSource));
 }

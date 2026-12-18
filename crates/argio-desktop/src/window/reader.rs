@@ -118,6 +118,9 @@ fn changes(
                 Some(ElectricalRole::Latch { .. }) => {
                     State { latched: state.latched, ..State::rest(component) }
                 }
+                Some(ElectricalRole::Motor { .. }) => {
+                    State { motion: state.motion, ..State::rest(component) }
+                }
                 _ => state,
             };
             let order = match find(&component.kind)?.role {
@@ -126,7 +129,7 @@ fn changes(
                 | ElectricalRole::Resistor { .. }
                 | ElectricalRole::Emitter { .. } => 0,
                 ElectricalRole::Coil { .. } | ElectricalRole::Latch { .. } => 1,
-                ElectricalRole::Counter { .. } => 0,
+                ElectricalRole::Counter { .. } | ElectricalRole::Motor { .. } => 0,
                 ElectricalRole::Button { .. } => 2,
                 ElectricalRole::Contact { .. } => 3,
                 ElectricalRole::Source { .. }
