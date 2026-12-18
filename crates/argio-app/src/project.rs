@@ -238,6 +238,8 @@ impl<F: FnMut() -> Uuid> Project<F> {
             | ElectricalRole::Block { .. }
             | ElectricalRole::Through { .. }
             | ElectricalRole::Coil { .. }
+            | ElectricalRole::Latch { .. }
+            | ElectricalRole::Counter { .. }
             | ElectricalRole::Lamp { .. }
             | ElectricalRole::Sounder { .. }
             | ElectricalRole::Resistor { .. }

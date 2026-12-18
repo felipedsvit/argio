@@ -1,4 +1,4 @@
-//! Estruturas compartilhadas do arquivo nas versões 1 a 10, separadas dos tipos do domínio.
+//! Estruturas compartilhadas do arquivo nas versões 1 a 11, separadas dos tipos do domínio.
 
 use super::{CURRENT, ReadError};
 use argio_domain::{

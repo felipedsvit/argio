@@ -36,8 +36,13 @@ fn cid(text: &str) -> ComponentId {
     text.try_into().unwrap()
 }
 
-/// Monta um esquema. Cada texto de `wires` lista terminais ligados em sequência.
+/// Monta um esquema validado. Cada texto de `wires` lista terminais ligados em sequência.
 fn schematic(parts: &[Part<'_>], wires: &[&str]) -> CheckedDocument {
+    check(draft(parts, wires)).unwrap()
+}
+
+/// Monta o documento sem validar, para os casos que `check` deve recusar.
+fn draft(parts: &[Part<'_>], wires: &[&str]) -> Document {
     let components = parts.iter().map(|&(id, kind, coil)| {
         let component = Component {
             kind: kind.into(),
@@ -66,7 +71,7 @@ fn schematic(parts: &[Part<'_>], wires: &[&str]) -> CheckedDocument {
             .collect::<Vec<_>>()
     });
     let wires = wires.enumerate().map(|(i, w)| (format!("w{i}").as_str().try_into().unwrap(), w));
-    check(Document::new(components, [], wires).unwrap()).unwrap()
+    Document::new(components, [], wires).unwrap()
 }
 
 fn seal() -> CheckedDocument {
@@ -1120,4 +1125,168 @@ fn ca_61_delays_should_be_refused_on_types_that_do_not_take_them() {
             if id == cid("h1")
     ));
     assert!(Delays::new(3_600_001, 0).is_err());
+}
+
+/// Um contador: S1 conta, S2 zera. A entrada de contagem fica em A1-A2 e a de zerar em R1-R2.
+fn counter() -> CheckedDocument {
+    schematic(
+        &[SOURCE, ("s1", PUSH, ""), ("s2", PUSH, ""), ("p1", "signal.pulse_counter", "")],
+        &["v.+ s1.1 s2.1", "s1.2 p1.A1", "s2.2 p1.R1", "p1.A2 v.-", "p1.R2 v.-"],
+    )
+}
+
+/// Uma bobina biestável: S1 liga em A1-A2, S2 desliga em B1-B2, e o contato NA e a lâmpada seguem.
+fn latch() -> CheckedDocument {
+    schematic(
+        &[
+            SOURCE,
+            ("s1", PUSH, ""),
+            ("s2", PUSH, ""),
+            ("k1", "coil.latching", ""),
+            ("c1", NO, "k1"),
+            ("h1", LAMP, ""),
+        ],
+        &[
+            "v.+ s1.1 s2.1 c1.1",
+            "s1.2 k1.A1",
+            "s2.2 k1.B1",
+            "k1.A2 v.-",
+            "k1.B2 v.-",
+            "c1.2 h1.X1",
+            "h1.X2 v.-",
+        ],
+    )
+}
+
+/// Os botões pressionados ao mesmo tempo, sem tempo passar.
+fn held(ids: &[&str]) -> BTreeSet<ComponentId> {
+    ids.iter().map(|id| cid(id)).collect()
+}
+
+/// A contagem de `p1` na sessão.
+fn count_of(session: &Session) -> u32 {
+    session.counts().find(|(id, _)| id.as_str() == "p1").map_or(0, |(_, count)| count)
+}
+
+/// Os rótulos das bobinas biestáveis ligadas.
+fn latched_of(session: &Session) -> Vec<&str> {
+    session.latched().map(ComponentId::as_str).collect()
+}
+
+#[test]
+fn ca_62_pulse_counter_should_add_one_per_energization_and_clear_when_asked() {
+    let mut session = Session::start(compile(&counter()).unwrap()).unwrap();
+    assert_eq!(count_of(&session), 0);
+    for _ in 0..3 {
+        session = session.press(&held(&["s1"])).unwrap();
+        session = session.press(&held(&[])).unwrap();
+    }
+    assert_eq!(count_of(&session), 3);
+    let session = session.press(&held(&["s2"])).unwrap();
+    assert_eq!(count_of(&session), 0);
+    let session = session.press(&held(&[])).unwrap();
+    assert_eq!(count_of(&session), 0);
+    let session = session.press(&held(&["s1"])).unwrap();
+    assert_eq!(count_of(&session), 1);
+}
+
+#[test]
+fn ca_62_holding_the_input_should_count_once_even_as_time_passes() {
+    let session = Session::start(compile(&counter()).unwrap()).unwrap();
+    let session = session.press(&held(&["s1"])).unwrap();
+    // Outro evento com o botão ainda segurado não é uma energização nova.
+    let session = session.press(&held(&["s1"])).unwrap();
+    let session = session.wait(5_000).unwrap();
+    assert_eq!(count_of(&session), 1);
+}
+
+#[test]
+fn ca_62_clear_and_count_together_should_leave_zero_and_no_pulse_should_be_lost_after() {
+    let mut session = Session::start(compile(&counter()).unwrap()).unwrap();
+    for _ in 0..2 {
+        session = session.press(&held(&["s1"])).unwrap().press(&held(&[])).unwrap();
+    }
+    assert_eq!(count_of(&session), 2);
+    // Zerar vence: com os dois energizados, a contagem fica em zero.
+    let session = session.press(&held(&["s1", "s2"])).unwrap();
+    assert_eq!(count_of(&session), 0);
+    let session = session.press(&held(&[])).unwrap();
+    assert_eq!(count_of(&session), 0);
+    let session = session.press(&held(&["s1"])).unwrap();
+    assert_eq!(count_of(&session), 1);
+}
+
+#[test]
+fn ca_62_restarting_the_simulation_should_start_the_count_at_zero() {
+    let session = Session::start(compile(&counter()).unwrap()).unwrap();
+    let session = session.press(&held(&["s1"])).unwrap().press(&held(&[])).unwrap();
+    assert_eq!(count_of(&session), 1);
+    let restarted = Session::start(compile(&counter()).unwrap()).unwrap();
+    assert_eq!(count_of(&restarted), 0);
+}
+
+#[test]
+fn ca_63_latching_coil_should_stay_on_after_the_set_button_is_released() {
+    let session = Session::start(compile(&latch()).unwrap()).unwrap();
+    assert!(latched_of(&session).is_empty());
+    let session = session.press(&held(&["s1"])).unwrap();
+    assert_eq!(latched_of(&session), ["k1"]);
+    assert_eq!(sim_lit(&session), "h1 k1");
+    // Solto, a bobina não tem mais o enrolamento de ligar energizado, mas segue ligada.
+    let session = session.press(&held(&[])).unwrap().wait(10_000).unwrap();
+    assert_eq!(latched_of(&session), ["k1"]);
+    assert_eq!(sim_lit(&session), "h1");
+}
+
+#[test]
+fn ca_63_reset_button_should_switch_off_and_the_coil_should_stay_off() {
+    let session = Session::start(compile(&latch()).unwrap()).unwrap();
+    let session = session.press(&held(&["s1"])).unwrap().press(&held(&[])).unwrap();
+    // Com S2 apertado, o enrolamento de desligar está energizado; a bobina já não segura.
+    let session = session.press(&held(&["s2"])).unwrap();
+    assert!(latched_of(&session).is_empty());
+    assert_eq!(sim_lit(&session), "k1");
+    let session = session.press(&held(&[])).unwrap();
+    assert!(latched_of(&session).is_empty());
+    assert_eq!(sim_lit(&session), "");
+}
+
+#[test]
+fn ca_63_both_pairs_together_should_switch_off_because_reset_wins() {
+    let session = Session::start(compile(&latch()).unwrap()).unwrap();
+    // Dos dois energizados, com a bobina desligada, ela continua desligada.
+    let session = session.press(&held(&["s1", "s2"])).unwrap();
+    assert!(latched_of(&session).is_empty());
+    // Ligada, o mesmo par a desliga.
+    let session = session.press(&held(&[])).unwrap().press(&held(&["s1"])).unwrap();
+    assert_eq!(latched_of(&session), ["k1"]);
+    let session = session.press(&held(&["s1", "s2"])).unwrap();
+    assert!(latched_of(&session).is_empty());
+    assert_eq!(sim_lit(&session), "k1");
+}
+
+#[test]
+fn ca_63_restarting_the_simulation_should_start_unlatched() {
+    let session = Session::start(compile(&latch()).unwrap()).unwrap();
+    let session = session.press(&held(&["s1"])).unwrap();
+    assert_eq!(latched_of(&session), ["k1"]);
+    let restarted = Session::start(compile(&latch()).unwrap()).unwrap();
+    assert!(latched_of(&restarted).is_empty());
+    assert_eq!(sim_lit(&restarted), "");
+}
+
+#[test]
+fn ca_62_counter_already_energized_at_start_should_count_one() {
+    let document = schematic(
+        &[SOURCE, ("p1", "signal.pulse_counter", "")],
+        &["v.+ p1.A1", "p1.A2 v.-", "p1.R1 v.-", "p1.R2 v.-"],
+    );
+    let session = Session::start(compile(&document).unwrap()).unwrap();
+    assert_eq!(count_of(&session), 1);
+}
+
+#[test]
+fn ca_62_contact_linked_to_a_counter_should_be_refused() {
+    let document = draft(&[SOURCE, ("p1", "signal.pulse_counter", ""), ("c1", NO, "p1")], &[]);
+    assert!(matches!(check(document), Err(CatalogError::NotACoil { .. })));
 }

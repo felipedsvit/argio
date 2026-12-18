@@ -46,7 +46,8 @@ pub fn catalog() -> Vec<Kind> {
         ElectricalRole::Button { .. } => "button",
         ElectricalRole::Block { .. } => "block",
         ElectricalRole::Through { .. } => "through",
-        ElectricalRole::Coil { .. } => "coil",
+        ElectricalRole::Coil { .. } | ElectricalRole::Latch { .. } => "coil",
+        ElectricalRole::Counter { .. } => "signal",
         ElectricalRole::Lamp { .. } => "lamp",
         ElectricalRole::Sounder { .. } => "sounder",
         ElectricalRole::Resistor { .. } => "resistor",
@@ -220,6 +221,13 @@ pub struct State {
     pub pressed: Vec<String>,
     /// Bobinas energizadas.
     pub energized: Vec<String>,
+    /// Bobinas biestáveis ligadas, que seguem ligadas até o par de desligar ser energizado. Omitida
+    /// se vazia.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub latched: Vec<String>,
+    /// Contadores de pulsos e seu valor, por rótulo. Omitido se vazio.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub counts: BTreeMap<String, u32>,
     /// Lâmpadas acesas.
     pub lit: Vec<String>,
     /// Sirenes e cigarras tocando.
@@ -256,7 +264,9 @@ impl State {
         let components = document.document().components();
         let role =
             |id: &ComponentId| components.get(id).and_then(|c| find(&c.kind)).map(|d| d.role);
-        let is_coil = |id: &&ComponentId| matches!(role(id), Some(ElectricalRole::Coil { .. }));
+        let is_coil = |id: &&ComponentId| {
+            matches!(role(id), Some(ElectricalRole::Coil { .. } | ElectricalRole::Latch { .. }))
+        };
         let is_lamp = |id: &&ComponentId| matches!(role(id), Some(ElectricalRole::Lamp { .. }));
         let is_sounder =
             |id: &&ComponentId| matches!(role(id), Some(ElectricalRole::Sounder { .. }));
@@ -268,6 +278,8 @@ impl State {
             at_ms: simulation.elapsed_ms(),
             pressed: list(&mut simulation.pressed().iter()),
             energized: list(&mut simulation.active().filter(is_coil)),
+            latched: list(&mut simulation.latched()),
+            counts: simulation.counts().map(|(id, count)| (names.of(id), count)).collect(),
             lit: list(&mut simulation.active().filter(is_lamp)),
             sounding: list(&mut simulation.active().filter(is_sounder)),
             conducting: list(&mut simulation.active().filter(is_resistor)),

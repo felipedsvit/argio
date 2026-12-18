@@ -40,7 +40,7 @@ fn explicit_null_coil_should_be_malformed_but_absent_coil_is_accepted() {
 #[test]
 fn unknown_fields_and_parameters_should_be_malformed() {
     for text in [
-        altered(r#""version": 10"#, r#""version": 10, "extra": 0"#),
+        altered(r#""version": 11"#, r#""version": 11, "extra": 0"#),
         altered(r#""params": {}"#, r#""params": {"volts": 24}"#),
         altered(r#""terminal": "+""#, r#""terminal": "+", "junction": "x""#),
     ] {
@@ -50,19 +50,19 @@ fn unknown_fields_and_parameters_should_be_malformed() {
 
 #[test]
 fn future_version_should_not_look_like_a_corrupted_file() {
-    let future = altered(r#""version": 10"#, r#""version": 11, "novo": {}"#);
-    assert!(matches!(read(future.as_bytes()), Err(ReadError::FutureVersion(11))));
+    let future = altered(r#""version": 11"#, r#""version": 12, "novo": {}"#);
+    assert!(matches!(read(future.as_bytes()), Err(ReadError::FutureVersion(12))));
 }
 
 #[test]
-fn older_projects_should_open_and_be_written_as_version_10() {
+fn older_projects_should_open_and_be_written_as_version_11() {
     let expected = read(SEAL.as_bytes()).unwrap();
-    for version in 1..=9 {
-        let old = altered(r#""version": 10"#, &format!(r#""version": {version}"#));
+    for version in 1..=10 {
+        let old = altered(r#""version": 11"#, &format!(r#""version": {version}"#));
         let document = read(old.as_bytes()).unwrap();
         assert_eq!(document, expected);
         let bytes = write(&document).unwrap();
-        assert!(bytes.starts_with(br#"{"format":"aio","version":10,"#));
+        assert!(bytes.starts_with(br#"{"format":"aio","version":11,"#));
         assert_eq!(read(&bytes).unwrap(), document);
     }
 }

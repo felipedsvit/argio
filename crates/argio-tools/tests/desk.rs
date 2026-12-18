@@ -527,3 +527,47 @@ fn ca_61_timed_contact_should_take_its_coil_delay_and_be_simulated_with_waits() 
     ] });
     assert_eq!(refusal(&mut desk, "edit", on_lamp), "delay_not_accepted");
 }
+
+#[test]
+fn ca_62_ca_63_counter_and_latching_coil_should_be_reported_and_driven_by_the_tools() {
+    let folder = Folder::new();
+    let mut desk = folder.desk(true);
+    edit(
+        &mut desk,
+        json!([
+            insert("source.dc2", "G1"),
+            insert("button.momentary.no", "S1"),
+            insert("button.momentary.no", "S2"),
+            insert("signal.pulse_counter", "P1"),
+            insert("coil.latching", "K1"),
+            connect("G1.+", "S1.1"),
+            connect("G1.+", "S2.1"),
+            connect("S1.2", "P1.A1"),
+            connect("S1.2", "K1.A1"),
+            connect("S2.2", "P1.R1"),
+            connect("S2.2", "K1.B1"),
+            connect("P1.A2", "G1.-"),
+            connect("P1.R2", "G1.-"),
+            connect("K1.A2", "G1.-"),
+            connect("K1.B2", "G1.-"),
+        ]),
+    );
+    // Duas energizações de S1 contam dois; S2 zera a contagem e desliga a bobina.
+    let result = call(&mut desk, "simulate", json!({ "events": [["S1"], [], ["S1"], [], ["S2"]] }));
+    let states = result["states"].as_array().unwrap();
+    let count = |state: &Value| state["counts"]["P1"].clone();
+    assert_eq!(
+        states.iter().map(count).collect::<Vec<_>>(),
+        [json!(0), json!(1), json!(1), json!(2), json!(2), json!(0)],
+        "{result}"
+    );
+    assert_eq!(states[1]["latched"], json!(["K1"]), "{result}");
+    assert_eq!(states[3]["latched"], json!(["K1"]), "{result}");
+    assert!(states[5].get("latched").is_none(), "{result}");
+    let drawn = call(&mut desk, "catalog", json!({}));
+    let kinds = drawn["types"].as_array().unwrap();
+    let kind_of =
+        |key: &str| kinds.iter().find(|found| found["type"] == key).unwrap()["role"].clone();
+    assert_eq!(kind_of("signal.pulse_counter"), json!("signal"), "{drawn}");
+    assert_eq!(kind_of("coil.latching"), json!("coil"), "{drawn}");
+}

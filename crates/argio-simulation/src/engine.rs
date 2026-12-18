@@ -1,5 +1,5 @@
 use crate::Halt;
-use crate::compiler::{Circuit, Driver, Switch};
+use crate::compiler::{Circuit, Driver, Effect, Switch};
 use crate::network::{Nets, edges_between};
 use argio_catalog::ContactState;
 use argio_domain::ComponentId;
@@ -60,10 +60,23 @@ pub(crate) fn evaluate(
     if !series.is_empty() {
         return Err(Halt::Series(series));
     }
-    let mut next = vec![false; circuit.coils.len()];
+    // Uma bobina de relé segue a própria carga. Uma biestável só muda com as suas duas cargas:
+    // ligar com o par de ligar, desligar com o de desligar, e desligar vence se os dois.
+    let mut next = coils.to_vec();
+    let (mut set, mut reset) = (vec![false; coils.len()], vec![false; coils.len()]);
     for (load, &active) in circuit.loads.iter().zip(&loads) {
-        if let Some(coil) = load.coil {
-            next[coil] = active;
+        match load.effect {
+            Effect::Relay(coil) => next[coil] = active,
+            Effect::Set(coil) => set[coil] |= active,
+            Effect::Reset(coil) => reset[coil] |= active,
+            Effect::Lamp | Effect::Count(_) | Effect::Clear(_) => {}
+        }
+    }
+    for ((state, set), reset) in next.iter_mut().zip(&set).zip(&reset) {
+        if *reset {
+            *state = false;
+        } else if *set {
+            *state = true;
         }
     }
     Ok(Evaluation { switches, loads, coils: next })

@@ -16,6 +16,10 @@ pub struct State {
     pub locked: bool,
     /// Proteção disparada, ainda não rearmada. Não muda o desenho: o texto abaixo do rótulo diz.
     pub tripped: bool,
+    /// Bobina biestável ligada, que segue ligada até o par de desligar ser energizado.
+    pub latched: bool,
+    /// Valor do contador de pulsos. Zero fora da simulação.
+    pub count: u32,
 }
 
 impl State {
@@ -24,7 +28,15 @@ impl State {
         let rest = find(&component.kind).and_then(|definition| definition.role.rest());
         let rest = rest.unwrap_or(ContactState::Open);
         let closed = rest == ContactState::Closed;
-        Self { closed, active: false, pressed: false, locked: false, tripped: false }
+        Self {
+            closed,
+            active: false,
+            pressed: false,
+            locked: false,
+            tripped: false,
+            latched: false,
+            count: 0,
+        }
     }
 
     /// Todas as combinações, para medir o espaço que um símbolo pode ocupar.
@@ -35,6 +47,8 @@ impl State {
             pressed: bits & 4 != 0,
             locked: bits & 8 != 0,
             tripped: false,
+            latched: false,
+            count: 0,
         })
     }
 }

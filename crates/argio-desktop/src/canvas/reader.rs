@@ -164,6 +164,12 @@ pub fn spoken(component: &Component, state: State, running: &Running, texts: Tex
         Some(ElectricalRole::Coil { .. }) if running.is_on() => {
             if state.active { texts.energized() } else { texts.not_energized() }.to_owned()
         }
+        Some(ElectricalRole::Latch { .. }) if running.is_on() => {
+            if state.latched { texts.retained() } else { texts.not_retained() }.to_owned()
+        }
+        Some(ElectricalRole::Counter { .. }) if running.is_on() => {
+            texts.counter_value(&state.count.to_string())
+        }
         Some(ElectricalRole::Lamp { .. }) if running.is_on() => {
             if state.active { texts.lit() } else { texts.unlit() }.to_owned()
         }
@@ -178,6 +184,8 @@ pub fn spoken(component: &Component, state: State, running: &Running, texts: Tex
         }
         Some(
             ElectricalRole::Coil { .. }
+            | ElectricalRole::Latch { .. }
+            | ElectricalRole::Counter { .. }
             | ElectricalRole::Lamp { .. }
             | ElectricalRole::Sounder { .. }
             | ElectricalRole::Resistor { .. }

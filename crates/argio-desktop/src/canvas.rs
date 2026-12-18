@@ -120,6 +120,8 @@ pub struct Running<'a> {
     simulation: Option<&'a Simulation>,
     active: BTreeSet<&'a ComponentId>,
     closed: BTreeSet<&'a ComponentId>,
+    latched: BTreeSet<&'a ComponentId>,
+    counts: BTreeMap<&'a ComponentId, u32>,
 }
 
 impl<'a> Running<'a> {
@@ -128,7 +130,9 @@ impl<'a> Running<'a> {
         // O símbolo mostra o primeiro caminho, e os outros mudam com ele.
         let closed = simulation.iter().flat_map(|found| found.closed());
         let closed = closed.filter(|(_, path)| *path == 0).map(|(id, _)| id).collect();
-        Self { simulation, active, closed }
+        let latched = simulation.iter().flat_map(|found| found.latched()).collect();
+        let counts = simulation.iter().flat_map(|found| found.counts()).collect();
+        Self { simulation, active, closed, latched, counts }
     }
 
     pub fn is_on(&self) -> bool {
@@ -145,6 +149,8 @@ impl<'a> Running<'a> {
                 pressed: found.pressed().contains(id),
                 locked: found.locked().contains(id),
                 tripped: found.tripped().contains(id),
+                latched: self.latched.contains(id),
+                count: self.counts.get(id).copied().unwrap_or(0),
             },
         }
     }
@@ -878,6 +884,12 @@ fn state_note(
         ElectricalRole::Coil { .. } if running && state.active => {
             Some((texts.energized().to_owned(), false))
         }
+        ElectricalRole::Latch { .. } if running && state.latched => {
+            Some((texts.retained().to_owned(), false))
+        }
+        ElectricalRole::Counter { .. } if running => {
+            Some((texts.counter_value(&state.count.to_string()), false))
+        }
         ElectricalRole::Lamp { .. } if running && state.active => {
             Some((texts.lit().to_owned(), false))
         }
@@ -921,6 +933,8 @@ fn state_note(
         | ElectricalRole::Block { .. }
         | ElectricalRole::Through { .. }
         | ElectricalRole::Coil { .. }
+        | ElectricalRole::Latch { .. }
+        | ElectricalRole::Counter { .. }
         | ElectricalRole::Lamp { .. }
         | ElectricalRole::Sounder { .. }
         | ElectricalRole::Resistor { .. }

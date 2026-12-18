@@ -111,6 +111,16 @@ impl Simulation {
         self.session.closed()
     }
 
+    /// Bobinas biestáveis ligadas, como [`Session::latched`].
+    pub fn latched(&self) -> impl Iterator<Item = &ComponentId> {
+        self.session.latched()
+    }
+
+    /// Contadores e seus valores, como [`Session::counts`].
+    pub fn counts(&self) -> impl Iterator<Item = (&ComponentId, u32)> {
+        self.session.counts()
+    }
+
     /// Botões pressionados, inclusive os travados.
     pub fn pressed(&self) -> &BTreeSet<ComponentId> {
         &self.pressed

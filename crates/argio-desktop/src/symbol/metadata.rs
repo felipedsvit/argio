@@ -105,6 +105,8 @@ pub fn metadata(kind: &TypeKey) -> Option<SymbolMetadata> {
             Actuator::Limit | Actuator::Detector(_) => draft(),
         },
         ElectricalRole::Coil { .. } => reviewing("07-15-01"),
+        ElectricalRole::Latch { .. } => reviewing("07-15-04"),
+        ElectricalRole::Counter { .. } => draft(),
         ElectricalRole::Lamp { .. } => reviewing("11-15-03"),
     })
 }

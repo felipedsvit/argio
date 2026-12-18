@@ -31,7 +31,7 @@ use argio_app::model::{
     Actuator, BATTERY, Component, ContactState, Definition, ElectricalRole, SIREN, find,
 };
 use blocks::{block, through};
-use coils::coil;
+use coils::{coil, counter, latch};
 use contacts::{common, contacts};
 use eframe::egui::{Color32, Painter};
 use indicators::{buzzer, lamp, siren};
@@ -82,6 +82,8 @@ fn shape(pen: &Pen<'_>, definition: &Definition, state: State, active: Color32) 
         }
         ElectricalRole::Through { pins, symbol, .. } => through(pen, pins, symbol),
         ElectricalRole::Coil { .. } => coil(pen, state.active, active),
+        ElectricalRole::Latch { .. } => latch(pen, state.latched, active),
+        ElectricalRole::Counter { .. } => counter(pen, state.active, active),
         ElectricalRole::Lamp { .. } => lamp(pen, state.active, active),
         ElectricalRole::Sounder { .. } if definition.key == SIREN => {
             siren(pen, state.active, active);

@@ -33,11 +33,27 @@ pub(crate) struct Timer {
     pub(crate) off: u64,
 }
 
+/// O que uma carga faz com o circuito, além de estar acesa.
+#[derive(Clone, Copy)]
+pub(crate) enum Effect {
+    /// Só acende, como uma lâmpada ou um resistor.
+    Lamp,
+    /// Bobina de relé, em [`Circuit::coils`]: vale enquanto a carga estiver alimentada.
+    Relay(usize),
+    /// Liga a bobina biestável de mesmo índice.
+    Set(usize),
+    /// Desliga a bobina biestável de mesmo índice.
+    Reset(usize),
+    /// Entrada de contagem, em [`Circuit::counters`].
+    Count(usize),
+    /// Entrada que zera, em [`Circuit::counters`].
+    Clear(usize),
+}
+
 pub(crate) struct Load {
     pub(crate) id: ComponentId,
     pub(crate) nets: (u32, u32),
-    /// Índice em [`Circuit::coils`], se for bobina.
-    pub(crate) coil: Option<usize>,
+    pub(crate) effect: Effect,
 }
 
 /// Circuito executável, independente do documento de origem.
@@ -46,7 +62,11 @@ pub struct Circuit {
     pub(crate) poles: (u32, u32),
     pub(crate) switches: Vec<Switch>,
     pub(crate) loads: Vec<Load>,
+    /// Bobinas de relé e biestáveis, em ordem de identificador.
     pub(crate) coils: Vec<ComponentId>,
+    /// Se cada bobina de [`Circuit::coils`] é biestável, e por isso guarda o estado.
+    pub(crate) latching: Vec<bool>,
+    pub(crate) counters: Vec<ComponentId>,
     pub(crate) timers: Vec<Timer>,
     warnings: Vec<Warning>,
 }
@@ -72,15 +92,30 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
     let (nets, net_of) = nets(document);
     let coils: BTreeMap<&ComponentId, usize> = document
         .roles()
-        .filter(|(.., role)| matches!(role, ElectricalRole::Coil { .. }))
+        .filter(|(.., role)| {
+            matches!(role, ElectricalRole::Coil { .. } | ElectricalRole::Latch { .. })
+        })
         .enumerate()
         .map(|(i, (id, ..))| (id, i))
+        .collect();
+    let latching: Vec<bool> = document
+        .roles()
+        .filter(|(.., role)| {
+            matches!(role, ElectricalRole::Coil { .. } | ElectricalRole::Latch { .. })
+        })
+        .map(|(.., role)| matches!(role, ElectricalRole::Latch { .. }))
+        .collect();
+    let counters: Vec<ComponentId> = document
+        .roles()
+        .filter(|(.., role)| matches!(role, ElectricalRole::Counter { .. }))
+        .map(|(id, ..)| id.clone())
         .collect();
     let (mut positive, mut negative, mut switches, mut loads) = (None, None, vec![], vec![]);
     let mut timers = vec![];
     for (id, component, role) in document.roles() {
         let mut ends = role.terminals().map(|t| net_of[&(id, t)]);
         let (a, b) = (ends.next().unwrap_or_default(), ends.next().unwrap_or_default());
+        let pair = |[one, other]: [&str; 2]| (net_of[&(id, one)], net_of[&(id, other)]);
         match role {
             ElectricalRole::Source { .. } => (positive, negative) = (Some(a), Some(b)),
             ElectricalRole::Pole { polarity: Polarity::Positive, .. } => positive = Some(a),
@@ -111,12 +146,33 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
                 }
             }
             ElectricalRole::Block { .. } | ElectricalRole::Through { .. } => {}
-            ElectricalRole::Coil { .. }
-            | ElectricalRole::Lamp { .. }
+            ElectricalRole::Coil { .. } => {
+                let effect = Effect::Relay(coils.get(id).copied().unwrap_or_default());
+                loads.push(Load { id: id.clone(), nets: (a, b), effect });
+            }
+            ElectricalRole::Latch { set, reset, .. } => {
+                let coil = coils.get(id).copied().unwrap_or_default();
+                loads.push(Load { id: id.clone(), nets: pair(set), effect: Effect::Set(coil) });
+                loads.push(Load { id: id.clone(), nets: pair(reset), effect: Effect::Reset(coil) });
+            }
+            ElectricalRole::Counter { count, clear, .. } => {
+                let counter = counters.iter().position(|found| found == id).unwrap_or_default();
+                loads.push(Load {
+                    id: id.clone(),
+                    nets: pair(count),
+                    effect: Effect::Count(counter),
+                });
+                loads.push(Load {
+                    id: id.clone(),
+                    nets: pair(clear),
+                    effect: Effect::Clear(counter),
+                });
+            }
+            ElectricalRole::Lamp { .. }
             | ElectricalRole::Sounder { .. }
             | ElectricalRole::Resistor { .. }
             | ElectricalRole::Emitter { .. } => {
-                loads.push(Load { id: id.clone(), nets: (a, b), coil: coils.get(id).copied() });
+                loads.push(Load { id: id.clone(), nets: (a, b), effect: Effect::Lamp });
             }
         }
     }
@@ -127,6 +183,8 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
         switches,
         loads,
         coils: coils.into_keys().cloned().collect(),
+        latching,
+        counters,
         timers,
         warnings: warnings(document.document()),
     })
@@ -166,6 +224,8 @@ fn blockers(document: &CheckedDocument) -> Vec<Blocker> {
             | ElectricalRole::Block { .. }
             | ElectricalRole::Through { .. }
             | ElectricalRole::Coil { .. }
+            | ElectricalRole::Latch { .. }
+            | ElectricalRole::Counter { .. }
             | ElectricalRole::Lamp { .. }
             | ElectricalRole::Sounder { .. }
             | ElectricalRole::Resistor { .. }

@@ -109,12 +109,24 @@ fn changes(
                 Some(heard) => *heard.get(id)?,
                 None => State::rest(component),
             };
+            // Um contador só anuncia o valor, e uma biestável só a retenção: a bobina que liga e
+            // desliga ou o botão que sobe e desce não são mudanças do que se ouve.
+            let heard_part = |state: State| match find(&component.kind).map(|found| found.role) {
+                Some(ElectricalRole::Counter { .. }) => {
+                    State { count: state.count, ..State::rest(component) }
+                }
+                Some(ElectricalRole::Latch { .. }) => {
+                    State { latched: state.latched, ..State::rest(component) }
+                }
+                _ => state,
+            };
             let order = match find(&component.kind)?.role {
                 ElectricalRole::Lamp { .. }
                 | ElectricalRole::Sounder { .. }
                 | ElectricalRole::Resistor { .. }
                 | ElectricalRole::Emitter { .. } => 0,
-                ElectricalRole::Coil { .. } => 1,
+                ElectricalRole::Coil { .. } | ElectricalRole::Latch { .. } => 1,
+                ElectricalRole::Counter { .. } => 0,
                 ElectricalRole::Button { .. } => 2,
                 ElectricalRole::Contact { .. } => 3,
                 ElectricalRole::Source { .. }
@@ -124,7 +136,7 @@ fn changes(
             };
             let label = component.label.as_str();
             let text = || format!("{label} {}", spoken(component, state, &running, texts));
-            (state != before).then(|| ((order, label, id), text()))
+            (heard_part(state) != heard_part(before)).then(|| ((order, label, id), text()))
         })
         .collect();
     changed.sort();

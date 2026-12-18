@@ -105,10 +105,14 @@ impl Text for Simulated {
                 ("conducting", &state.conducting),
                 ("emitting", &state.emitting),
                 ("tripped", &state.tripped),
+                ("latched", &state.latched),
             ] {
                 if !list.is_empty() {
                     line(&mut out, format_args!("   {name:<10} {}", list.join(", ")));
                 }
+            }
+            for (label, count) in &state.counts {
+                line(&mut out, format_args!("   {:<10} {label} = {count}", "counts"));
             }
         }
         problems(&mut out, "error", &self.problems);

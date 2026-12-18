@@ -322,6 +322,59 @@ fn ca_40_simulation_should_be_heard_once_and_run_from_the_reader() {
     assert_eq!(screen.active(), None);
 }
 
+/// Um contador que S1 conta e S2 zera, e uma biestável que S1 liga e S2 desliga.
+fn counter_and_latch() -> Screen {
+    let mut screen = Screen::empty();
+    let mut desk = Desk::new(&screen.folder, true).unwrap();
+    let version = desk.call("describe", json!({})).unwrap()["version"].clone();
+    let operations = json!([
+        { "op": "insert", "type": "source.dc2", "label": "G1" },
+        { "op": "insert", "type": "button.momentary.no", "label": "S1" },
+        { "op": "insert", "type": "button.momentary.no", "label": "S2" },
+        { "op": "insert", "type": "signal.pulse_counter", "label": "P1" },
+        { "op": "insert", "type": "coil.latching", "label": "K1" },
+        { "op": "connect", "from": "G1.+", "to": "S1.1" },
+        { "op": "connect", "from": "G1.+", "to": "S2.1" },
+        { "op": "connect", "from": "S1.2", "to": "P1.A1" },
+        { "op": "connect", "from": "S1.2", "to": "K1.A1" },
+        { "op": "connect", "from": "S2.2", "to": "P1.R1" },
+        { "op": "connect", "from": "S2.2", "to": "K1.B1" },
+        { "op": "connect", "from": "P1.A2", "to": "G1.-" },
+        { "op": "connect", "from": "P1.R2", "to": "G1.-" },
+        { "op": "connect", "from": "K1.A2", "to": "G1.-" },
+        { "op": "connect", "from": "K1.B2", "to": "G1.-" },
+    ]);
+    desk.call("edit", json!({ "version": version, "operations": operations })).unwrap();
+    desk.call("save", json!({ "path": "contador.aio" })).unwrap();
+    let path = screen.path("contador.aio");
+    screen.open(path);
+    screen
+}
+
+/// Contador e biestável: o leitor diz o valor e a retenção, e cada mudança uma vez (CA-62 e CA-63).
+#[test]
+fn ca_62_ca_63_counter_and_latch_should_be_spoken_once_per_change() {
+    let mut screen = counter_and_latch();
+    screen.press("Simular");
+    assert!(about(&screen, "P1, Contador de pulsos").starts_with("Contagem: 0"));
+    assert!(about(&screen, "K1, Bobina biestável").starts_with("não retida"));
+
+    screen.request("S1, Botão NA", Action::Click);
+    let heard = screen.listen().join(" | ");
+    assert_eq!(heard.matches("P1 Contagem: 1").count(), 1, "{heard}");
+    assert!(heard.contains("K1 retida"), "{heard}");
+    assert!(about(&screen, "P1, Contador de pulsos").starts_with("Contagem: 1"));
+    assert!(about(&screen, "K1, Bobina biestável").starts_with("retida"));
+
+    // Soltar não conta de novo, e a retenção continua anunciada como está.
+    assert!(!screen.listen().join(" | ").contains("Contagem"));
+
+    screen.request("S2, Botão NA", Action::Click);
+    let heard = screen.listen().join(" | ");
+    assert_eq!(heard.matches("P1 Contagem: 0").count(), 1, "{heard}");
+    assert!(heard.contains("K1 não retida"), "{heard}");
+}
+
 /// O leitor de tela diz disparado, com corrente e emitindo (CA-55 e CA-56).
 #[test]
 fn ca_56_tripped_breaker_and_new_loads_should_be_spoken() {

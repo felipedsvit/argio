@@ -236,6 +236,26 @@ pub enum ElectricalRole {
         /// Os dois terminais.
         poles: [&'static str; 2],
     },
+    /// Bobina biestável: o par `set` liga e o par `reset` desliga, e o estado fica guardado entre
+    /// os eventos. Se os dois pares forem energizados juntos, vence o desligamento.
+    Latch {
+        /// Os terminais, com a posição de cada um.
+        pins: &'static [Pin],
+        /// O par que liga.
+        set: [&'static str; 2],
+        /// O par que desliga.
+        reset: [&'static str; 2],
+    },
+    /// Contador de pulsos: soma um a cada energização do par `count` e zera enquanto o par `clear`
+    /// estiver energizado, o que vence a contagem.
+    Counter {
+        /// Os terminais, com a posição de cada um.
+        pins: &'static [Pin],
+        /// O par que conta.
+        count: [&'static str; 2],
+        /// O par que zera.
+        clear: [&'static str; 2],
+    },
     /// Aviso sonoro, como sirene ou cigarra.
     Sounder {
         /// Os dois terminais.
@@ -270,7 +290,9 @@ impl ElectricalRole {
             Self::Contact { pins, .. }
             | Self::Button { pins, .. }
             | Self::Block { pins, .. }
-            | Self::Through { pins, .. } => (pins, [None, None]),
+            | Self::Through { pins, .. }
+            | Self::Latch { pins, .. }
+            | Self::Counter { pins, .. } => (pins, [None, None]),
             Self::Source { positive, negative } => (&[], pair([positive, negative])),
             Self::Pole { terminal, .. } => (&[], [Some(Pin::new(terminal, 0, 2)), None]),
             Self::Coil { poles }
@@ -297,6 +319,8 @@ impl ElectricalRole {
             | Self::Block { .. }
             | Self::Through { .. }
             | Self::Coil { .. }
+            | Self::Latch { .. }
+            | Self::Counter { .. }
             | Self::Sounder { .. }
             | Self::Lamp { .. }
             | Self::Resistor { .. }
@@ -315,6 +339,8 @@ impl ElectricalRole {
             | Self::Button { .. }
             | Self::Block { .. }
             | Self::Coil { .. }
+            | Self::Latch { .. }
+            | Self::Counter { .. }
             | Self::Sounder { .. }
             | Self::Lamp { .. }
             | Self::Resistor { .. }
@@ -340,6 +366,8 @@ impl ElectricalRole {
             | Self::Block { .. }
             | Self::Through { .. }
             | Self::Coil { .. }
+            | Self::Latch { .. }
+            | Self::Counter { .. }
             | Self::Sounder { .. }
             | Self::Resistor { .. }
             | Self::Emitter { .. } => &[],
@@ -376,7 +404,8 @@ impl ElectricalRole {
                 symbol: ThroughSymbol::ConnectorIn | ThroughSymbol::ConnectorOut,
                 ..
             } => "X",
-            Self::Coil { .. } => "K",
+            Self::Coil { .. } | Self::Latch { .. } => "K",
+            Self::Counter { .. } => "P",
             Self::Lamp { .. } | Self::Sounder { .. } => "H",
             Self::Resistor { .. } => "R",
         }
@@ -548,6 +577,14 @@ const SENSOR_PNP_NC: &[Path] = paths!(Closed; ("BN", "BK"));
 /// Cores do sinalizador, além da padrão.
 const LAMP_COLORS: &[&str] = &["red", "green", "amber"];
 
+/// Biestável: o par de ligar à esquerda e o de desligar à direita, cada um com seus dois terminais.
+const LATCH_PINS: &[Pin] =
+    &[column!("A1", -1, -2), column!("A2", -1, 2), column!("B1", 1, -2), column!("B2", 1, 2)];
+
+/// Contador: o par de contar à esquerda e o de zerar à direita.
+const COUNTER_PINS: &[Pin] =
+    &[column!("A1", -1, -2), column!("A2", -1, 2), column!("R1", 1, -2), column!("R2", 1, 2)];
+
 /// Tipos de condutor de um fio, além do comum: fase, neutro, terra de proteção, positivo e
 /// negativo.
 pub const CONDUCTORS: [&str; 5] = ["phase", "neutral", "earth", "plus", "minus"];
@@ -557,7 +594,7 @@ pub const BATTERY: &str = "source.battery";
 /// Chave da sirene, que tem símbolo diferente do da cigarra.
 pub const SIREN: &str = "signal.siren";
 
-static DEFINITIONS: [Definition; 130] = [
+static DEFINITIONS: [Definition; 132] = [
     Definition { key: "source.dc2", role: ElectricalRole::Source { positive: "+", negative: "-" } },
     Definition {
         key: "contact.aux.no",
@@ -576,6 +613,18 @@ static DEFINITIONS: [Definition; 130] = [
         role: ElectricalRole::Button { pins: P1, paths: NC1, actuator: Push },
     },
     Definition { key: "coil.relay", role: ElectricalRole::Coil { poles: ["A1", "A2"] } },
+    Definition {
+        key: "coil.latching",
+        role: ElectricalRole::Latch { pins: LATCH_PINS, set: ["A1", "A2"], reset: ["B1", "B2"] },
+    },
+    Definition {
+        key: "signal.pulse_counter",
+        role: ElectricalRole::Counter {
+            pins: COUNTER_PINS,
+            count: ["A1", "A2"],
+            clear: ["R1", "R2"],
+        },
+    },
     Definition { key: "lamp.pilot", role: ElectricalRole::Lamp { poles: ["X1", "X2"] } },
     Definition { key: "power.resistor.i", role: ElectricalRole::Resistor { poles: ["1", "2"] } },
     Definition { key: BATTERY, role: ElectricalRole::Source { positive: "+", negative: "-" } },

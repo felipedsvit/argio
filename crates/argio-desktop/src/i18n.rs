@@ -217,7 +217,7 @@ messages! {
         finishing close_without_waiting
         accept_assistants assistants_need_permission assistants_unavailable
         permission_warning allow refuse disconnect assistant_changed
-        delay_on delay_off advance_time unit_ms;
+        delay_on delay_off advance_time unit_ms retained not_retained;
     filled:
         installed_version(version) update_last(time) offer_version(size, version) download_progress(percent)
         package_saved(path)
@@ -226,7 +226,8 @@ messages! {
         components_selected(count) wires_selected(count)
         connected_to(names) and_more(count, list) cursor_at(what, x, y)
         permission_to_edit(name) permission_to_save(name) assistant_connected(name)
-        elapsed(time);
+        elapsed(time)
+        counter_value(count);
     counted:
         problems minutes_ago hours_ago days_ago;
 }

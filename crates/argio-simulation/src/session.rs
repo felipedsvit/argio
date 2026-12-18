@@ -1,5 +1,5 @@
 use crate::Halt;
-use crate::compiler::Circuit;
+use crate::compiler::{Circuit, Effect};
 use crate::engine::evaluate;
 use argio_domain::ComponentId;
 use std::collections::{BTreeSet, HashMap};
@@ -29,6 +29,10 @@ pub struct Session {
     pressed: BTreeSet<ComponentId>,
     tripped: BTreeSet<ComponentId>,
     clock: u64,
+    /// Valor de cada contador, em [`Circuit::counters`].
+    counts: Vec<u32>,
+    /// Se a entrada de contagem de cada contador estava energizada no último estado estável.
+    counting: Vec<bool>,
 }
 
 impl Session {
@@ -41,6 +45,8 @@ impl Session {
     pub fn start(circuit: Circuit) -> Result<Self, Halt> {
         let coils = vec![false; circuit.coils.len()];
         let timed = vec![Timed { input: false, since: 0, output: false }; circuit.timers.len()];
+        let counts = vec![0; circuit.counters.len()];
+        let counting = vec![false; circuit.counters.len()];
         let session = Self {
             circuit,
             coils,
@@ -50,6 +56,8 @@ impl Session {
             pressed: BTreeSet::new(),
             tripped: BTreeSet::new(),
             clock: 0,
+            counts,
+            counting,
         };
         session.settle()
     }
@@ -107,9 +115,30 @@ impl Session {
         self.clock
     }
 
-    /// Bobinas energizadas, lâmpadas acesas e avisos sonoros tocando, em ordem de identificador.
+    /// Cargas alimentadas, como bobinas, lâmpadas e avisos sonoros, em ordem de identificador. Um
+    /// componente com mais de uma entrada aparece uma vez.
     pub fn active(&self) -> impl Iterator<Item = &ComponentId> {
-        self.circuit.loads.iter().zip(&self.loads).filter(|(_, on)| **on).map(|(load, _)| &load.id)
+        let on: BTreeSet<_> = self
+            .circuit
+            .loads
+            .iter()
+            .zip(&self.loads)
+            .filter(|(_, on)| **on)
+            .map(|(load, _)| &load.id)
+            .collect();
+        on.into_iter()
+    }
+
+    /// Bobinas biestáveis ligadas, em ordem de identificador. Ficam ligadas até o par de desligar
+    /// ser energizado.
+    pub fn latched(&self) -> impl Iterator<Item = &ComponentId> {
+        let coils = self.circuit.coils.iter().zip(self.circuit.latching.iter().zip(&self.coils));
+        coils.filter(|(_, (latching, on))| **latching && **on).map(|(id, _)| id)
+    }
+
+    /// Contadores e seus valores, em ordem de identificador. O valor satura em `u32::MAX`.
+    pub fn counts(&self) -> impl Iterator<Item = (&ComponentId, u32)> {
+        self.circuit.counters.iter().zip(&self.counts).map(|(id, &count)| (id, count))
     }
 
     /// Caminhos de contatos e botões fechados, em ordem de identificador e de caminho. O número é
@@ -134,6 +163,7 @@ impl Session {
             } else if !self.flip_due() {
                 self.loads = next.loads;
                 self.switches = next.switches;
+                self.count();
                 return Ok(self);
             }
             seen.insert(before, step);
@@ -143,6 +173,31 @@ impl Session {
             }
         }
         Err(Halt::LimitReached(limit))
+    }
+
+    /// Soma uma energização a cada contador cuja entrada de contagem passou de desenergizada a
+    /// energizada desde o último estado estável, e zera os que recebem o comando de zerar. Zerar
+    /// vence a contagem.
+    fn count(&mut self) {
+        let mut counting = vec![false; self.counts.len()];
+        let mut clearing = vec![false; self.counts.len()];
+        for (load, &on) in self.circuit.loads.iter().zip(&self.loads) {
+            match load.effect {
+                Effect::Count(counter) => counting[counter] |= on,
+                Effect::Clear(counter) => clearing[counter] |= on,
+                Effect::Lamp | Effect::Relay(_) | Effect::Set(_) | Effect::Reset(_) => {}
+            }
+        }
+        let inputs =
+            self.counts.iter_mut().zip(&mut self.counting).zip(counting.iter().zip(clearing));
+        for ((count, was_counting), (&on, clear)) in inputs {
+            if clear {
+                *count = 0;
+            } else if on && !*was_counting {
+                *count = count.saturating_add(1);
+            }
+            *was_counting = on;
+        }
     }
 
     /// Registra quando cada entrada de contato temporizado mudou, a partir do relógio atual.
@@ -232,4 +287,61 @@ fn pack(states: &[bool]) -> Vec<u64> {
         .chunks(64)
         .map(|chunk| chunk.iter().enumerate().fold(0, |word, (i, &on)| word | u64::from(on) << i))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use argio_catalog::check;
+    use argio_domain::{Component, Document, Endpoint, Point, Rotation, Wire};
+
+    fn id(text: &str) -> ComponentId {
+        text.try_into().unwrap()
+    }
+
+    /// Fonte, botão e contador, com a entrada de contagem no botão e o zerar no negativo.
+    fn counter() -> Circuit {
+        let part = |label: &str, kind: &str| {
+            let component = Component {
+                kind: kind.into(),
+                label: label.try_into().unwrap(),
+                at: Point::new(0, 0).unwrap(),
+                rotation: Rotation::R0,
+                coil: None,
+                color: None,
+                delays: None,
+            };
+            (id(label), component)
+        };
+        let components = [
+            part("v", "source.dc2"),
+            part("s1", "button.momentary.no"),
+            part("p1", "signal.pulse_counter"),
+        ];
+        let end = |text: &str| {
+            let (component, terminal) = text.split_once('.').unwrap();
+            Endpoint::Terminal(id(component), terminal.try_into().unwrap())
+        };
+        let lines = [
+            ("v.+", "s1.1"),
+            ("s1.2", "p1.A1"),
+            ("p1.A2", "v.-"),
+            ("p1.R1", "v.-"),
+            ("p1.R2", "v.-"),
+        ];
+        let wires = lines.into_iter().enumerate().map(|(index, (from, to))| {
+            let wire = Wire { from: end(from), to: end(to), points: vec![], conductor: None };
+            (format!("w{index}").as_str().try_into().unwrap(), wire)
+        });
+        let document = Document::new(components, [], wires).unwrap();
+        crate::compiler::compile(&check(document).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn counter_should_stop_at_the_largest_count_instead_of_wrapping() {
+        let mut session = Session::start(counter()).unwrap();
+        session.counts[0] = u32::MAX;
+        let session = session.press(&BTreeSet::from([id("s1")])).unwrap();
+        assert_eq!(session.counts().next().map(|(_, count)| count), Some(u32::MAX));
+    }
 }
