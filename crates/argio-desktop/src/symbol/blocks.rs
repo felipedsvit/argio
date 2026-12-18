@@ -23,7 +23,7 @@ pub(super) fn block(pen: &Pen<'_>, pins: &[Pin], round: bool, size: f32) {
 
 /// Desenha cada via entre seus terminais, com a marca do cabo ou do conector.
 pub(super) fn through(pen: &Pen<'_>, pins: &[Pin], symbol: ThroughSymbol) {
-    for pair in pins.chunks_exact(2) {
+    for pair in pins.as_chunks::<2>().0 {
         let x = f32::from(i16::try_from(pair[0].at.0).unwrap_or(0));
         let at = pen.shifted(x);
         match symbol {
