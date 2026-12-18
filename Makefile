@@ -11,11 +11,29 @@ MAXLEN       ?= 16384
 SECS         ?= 60
 ID           ?=
 CRATE        ?=
+LOGDIR       ?= target/make
 
 .DEFAULT_GOAL := help
 .PHONY: help check-tools fmt fmt-fix lint test test-app test-crate test-ca test-doc \
         cross cross-update cli-demo fuzz-build fuzz bench \
-        audit deny vet geiger bloat llvm-lines flamegraph miri gates
+        audit deny vet geiger bloat llvm-lines flamegraph miri gates \
+        fmt-q lint-q test-q test-crate-q test-ca-q cross-q fuzz-q gates-q
+
+# Versões silenciosas: sucesso vira uma linha; falha mostra as linhas úteis e o log.
+# Use estas em automação e pelo assistente. Saída completa fica em $(LOGDIR)/<rótulo>.log.
+# $(1) rótulo do log, $(2) comando. Para no primeiro erro, como o make normal.
+define quiet
+	@mkdir -p $(LOGDIR); \
+	$(2) > $(LOGDIR)/$(1).log 2>&1; rc=$$?; \
+	if [ $$rc -eq 0 ]; then \
+	  echo "ok $(1)"; \
+	  grep -h '^test result' $(LOGDIR)/$(1).log | awk '{p+=$$4; f+=$$6; n++} END {if (n) printf "  %d passaram, %d falharam\n", p, f}'; \
+	else \
+	  echo "FALHA $(1) (log: $(LOGDIR)/$(1).log)"; \
+	  grep -E 'FAILED$$|panicked|^error|^warning: unused|^  (left|right):|^failures:|-->' $(LOGDIR)/$(1).log | head -n 40; \
+	  exit 1; \
+	fi
+endef
 
 help: ## lista os alvos
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | sed -E 's/:.*## /	/' | column -t -s "$$(printf '	')"
@@ -115,3 +133,31 @@ miri: ## Miri no núcleo de domínio (nightly). O projeto proíbe unsafe, então
 # --- Conjunto antes de commit -------------------------------------------------
 
 gates: fmt lint test cross ## fmt, clippy, suíte e clippy cruzado
+
+# --- Silenciosos (economizam saída; ver `quiet` acima) ----------------------
+
+fmt-q: ## fmt, em silêncio
+	$(call quiet,fmt,$(CARGO) fmt --all -- --check)
+
+lint-q: ## clippy, em silêncio
+	$(call quiet,lint,$(CARGO) clippy --all-targets --all-features $(LOCKED) -- -D warnings)
+
+test-q: ## suíte inteira, em silêncio
+	$(call quiet,test,$(CARGO) test --workspace $(LOCKED) --no-fail-fast)
+
+test-crate-q: ## um crate, em silêncio: make test-crate-q CRATE=argio-simulation
+	@test -n "$(CRATE)" || { echo "uso: make test-crate-q CRATE=argio-simulation"; exit 1; }
+	$(call quiet,crate-$(CRATE),$(CARGO) test $(LOCKED) -p $(CRATE))
+
+test-ca-q: ## um cenário, em silêncio: make test-ca-q ID=ca_62
+	@test -n "$(ID)" || { echo "uso: make test-ca-q ID=ca_62"; exit 1; }
+	$(call quiet,ca-$(ID),$(CARGO) test $(LOCKED) -p argio-app --test acceptance $(ID))
+
+cross-q: ## clippy cruzado, em silêncio
+	$(call quiet,cross,$(CARGO) clippy $(LOCKED) --target x86_64-pc-windows-msvc $(CORE_CRATES) --all-targets -- -D warnings && $(CARGO) clippy $(LOCKED) --target aarch64-apple-darwin $(CORE_CRATES) --all-targets -- -D warnings)
+
+fuzz-q: ## fuzz de um alvo, em silêncio: make fuzz-q TARGET=aio SECS=60
+	$(call quiet,fuzz-$(TARGET),$(CARGO) fuzz run -s none $(TARGET) -- -seed_inputs=$(SEED) -max_len=$(MAXLEN) -timeout=10 -max_total_time=$(SECS))
+	@tail -n 1 $(LOGDIR)/fuzz-$(TARGET).log
+
+gates-q: fmt-q lint-q test-q cross-q ## o conjunto antes de commit, em silêncio

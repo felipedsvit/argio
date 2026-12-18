@@ -24,6 +24,7 @@ cargo run -p argio-cli -- mcp                          # sobre a janela aberta
 packaging/linux/build.sh && packaging/linux/test.sh    # pacotes de Linux, em contêineres (Docker)
 ```
 
+- **Atalhos no `Makefile`.** `make help` lista os alvos. Para poupar saída, usar as versões `-q`, que o assistente deve preferir: `make gates-q` (fmt, lint, suíte e clippy cruzado), `make test-q`, `make test-ca-q ID=ca_62`, `make test-crate-q CRATE=argio-simulation`, `make fuzz-q TARGET=aio SECS=60`. Sucesso sai em uma linha com a contagem. Falha sai com as linhas do erro e o caminho do log em `target/make/`; abrir o log só se essas linhas não bastarem. Os alvos sem `-q` mostram a saída inteira. `make check-tools` mostra quais ferramentas opcionais estão instaladas, e `audit`, `deny` e os demais alvos de análise avisam o comando de instalação quando falta, sem instalar nada. Se um alvo mudar, atualizar esta seção.
 - **A integração contínua só roda em tags `v*`**, por causa do custo. Os outros gatilhos de `.github/workflows/ci.yml` estão comentados de propósito. Enviar uma tag inicia uma execução paga em três sistemas.
 - Por isso, erros em código `#[cfg(windows)]` ou `#[cfg(unix)]` não aparecem em Linux. Depois de mexer nele, conferir os outros alvos. O atualizador traz `aws-lc-sys`, que exige `cmake` e compilador de C mesmo para só analisar:
 
