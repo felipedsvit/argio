@@ -15,7 +15,8 @@ pub struct Kind {
     /// Chave usada ao inserir.
     #[serde(rename = "type")]
     pub key: &'static str,
-    /// `source`, `contact`, `button`, `block`, `coil`, `lamp`, `sounder`, `resistor` ou `emitter`.
+    /// `source`, `contact`, `button`, `block`, `through`, `coil`, `lamp`, `sounder`, `resistor` ou
+    /// `emitter`.
     pub role: &'static str,
     /// Terminais. Todos precisam estar ligados para simular. Uma `source` de um terminal só é um
     /// polo avulso: todos os de mesmo nome são o mesmo ponto da fonte.
@@ -27,6 +28,13 @@ pub struct Kind {
     /// Cores que o tipo admite, além da padrão. Ausente se o tipo não tem cor.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub colors: Vec<&'static str>,
+    /// Pares de terminais ligados dentro do componente, um por via permanente.
+    #[serde(skip_serializing_if = "slice_is_empty")]
+    pub internal_connections: &'static [[&'static str; 2]],
+}
+
+fn slice_is_empty<T>(slice: &&[T]) -> bool {
+    slice.is_empty()
 }
 
 /// Os tipos de componente disponíveis.
@@ -37,6 +45,7 @@ pub fn catalog() -> Vec<Kind> {
         ElectricalRole::Contact { .. } => "contact",
         ElectricalRole::Button { .. } => "button",
         ElectricalRole::Block { .. } => "block",
+        ElectricalRole::Through { .. } => "through",
         ElectricalRole::Coil { .. } => "coil",
         ElectricalRole::Lamp { .. } => "lamp",
         ElectricalRole::Sounder { .. } => "sounder",
@@ -58,7 +67,8 @@ pub fn catalog() -> Vec<Kind> {
             });
             let terminals = definition.role.terminals().collect();
             let colors = definition.role.colors().to_vec();
-            Kind { key: definition.key, role, terminals, rest, colors }
+            let internal_connections = definition.role.internal_connections();
+            Kind { key: definition.key, role, terminals, rest, colors, internal_connections }
         })
         .collect()
 }
@@ -85,6 +95,9 @@ pub struct Component {
     /// Rotação em graus, se pedida.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rotation: Option<u16>,
+    /// Pares de terminais ligados dentro do componente, um por via permanente.
+    #[serde(skip_serializing_if = "slice_is_empty")]
+    pub internal_connections: &'static [[&'static str; 2]],
 }
 
 /// Terminais ligados entre si, cada um como `K1.A1`.
@@ -129,6 +142,8 @@ pub fn describe(document: &CheckedDocument, layout: bool) -> Description {
             color: component.color.as_ref().map(|color| color.as_str().to_owned()),
             at: layout.then(|| [component.at.x(), component.at.y()]),
             rotation: layout.then(|| component.rotation.degrees()),
+            internal_connections: find(&component.kind)
+                .map_or(&[], |definition| definition.role.internal_connections()),
         })
         .collect();
     components.sort_by(|a, b| (&a.label, &a.id).cmp(&(&b.label, &b.id)));

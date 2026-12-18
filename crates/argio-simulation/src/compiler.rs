@@ -17,6 +17,8 @@ pub(crate) struct Switch {
 pub(crate) enum Driver {
     /// O próprio botão.
     Button,
+    /// O disparo manual, com rearme independente dos botões pressionados.
+    Trip,
     /// Índice da bobina em [`Circuit::coils`].
     Coil(usize),
 }
@@ -71,15 +73,16 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
             ElectricalRole::Source { .. } => (positive, negative) = (Some(a), Some(b)),
             ElectricalRole::Pole { polarity: Polarity::Positive, .. } => positive = Some(a),
             ElectricalRole::Pole { polarity: Polarity::Negative, .. } => negative = Some(a),
-            ElectricalRole::Button { .. } => {
-                paths(&mut switches, (id, role), &net_of, Driver::Button);
+            ElectricalRole::Button { actuator, .. } => {
+                let driver = if actuator.trips_only() { Driver::Trip } else { Driver::Button };
+                paths(&mut switches, (id, role), &net_of, driver);
             }
             ElectricalRole::Contact { .. } => {
                 if let Some(&coil) = component.coil.as_ref().and_then(|c| coils.get(c)) {
                     paths(&mut switches, (id, role), &net_of, Driver::Coil(coil));
                 }
             }
-            ElectricalRole::Block { .. } => {}
+            ElectricalRole::Block { .. } | ElectricalRole::Through { .. } => {}
             ElectricalRole::Coil { .. }
             | ElectricalRole::Lamp { .. }
             | ElectricalRole::Sounder { .. }
@@ -132,6 +135,7 @@ fn blockers(document: &CheckedDocument) -> Vec<Blocker> {
             ElectricalRole::Contact { .. }
             | ElectricalRole::Button { .. }
             | ElectricalRole::Block { .. }
+            | ElectricalRole::Through { .. }
             | ElectricalRole::Coil { .. }
             | ElectricalRole::Lamp { .. }
             | ElectricalRole::Sounder { .. }
@@ -219,6 +223,9 @@ fn nets(document: &CheckedDocument) -> (u32, NetOf<'_>) {
             if let Some(first) = ends.next() {
                 ends.for_each(|other| sets.union(first, other));
             }
+        }
+        for &[a, b] in role.internal_connections() {
+            sets.union(terminals[&(id, a)], terminals[&(id, b)]);
         }
     }
     // Os polos avulsos de mesmo sinal são o mesmo ponto da fonte.

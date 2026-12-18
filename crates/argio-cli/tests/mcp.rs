@@ -44,6 +44,33 @@ fn client(folder: &Folder, options: &[&str]) -> Client {
 }
 
 #[test]
+fn ca_59_and_ca_60_new_wiring_should_simulate_over_mcp() {
+    let folder = Folder::new();
+    let circuits = [
+        ("termico.aio", include_str!("../../../fuzz/seeds/aio-v9.aio")),
+        ("cabos.aio", include_str!("../../../fuzz/seeds/aio-v9-cables.aio")),
+    ];
+    for (file, content) in circuits {
+        fs::write(folder.inside().join(file), content).unwrap();
+    }
+    let mut client = client(&folder, &[]);
+    client.ok("open", json!({"path": "termico.aio"}));
+    let result = client.ok("simulate", json!({ "events": [[], []], "tripped": [["Q1"]] }));
+    assert_eq!(result["states"][0]["lit"], json!(["H1", "H2", "H3", "H4"]));
+    assert_eq!(result["states"][1]["lit"], json!(["H5"]));
+    assert_eq!(result["states"][1]["tripped"], json!(["Q1"]));
+    assert_eq!(result["states"][2], result["states"][0]);
+    client.ok("open", json!({"path": "cabos.aio"}));
+    let drawing = client.ok("describe", json!({}));
+    assert_eq!(
+        drawing["components"][2]["internal_connections"],
+        json!([["A1", "B1"], ["A2", "B2"]])
+    );
+    let result = client.ok("simulate", json!({ "events": [] }));
+    assert_eq!(result["states"][0]["lit"], json!(["H1"]));
+}
+
+#[test]
 fn ca_32_circuit_should_be_built_fixed_and_saved_over_the_protocol() {
     let folder = Folder::new();
     let mut client = client(&folder, &["--write"]);

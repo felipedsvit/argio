@@ -7,7 +7,7 @@ use serde::Deserialize;
 pub const MAX_BYTES: usize = 16 * 1024 * 1024;
 
 /// Versão de formato que este aplicativo grava.
-const CURRENT: u64 = 8;
+const CURRENT: u64 = 9;
 
 /// Motivo pelo qual um arquivo foi recusado.
 #[derive(Debug, thiserror::Error)]

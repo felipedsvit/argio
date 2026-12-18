@@ -898,3 +898,80 @@ fn ca_58_lamp_colors_should_not_change_the_simulation() {
         assert_eq!(paint(Some(color)), plain, "{color}");
     }
 }
+
+/// CA-59, parte do motor. A janela e as ferramentas exercitam o mesmo disparo.
+#[test]
+fn ca_59_overload_should_trip_every_path_and_reset_manually() {
+    let circuit = schematic(
+        &[
+            SOURCE,
+            ("q1", "protection.overload", ""),
+            ("h1", LAMP, ""),
+            ("h2", LAMP, ""),
+            ("h3", LAMP, ""),
+            ("h4", LAMP, ""),
+            ("h5", LAMP, ""),
+        ],
+        &[
+            "v.+ q1.1 q1.3 q1.5 q1.95 q1.97",
+            "q1.2 h1.X1",
+            "q1.4 h2.X1",
+            "q1.6 h3.X1",
+            "q1.96 h4.X1",
+            "q1.98 h5.X1",
+            "v.- h1.X2 h2.X2 h3.X2 h4.X2 h5.X2",
+        ],
+    );
+    let q1 = cid("q1");
+    let mut project = perform(&circuit, &[]);
+    assert_eq!(lit(&project), "h1 h2 h3 h4");
+    project.perform(&press("q1", Origin::Pointer)).unwrap();
+    assert_eq!(lit(&project), "h1 h2 h3 h4");
+
+    project.perform(&Action::Trip(q1.clone())).unwrap();
+    assert_eq!(lit(&project), "h5");
+    assert!(project.simulation().unwrap().tripped().contains(&q1));
+    project.perform(&Action::ReleaseUnlocked).unwrap();
+    assert_eq!(lit(&project), "h5");
+
+    project.perform(&press("q1", Origin::Keyboard)).unwrap();
+    assert_eq!(lit(&project), "h1 h2 h3 h4");
+    assert!(project.simulation().unwrap().tripped().is_empty());
+
+    project
+        .perform(&Action::Hold { pressed: [q1.clone()].into(), tripped: [q1.clone()].into() })
+        .unwrap();
+    assert_eq!(lit(&project), "h5");
+    project.perform(&Action::Hold { pressed: BTreeSet::new(), tripped: BTreeSet::new() }).unwrap();
+    assert_eq!(lit(&project), "h1 h2 h3 h4");
+}
+
+/// CA-60, parte do motor. Todos os pares conduzem, inclusive a última via de cada tamanho.
+#[test]
+fn ca_60_cables_and_connectors_should_keep_every_channel_independent() {
+    for family in ["cable.multicore", "cable.multicore.entry", "connector.in", "connector.out"] {
+        for ways in 2..=5 {
+            let kind = format!("{family}.{ways}");
+            let parts = [SOURCE, ("x1", kind.as_str(), ""), ("h1", LAMP, "")];
+            for way in 1..=ways {
+                let mut wires = vec!["h1.X2 v.-".to_owned()];
+                for pin in 1..=ways {
+                    if pin == way {
+                        wires.extend([format!("v.+ x1.A{pin}"), format!("x1.B{pin} h1.X1")]);
+                    } else {
+                        wires.extend([format!("v.- x1.A{pin}"), format!("v.- x1.B{pin}")]);
+                    }
+                }
+                let wires: Vec<_> = wires.iter().map(String::as_str).collect();
+                let circuit = schematic(&parts, &wires);
+                assert_eq!(run(&circuit, &[]), active("h1"), "{kind}, via {way}");
+            }
+            let feed = (1..=ways).map(|pin| format!("x1.A{pin}")).collect::<Vec<_>>().join(" ");
+            let return_ = (1..=ways).map(|pin| format!("x1.B{pin}")).collect::<Vec<_>>().join(" ");
+            let feed = format!("v.+ {feed}");
+            let return_ = format!("v.- {return_}");
+            let short = schematic(&parts[..2], &[&feed, &return_]);
+            assert!(matches!(run(&short, &[]), Err(Halt::Short(_))), "{kind}");
+        }
+    }
+}

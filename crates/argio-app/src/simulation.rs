@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 pub(crate) struct Held {
     origins: BTreeSet<(ComponentId, Origin)>,
     locked: BTreeSet<ComponentId>,
-    /// Proteções disparadas: abertas até serem rearmadas.
+    /// Proteções disparadas, ainda não rearmadas.
     tripped: BTreeSet<ComponentId>,
 }
 
@@ -33,6 +33,10 @@ impl Held {
         self.locked.remove(id);
         self.origins.retain(|(held, _)| held != id);
         self.tripped.insert(id.clone());
+    }
+
+    pub(crate) fn reset_trip(&mut self, id: &ComponentId) {
+        self.tripped.remove(id);
     }
 
     pub(crate) fn release_unlocked(&mut self) {
@@ -70,12 +74,13 @@ impl Simulation {
         Ok(Self { number, session, warnings, held: Held::default(), pressed: BTreeSet::new() })
     }
 
-    /// Muda o que mantém os botões pressionados. Só gera um evento se o conjunto deles mudar.
+    /// Aplica as mudanças de botões e disparos em um único evento.
     pub(crate) fn update(mut self, change: impl FnOnce(&mut Held)) -> Result<Self, Halt> {
+        let tripped = self.held.tripped.clone();
         change(&mut self.held);
         let pressed = self.held.pressed();
-        if pressed != self.pressed {
-            self.session = self.session.press(&pressed)?;
+        if pressed != self.pressed || tripped != self.held.tripped {
+            self.session = self.session.act(&pressed, &self.held.tripped)?;
             self.pressed = pressed;
         }
         Ok(self)

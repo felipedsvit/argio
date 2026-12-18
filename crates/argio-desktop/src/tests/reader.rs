@@ -385,6 +385,20 @@ fn ca_58_color_and_conductor_should_be_spoken() {
     assert_eq!(focused(&screen), format!("Posição {}, {}: {wanted}", at.0, at.1));
 }
 
+#[test]
+fn ca_59_overload_state_should_be_spoken() {
+    let mut screen = Screen::overload();
+    screen.press("Simular");
+    let device = screen.symbol("Q1");
+    let name = "Q1, Relé térmico";
+    assert!(about(&screen, name).starts_with("em repouso. "));
+    screen.button(device, true, Modifiers::SHIFT);
+    screen.button(device, false, Modifiers::SHIFT);
+    assert!(about(&screen, name).starts_with("disparado. "));
+    screen.click(device);
+    assert!(about(&screen, name).starts_with("em repouso. "));
+}
+
 fn node_names(screen: &Screen) -> Vec<String> {
     nodes(screen).into_iter().map(|node| node.name).collect()
 }

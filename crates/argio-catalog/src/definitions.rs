@@ -30,6 +30,8 @@ pub enum Actuator {
     /// Dispositivo diferencial residual: como o disjuntor, desligado em repouso, e o disparo é
     /// indicado pela pessoa.
     Residual,
+    /// Relé térmico que muda de posição ao disparar e volta no rearme manual.
+    Overload,
     /// Interruptor manual de um polo: aberto em repouso, e fica na posição escolhida.
     Manual,
     /// Chave fim de curso: muda de posição quando o movimento a alcança, indicado pela pessoa.
@@ -71,7 +73,7 @@ impl Actuator {
     #[must_use]
     pub fn retains(self) -> bool {
         match self {
-            Self::Push => false,
+            Self::Push | Self::Overload => false,
             Self::Rotary
             | Self::Mushroom
             | Self::Fuse
@@ -89,7 +91,7 @@ impl Actuator {
     #[must_use]
     pub fn trips(self) -> bool {
         match self {
-            Self::Breaker | Self::Residual | Self::FuseDisconnector => true,
+            Self::Breaker | Self::Residual | Self::FuseDisconnector | Self::Overload => true,
             Self::Push
             | Self::Rotary
             | Self::Mushroom
@@ -99,6 +101,12 @@ impl Actuator {
             | Self::Limit
             | Self::Detector(_) => false,
         }
+    }
+
+    /// Se só o disparo muda os contatos e o acionamento normal serve para rearmar.
+    #[must_use]
+    pub fn trips_only(self) -> bool {
+        matches!(self, Self::Overload)
     }
 }
 
@@ -125,6 +133,19 @@ pub struct Path {
     pub ends: [&'static str; 2],
     /// Posição sem acionamento.
     pub rest: ContactState,
+}
+
+/// A representação gráfica de um componente com vias independentes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThroughSymbol {
+    /// Cabo multipolar.
+    Cable,
+    /// Entrada de cabo multipolar.
+    CableEntry,
+    /// Base de conector.
+    ConnectorIn,
+    /// Pino de conector.
+    ConnectorOut,
 }
 
 /// O que um componente faz no circuito.
@@ -172,6 +193,15 @@ pub enum ElectricalRole {
         /// Raio ou meio lado do desenho, em décimos de unidade de grade. É só desenho.
         size: u8,
     },
+    /// Vias independentes, cada uma com uma ligação permanente entre dois terminais.
+    Through {
+        /// Os terminais, com a posição de cada um.
+        pins: &'static [Pin],
+        /// Pares de terminais ligados dentro do componente.
+        pairs: &'static [[&'static str; 2]],
+        /// Como a ligação é desenhada.
+        symbol: ThroughSymbol,
+    },
     /// Bobina de relé.
     Coil {
         /// Os dois terminais.
@@ -208,9 +238,10 @@ impl ElectricalRole {
             [Some(Pin::new(top, 0, -2)), Some(Pin::new(bottom, 0, 2))]
         };
         let (listed, ends): (&'static [Pin], _) = match *self {
-            Self::Contact { pins, .. } | Self::Button { pins, .. } | Self::Block { pins, .. } => {
-                (pins, [None, None])
-            }
+            Self::Contact { pins, .. }
+            | Self::Button { pins, .. }
+            | Self::Block { pins, .. }
+            | Self::Through { pins, .. } => (pins, [None, None]),
             Self::Source { positive, negative } => (&[], pair([positive, negative])),
             Self::Pole { terminal, .. } => (&[], [Some(Pin::new(terminal, 0, 2)), None]),
             Self::Coil { poles }
@@ -235,6 +266,25 @@ impl ElectricalRole {
             Self::Source { .. }
             | Self::Pole { .. }
             | Self::Block { .. }
+            | Self::Through { .. }
+            | Self::Coil { .. }
+            | Self::Sounder { .. }
+            | Self::Lamp { .. }
+            | Self::Resistor { .. }
+            | Self::Emitter { .. } => &[],
+        }
+    }
+
+    /// Pares de terminais ligados permanentemente, em vias independentes.
+    #[must_use]
+    pub fn internal_connections(&self) -> &'static [[&'static str; 2]] {
+        match *self {
+            Self::Through { pairs, .. } => pairs,
+            Self::Source { .. }
+            | Self::Pole { .. }
+            | Self::Contact { .. }
+            | Self::Button { .. }
+            | Self::Block { .. }
             | Self::Coil { .. }
             | Self::Sounder { .. }
             | Self::Lamp { .. }
@@ -253,6 +303,7 @@ impl ElectricalRole {
             | Self::Contact { .. }
             | Self::Button { .. }
             | Self::Block { .. }
+            | Self::Through { .. }
             | Self::Coil { .. }
             | Self::Sounder { .. }
             | Self::Resistor { .. }
@@ -278,12 +329,18 @@ impl ElectricalRole {
                     Actuator::Disconnector
                     | Actuator::FuseDisconnector
                     | Actuator::Breaker
-                    | Actuator::Residual,
+                    | Actuator::Residual
+                    | Actuator::Overload,
                 ..
             } => "Q",
             Self::Button { actuator: Actuator::Detector(_), .. } | Self::Emitter { .. } => "B",
             Self::Button { .. } => "S",
             Self::Block { .. } => "X",
+            Self::Through { symbol: ThroughSymbol::Cable | ThroughSymbol::CableEntry, .. } => "W",
+            Self::Through {
+                symbol: ThroughSymbol::ConnectorIn | ThroughSymbol::ConnectorOut,
+                ..
+            } => "X",
             Self::Coil { .. } => "K",
             Self::Lamp { .. } | Self::Sounder { .. } => "H",
             Self::Resistor { .. } => "R",
@@ -325,6 +382,69 @@ const P3: &[Pin] = &[
     column!("5", 2, -2),
     column!("6", 2, 2),
 ];
+const OVERLOAD_PINS: &[Pin] = &[
+    column!("1", -3, -2),
+    column!("2", -3, 2),
+    column!("3", -2, -2),
+    column!("4", -2, 2),
+    column!("5", -1, -2),
+    column!("6", -1, 2),
+    column!("95", 1, -2),
+    column!("96", 1, 2),
+    column!("97", 3, -2),
+    column!("98", 3, 2),
+];
+const OVERLOAD_PATHS: &[Path] = &[
+    Path { ends: ["1", "2"], rest: Closed },
+    Path { ends: ["3", "4"], rest: Closed },
+    Path { ends: ["5", "6"], rest: Closed },
+    Path { ends: ["95", "96"], rest: Closed },
+    Path { ends: ["97", "98"], rest: Open },
+];
+
+macro_rules! through {
+    ($key:literal, $symbol:ident, $(($a:literal, $b:literal, $x:expr)),+ $(,)?) => {
+        Definition {
+            key: $key,
+            role: ElectricalRole::Through {
+                pins: &[$(column!($a, $x, -2), column!($b, $x, 2)),+],
+                pairs: &[$([$a, $b]),+],
+                symbol: ThroughSymbol::$symbol,
+            },
+        }
+    };
+}
+
+/// Todos os tamanhos usam os mesmos pares de nomes e a mesma geometria por tamanho.
+macro_rules! through_size {
+    ($key:literal, $symbol:ident, 2) => {
+        through!($key, $symbol, ("A1", "B1", -1), ("A2", "B2", 1))
+    };
+    ($key:literal, $symbol:ident, 3) => {
+        through!($key, $symbol, ("A1", "B1", -2), ("A2", "B2", 0), ("A3", "B3", 2))
+    };
+    ($key:literal, $symbol:ident, 4) => {
+        through!(
+            $key,
+            $symbol,
+            ("A1", "B1", -3),
+            ("A2", "B2", -1),
+            ("A3", "B3", 1),
+            ("A4", "B4", 3)
+        )
+    };
+    ($key:literal, $symbol:ident, 5) => {
+        through!(
+            $key,
+            $symbol,
+            ("A1", "B1", -2),
+            ("A2", "B2", -1),
+            ("A3", "B3", 0),
+            ("A4", "B4", 1),
+            ("A5", "B5", 2)
+        )
+    };
+}
 const P4: &[Pin] = &[
     column!("1", -3, -2),
     column!("2", -3, 2),
@@ -402,7 +522,7 @@ pub const BATTERY: &str = "source.battery";
 /// Chave da sirene, que tem símbolo diferente do da cigarra.
 pub const SIREN: &str = "signal.siren";
 
-static DEFINITIONS: [Definition; 101] = [
+static DEFINITIONS: [Definition; 118] = [
     Definition { key: "source.dc2", role: ElectricalRole::Source { positive: "+", negative: "-" } },
     Definition { key: "contact.aux.no", role: ElectricalRole::Contact { pins: P1, paths: NO1 } },
     Definition { key: "contact.aux.nc", role: ElectricalRole::Contact { pins: P1, paths: NC1 } },
@@ -856,6 +976,30 @@ static DEFINITIONS: [Definition; 101] = [
         key: "terminal_block.square.large",
         role: ElectricalRole::Block { pins: P1, round: false, size: 8 },
     },
+    Definition {
+        key: "protection.overload",
+        role: ElectricalRole::Button {
+            pins: OVERLOAD_PINS,
+            paths: OVERLOAD_PATHS,
+            actuator: Actuator::Overload,
+        },
+    },
+    through_size!("cable.multicore.2", Cable, 2),
+    through_size!("cable.multicore.3", Cable, 3),
+    through_size!("cable.multicore.4", Cable, 4),
+    through_size!("cable.multicore.5", Cable, 5),
+    through_size!("cable.multicore.entry.2", CableEntry, 2),
+    through_size!("cable.multicore.entry.3", CableEntry, 3),
+    through_size!("cable.multicore.entry.4", CableEntry, 4),
+    through_size!("cable.multicore.entry.5", CableEntry, 5),
+    through_size!("connector.in.2", ConnectorIn, 2),
+    through_size!("connector.in.3", ConnectorIn, 3),
+    through_size!("connector.in.4", ConnectorIn, 4),
+    through_size!("connector.in.5", ConnectorIn, 5),
+    through_size!("connector.out.2", ConnectorOut, 2),
+    through_size!("connector.out.3", ConnectorOut, 3),
+    through_size!("connector.out.4", ConnectorOut, 4),
+    through_size!("connector.out.5", ConnectorOut, 5),
 ];
 
 /// Nome e posição no desenho de cada terminal, em unidades de grade. Vazio se o tipo não existir.
@@ -945,6 +1089,21 @@ mod tests {
                 ElectricalRole::Contact { .. } | ElectricalRole::Button { .. }
             );
             assert_eq!(!paths.is_empty(), switching, "{}", definition.key);
+        }
+    }
+
+    #[test]
+    fn permanent_connections_should_use_each_terminal_once() {
+        for definition in definitions() {
+            let pairs = definition.role.internal_connections();
+            if matches!(definition.role, ElectricalRole::Through { .. }) {
+                let names: BTreeSet<_> = definition.role.terminals().collect();
+                let connected: BTreeSet<_> = pairs.iter().flatten().copied().collect();
+                assert_eq!(names, connected, "{}", definition.key);
+                assert_eq!(connected.len(), 2 * pairs.len(), "{}", definition.key);
+            } else {
+                assert!(pairs.is_empty(), "{}", definition.key);
+            }
         }
     }
 

@@ -155,7 +155,7 @@ impl Problem {
                 Self::new(Code::NotAButton, "only buttons can be pressed").about(document, [id])
             }
             ActionError::CannotTrip(id) => {
-                Self::new(Code::CannotTrip, "only breakers and fuse-disconnectors can be tripped")
+                Self::new(Code::CannotTrip, "this component does not accept a manual trip")
                     .about(document, [id])
             }
             ActionError::Blocked(_) => Self::new(

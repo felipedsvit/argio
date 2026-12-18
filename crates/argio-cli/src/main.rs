@@ -58,7 +58,7 @@ enum Command {
         /// Project file.
         file: PathBuf,
         /// All buttons held down at each moment, such as `S1` or `S0,S1`. Use `-` for none. Add
-        /// `:tripped` to a breaker or fuse-disconnector to trip it, as in `Q1:tripped` or
+        /// `:tripped` to a protection that accepts manual trips, as in `Q1:tripped` or
         /// `S1,Q1:tripped`.
         events: Vec<String>,
     },

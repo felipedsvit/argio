@@ -45,7 +45,7 @@ Ler a parte relevante antes de mudar comportamento, e atualizá-la na mesma muda
 - `docs/DDD.md`: modelo de domínio, invariantes e etapas de validação.
 - `docs/FERRAMENTAS.md`: ferramentas de toda mudança, de entrega e de diagnóstico por sintoma.
 - `docs/CODIGOS.md`: códigos de problema, gerado a partir de `argio-tools/src/code.rs`. Código novo é uma variante de `Code`. Para atualizar a tabela: `ARGIO_ATUALIZAR=1 cargo test --locked -p argio-tools --lib code`.
-- `docs/formato/aio-v8.schema.json` e `docs/exemplos/selo.aio`: formato do projeto (a leitura ainda aceita as versões 1 a 7). Os testes incluem o exemplo na compilação, então alterá-lo muda resultados.
+- `docs/formato/aio-v9.schema.json` e `docs/exemplos/selo.aio`: formato do projeto (a leitura ainda aceita as versões 1 a 8). Os testes incluem o exemplo na compilação, então alterá-lo muda resultados.
 
 ## Arquitetura
 
@@ -68,7 +68,7 @@ Um projeto passa por estas etapas, e cada tipo prova que a anterior ocorreu:
 
 Pontos que não se percebem lendo um arquivo só:
 
-- **O domínio trata tipo de componente e terminal como texto opaco.** O significado elétrico está em `ElectricalRole`, no catálogo. Cada papel lista seus terminais (`pins`, com nome e posição) e, nos contatos e botões, os caminhos (`paths`): pares de terminais que abrem e fecham juntos com o mesmo acionamento, como os polos de um disjuntor ou os dois pares de um contato NA+NF. Os polos avulsos (`ElectricalRole::Pole`) têm um terminal, e todos os de mesmo sinal viram a mesma rede ao compilar. Um borne (`Block`) une todos os terminais em uma rede. Um contator é uma bobina e polos vinculados pelo rótulo, como um contato auxiliar.
+- **O domínio trata tipo de componente e terminal como texto opaco.** O significado elétrico está em `ElectricalRole`, no catálogo. Cada papel lista seus terminais (`pins`, com nome e posição) e, nos contatos e botões, os caminhos (`paths`): pares de terminais que abrem e fecham juntos com o mesmo acionamento, como os polos de um disjuntor ou os dois pares de um contato NA+NF. Os polos avulsos (`ElectricalRole::Pole`) têm um terminal, e todos os de mesmo sinal viram a mesma rede ao compilar. Um borne (`Block`) une todos os terminais em uma rede. Um cabo ou conector (`Through`) une só os dois terminais de cada via na compilação elétrica. O roteador continua trabalhando com fios e junções. No relé térmico, o disparo comanda os caminhos separadamente dos botões pressionados. Um contator é uma bobina e polos vinculados pelo rótulo, como um contato auxiliar.
 - **Cor e condutor só marcam o desenho.** `Component::color` e `Wire::conductor` são `Choice`, texto que o catálogo confere (`ElectricalRole::colors()` e `CONDUCTORS`). O motor não os lê. Uma edição nova de fio que apaga e refaz fios herda o condutor pelo terminal (`Draft::inherited`). Na janela, a cor sempre vem com uma sigla de `i18n` (`color.<chave>.mark`, `conductor.<chave>.mark`), para a cor não ser a única diferença; as cores de `tint.rs` seguem a ordem do catálogo, e `tint::tests` falha se as listas divergirem.
 - **Um esquema incompleto é válido.** Contato sem bobina ou terminal solto abre, edita e salva. Só `compile` o recusa.
 - **Toda edição é um `Change`**, com valor anterior e posterior de cada entidade. `apply` é tudo ou nada, e `inverse()` desfaz. Uma operação nova é uma variante de `argio_app::editor::Edit`, planejada em `editor/draft.rs`. O `Draft` junta várias alterações da mesma entidade, que `apply` recusaria repetidas.

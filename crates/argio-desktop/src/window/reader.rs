@@ -119,7 +119,8 @@ fn changes(
                 ElectricalRole::Contact { .. } => 3,
                 ElectricalRole::Source { .. }
                 | ElectricalRole::Pole { .. }
-                | ElectricalRole::Block { .. } => 4,
+                | ElectricalRole::Block { .. }
+                | ElectricalRole::Through { .. } => 4,
             };
             let label = component.label.as_str();
             let text = || format!("{label} {}", spoken(component, state, &running, texts));

@@ -16,11 +16,13 @@ pub(crate) struct Evaluation {
 pub(crate) fn evaluate(
     circuit: &Circuit,
     pressed: &BTreeSet<ComponentId>,
+    tripped: &BTreeSet<ComponentId>,
     coils: &[bool],
 ) -> Result<Evaluation, Halt> {
     let is_closed = |switch: &Switch| {
         let acted = match switch.driver {
             Driver::Button => pressed.contains(&switch.id),
+            Driver::Trip => tripped.contains(&switch.id),
             Driver::Coil(coil) => coils[coil],
         };
         match switch.rest {

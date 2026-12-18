@@ -2,7 +2,7 @@
 
 **Estado** — Proposta revisada para a primeira versão em Rust 1.100.1
 
-[Requisitos](PRD.md) · [Decisões de arquitetura](ADR.md) · [Formato de projeto](formato/aio-v8.schema.json) · [Circuito de selo](exemplos/selo.aio)
+[Requisitos](PRD.md) · [Decisões de arquitetura](ADR.md) · [Formato de projeto](formato/aio-v9.schema.json) · [Circuito de selo](exemplos/selo.aio)
 
 O ArgIO permite editar um esquema incompleto e executar um circuito quando suas condições de partida forem satisfeitas. **Um documento editável pode ainda ter pendências de simulação.** Por exemplo, depois de excluir a bobina K1, o usuário pode salvar os contatos K1.1 e K1.2 sem associação, reabrir o arquivo e vinculá-los a outra bobina.
 
@@ -117,11 +117,11 @@ Uma prévia de arraste não exige clonar o documento inteiro a cada movimento.
 | Preparação | `argio-simulation` exige exatamente uma fonte (de dois polos, ou polos avulsos dos dois sinais), rótulos únicos, terminais obrigatórios conectados, contatos associados e modelos disponíveis. | Devolver os impedimentos com os IDs disponíveis. Uma junção com um único fio gera aviso e permite iniciar se as demais regras forem atendidas. |
 | Execução | O motor verifica curto e cargas em série a cada configuração, inclusive na partida e nos passos intermediários. | Uma falha encerra a tentativa ou sessão e devolve o trecho afetado. Oscilação comprovada e limite de iterações atingido são diagnósticos distintos. |
 
-O [esquema JSON](formato/aio-v8.schema.json) permite que `coil` contenha a cadeia `h1`. Somente ao consultar o componente de destino é possível descobrir que se trata de uma lâmpada. Por isso, a leitura e a recuperação de projetos percorrem a mesma sequência de validações. Os diagnósticos preservam o código, os argumentos e os IDs para que a interface possa mudar de idioma sem repetir a simulação.
+O [esquema JSON](formato/aio-v9.schema.json) permite que `coil` contenha a cadeia `h1`. Somente ao consultar o componente de destino é possível descobrir que se trata de uma lâmpada. Por isso, a leitura e a recuperação de projetos percorrem a mesma sequência de validações. Os diagnósticos preservam o código, os argumentos e os IDs para que a interface possa mudar de idioma sem repetir a simulação.
 
 ## Sessão de simulação
 
-O motor compila uma visão imutável do documento em redes, cargas e associações resolvidas. A sessão possui essa representação e mantém o mapa dos índices internos para os IDs do projeto. A cada evento, aplica todas as entradas do evento, lê o estado anterior das bobinas e calcula o próximo conjunto de bobinas em separado. A ordem de iteração das coleções não pode escolher qual relé atua primeiro.
+O motor compila uma visão imutável do documento em redes, cargas e associações resolvidas. As redes compiladas incorporam as ligações permanentes de cada via de cabo e conector. As ligações de vias diferentes dependem dos fios do projeto. A sessão possui essa representação e mantém o mapa dos índices internos para os IDs do projeto. A cada evento, aplica todas as entradas do evento, lê o estado anterior das bobinas e calcula o próximo conjunto de bobinas em separado. A ordem de iteração das coleções não pode escolher qual relé atua primeiro.
 
 Uma configuração que se mantém é estável. Voltar a uma configuração anterior depois de ter mudado, dentro do mesmo evento, indica um ciclo. A memória de configurações visitadas é local ao evento. O último estado estável das bobinas, por sua vez, passa ao evento seguinte e permite o selo. Ver [ADR-004](ADR.md#adr-004--simulação-determinística-por-eventos-discretos).
 

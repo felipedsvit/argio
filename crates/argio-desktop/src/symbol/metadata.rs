@@ -4,7 +4,7 @@
 //! da IEC 60617, citada nos comentários dos desenhos. Não se presume que correspondam aos
 //! identificadores atuais da base oficial, que ficam pendentes até alguém conferir.
 
-use argio_app::model::{Actuator, ContactState, ElectricalRole, TypeKey, find};
+use argio_app::model::{Actuator, ContactState, ElectricalRole, ThroughSymbol, TypeKey, find};
 
 /// Até onde o desenho de um símbolo foi conferido.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,6 +70,12 @@ pub fn metadata(kind: &TypeKey) -> Option<SymbolMetadata> {
         | ElectricalRole::Block { .. }
         | ElectricalRole::Resistor { .. }
         | ElectricalRole::Emitter { .. } => draft(),
+        ElectricalRole::Through { symbol, .. } => match symbol {
+            ThroughSymbol::Cable => reviewing("03-01-05"),
+            ThroughSymbol::CableEntry => draft(),
+            ThroughSymbol::ConnectorIn => reviewing("03-03-01"),
+            ThroughSymbol::ConnectorOut => reviewing("03-03-03"),
+        },
         ElectricalRole::Contact { .. } => by_rest(rest, "07-02-01", "07-02-03"),
         ElectricalRole::Button { actuator, .. } => match actuator {
             Actuator::Push => by_rest(rest, "07-02-01, 02-13-05", "07-02-03, 02-13-05"),
@@ -81,7 +87,7 @@ pub fn metadata(kind: &TypeKey) -> Option<SymbolMetadata> {
             Actuator::Disconnector => reviewing("07-13-06"),
             Actuator::FuseDisconnector => reviewing("07-21-07"),
             Actuator::Breaker => reviewing("07-13-05, 02-13-24, 02-13-25"),
-            Actuator::Residual => draft(),
+            Actuator::Residual | Actuator::Overload => draft(),
             Actuator::Manual => reviewing("07-13-01, 02-13-04"),
             Actuator::Limit | Actuator::Detector(_) => draft(),
         },

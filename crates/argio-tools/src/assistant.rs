@@ -59,9 +59,8 @@ pub struct Simulate {
     /// One list per event, with the labels of ALL buttons held down at that moment. An empty list
     /// releases them all. Example: `[["S1"], [], ["S0"]]`.
     pub events: Vec<Vec<String>>,
-    /// Optional. One list per event, like `events`, with the labels of ALL breakers and
-    /// fuse-disconnectors tripped at that moment. A tripped device is open, and is reset still open
-    /// at the first event that leaves it out of this list and out of `events`. A device listed in
+    /// Optional. One list per event, like `events`, with the labels of ALL protections tripped at
+    /// that moment. Removing a device from this list and from `events` resets it to rest. A device listed in
     /// both counts as tripped. Missing lists at the end mean none. Example, a breaker that is
     /// switched on, tripped, reset and switched on again: `events: [["Q1"], [], [], ["Q1"]]`,
     /// `tripped: [[], ["Q1"]]`.
@@ -115,8 +114,8 @@ pub struct AtVersion {
 pub struct Press {
     /// Labels of ALL buttons to keep held down. An empty list releases them all.
     pub buttons: Vec<String>,
-    /// Optional. Labels of ALL breakers and fuse-disconnectors to keep tripped. A tripped device is
-    /// open; leaving it out of `tripped` and `buttons` resets it still open. A device listed in
+    /// Optional. Labels of ALL protections to keep tripped. Leaving a device out of `tripped` and
+    /// `buttons` resets it to rest. A device listed in
     /// both counts as tripped.
     #[serde(default)]
     pub tripped: Vec<String>,

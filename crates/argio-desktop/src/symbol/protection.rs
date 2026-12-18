@@ -1,6 +1,6 @@
 //! Proteção e manobra (UNE-EN 60617, 07-13 e 07-21): fusível, seccionadora e disjuntor.
 
-use super::contacts::{contact_tip, link_x};
+use super::contacts::{contact, contact_tip, link_x};
 use super::dimensions::{CONTACT_Y, TERMINAL_Y};
 use super::pen::Pen;
 use argio_app::model::ContactState;
@@ -124,4 +124,18 @@ pub(super) fn breaker(pen: &Pen<'_>, columns: &[Column], residual: bool) {
     pen.line(&[(x, 0.0), (x, 0.25)]);
     pen.line(&bump);
     pen.line(&[(x, 0.65), (x, 0.9)]);
+}
+
+/// Três elementos térmicos e dois contatos auxiliares, com acionamento mecânico comum.
+pub(super) fn overload(pen: &Pen<'_>, columns: &[Column]) {
+    let [first, second, third, nc, no] = columns else { return };
+    for column in [first, second, third] {
+        let at = pen.shifted(column.x);
+        pole(&at, Mark::Plain, column.closed);
+        at.line(&[(-0.2, -1.58), (0.32, -1.58), (0.32, -1.18), (-0.2, -1.18)]);
+    }
+    for column in [nc, no] {
+        contact(&pen.shifted(column.x), column.rest, column.closed);
+    }
+    join(pen, &[Column { rest: ContactState::Open, ..*first }, *no]);
 }

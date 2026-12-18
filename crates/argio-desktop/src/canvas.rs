@@ -889,11 +889,10 @@ fn state_note(
         ElectricalRole::Emitter { .. } if running && state.active => {
             Some((texts.emitting().to_owned(), false))
         }
-        ElectricalRole::Button { actuator: Actuator::Breaker | Actuator::Residual, .. }
-            if state.tripped =>
-        {
-            Some((texts.tripped().to_owned(), true))
-        }
+        ElectricalRole::Button {
+            actuator: Actuator::Breaker | Actuator::Residual | Actuator::Overload,
+            ..
+        } if state.tripped => Some((texts.tripped().to_owned(), true)),
         ElectricalRole::Button { actuator: Actuator::FuseDisconnector, .. } if state.tripped => {
             Some((texts.blown().to_owned(), true))
         }
@@ -919,6 +918,7 @@ fn state_note(
         ElectricalRole::Button { .. } if state.locked => Some((texts.locked().to_owned(), false)),
         ElectricalRole::Button { .. }
         | ElectricalRole::Block { .. }
+        | ElectricalRole::Through { .. }
         | ElectricalRole::Coil { .. }
         | ElectricalRole::Lamp { .. }
         | ElectricalRole::Sounder { .. }

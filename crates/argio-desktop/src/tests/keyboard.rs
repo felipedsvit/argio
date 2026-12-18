@@ -639,6 +639,17 @@ fn ca_56_breaker_should_trip_with_shift_and_the_space_bar() {
 }
 
 #[test]
+fn ca_59_overload_should_trip_and_reset_with_the_keyboard() {
+    let mut keys = Keyboard::new(Screen::overload());
+    keys.key(Key::F5);
+    keys.select("Q1");
+    keys.with(Modifiers::SHIFT, Key::Space);
+    assert_eq!(keys.0.active(), labels(&["H5"]));
+    keys.key(Key::Space);
+    assert_eq!(keys.0.active(), labels(&["H1", "H2", "H3", "H4"]));
+}
+
+#[test]
 fn buttons_should_be_chosen_with_the_keyboard_during_the_simulation() {
     let mut keys = Keyboard::new(Screen::seal());
     keys.key(Key::F5);

@@ -8,9 +8,9 @@ Nas linhas `Implementado` e `Parcial`, chave e terminais são os do código ([de
 
 ## Visão geral
 
-**79 componentes e 188 variações** acompanhados, nas categorias 1 a 11 e 19. As ferramentas de desenho ficam fora.
+**79 componentes e 200 variações** acompanhados, nas categorias 1 a 11 e 19. As ferramentas de desenho ficam fora.
 
-Situação das variações: **90** `Implementado`, **24** `Parcial`, **43** `Proposto`, **3** `A definir`, **28** `Adiado`. O programa tem **101 tipos**, com de um a oito terminais. Além deles, fios e junções.
+Situação das variações: **107** `Implementado`, **24** `Parcial`, **39** `Proposto`, **2** `A definir`, **28** `Adiado`. O programa tem **118 tipos**, com de um a dez terminais. Além deles, fios e junções.
 
 **Adiadas** — As categorias 12 a 18 não são acompanhadas por enquanto: 12 Lógica, 13 Ladder, 14 GRAFCET, 15 Entrada/Saída e 16 Atuadores pneumáticos (39 componentes e 55 variações no catálogo), e 17 e 18, Símbolos 2D e 3D, que são formas de representar.
 
@@ -20,7 +20,7 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | 1 | Alimentações | 7 | 19 | 4 | 0 | 4 |
 | 2 | Fusíveis, Seccionadoras | 3 | 15 | 15 | 0 | 0 |
-| 3 | Disjuntores | 5 | 15 | 12 | 0 | 0 |
+| 3 | Disjuntores | 5 | 15 | 13 | 0 | 0 |
 | 4 | Contatores, Interruptores | 3 | 9 | 8 | 0 | 1 |
 | 5 | Motores | 12 | 12 | 0 | 0 | 0 |
 | 6 | Potência | 8 | 14 | 0 | 1 | 11 |
@@ -29,8 +29,8 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 | 9 | Detectores | 7 | 31 | 8 | 23 | 0 |
 | 10 | Bobinas, Sinalizações | 8 | 10 | 7 | 0 | 1 |
 | 11 | Relés eletrônicos | 11 | 11 | 0 | 0 | 11 |
-| 19 | Cabos e Conexões | 6 | 16 | 12 | 0 | 0 |
-| | **Total** | **79** | **188** | **90** | **24** | **28** |
+| 19 | Cabos e Conexões | 6 | 28 | 28 | 0 | 0 |
+| | **Total** | **79** | **200** | **107** | **24** | **28** |
 
 ### Regra de contagem e pontos a confirmar
 
@@ -65,7 +65,7 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 | Tipo de condutor | `Wire::conductor` | não | cor do traço e sigla sobre o fio |
 | Rótulo, posição, rotação | `Component` | não | sim |
 
-Não há parâmetro elétrico (tensão, corrente, tempo). `params`, no [formato v8](formato/aio-v8.schema.json), só tem a cor, e o fio tem o tipo de condutor. Os dois só marcam o desenho.
+Não há parâmetro elétrico (tensão, corrente, tempo). `params`, no [formato v9](formato/aio-v9.schema.json), só tem a cor, e o fio tem o tipo de condutor. Os dois só marcam o desenho.
 
 ### Perfis
 
@@ -108,7 +108,7 @@ Ordem sugerida, do que exige menos ao que exige mais. Cada família nova precisa
 | ---: | --- | --- |
 | 1 | Bateria, sirene, cigarra e resistor (feito). O motor aceita uma carga por caminho: o resistor em série com outra carga encerra a simulação | `—` |
 | 2 | Papéis novos (feito): interruptor, cogumelo, proteções com disparo, fim de curso, detectores de 2 fios, emissor fotoelétrico e polos avulsos | `P` |
-| 3 | Mais de dois terminais (feito, menos o que está abaixo): polos de dispositivos de manobra e proteção, NA+NF, comutado, polos de contator, bornes e detectores de 3 fios. O contator é uma bobina e polos vinculados pelo rótulo. Faltam o relé térmico (`A definir`), os limitadores de sobretensão, a bobina biestável, o cabo multipolar e o conector, que pedem `n` vias, ligação ao PE ou memória da bobina | `T` |
+| 3 | Mais de dois terminais (feito, menos o que está abaixo): polos de dispositivos de manobra e proteção, NA+NF, comutado, polos de contator, bornes e detectores de 3 fios. O contator é uma bobina e polos vinculados pelo rótulo. Relé térmico, cabos multipolares e conectores entraram na versão 9. Os limitadores de sobretensão dependem de PE, e a bobina biestável depende da memória da sessão | `T` |
 | 4 | Parâmetros (feito): cor do sinalizador e tipo de condutor do fio. O motor não usa nenhum dos dois | `COR` |
 | 5 | Tempo: contatos temporizados | `TEMPO` |
 | 6 | Contagem: contador de pulsos | `C` |
@@ -179,7 +179,7 @@ Perfil: PROTEÇÃO e MANOBRA.
 | C03-05 | Disjuntor termomagnético | IIIN | `protection.mcb.iiin` | 1, 2, 3, 4, 5, 6, N1, N2 | ligado, desligado ou disparado | 4 polo(s); curva e corrente no rótulo | — | Implementado |
 | C03-06 | Dispositivo diferencial residual | IN | `protection.rcd.in` | 1, 2, N1, N2 | disparo simulado pela pessoa | sensibilidade no rótulo | — | Implementado |
 | C03-07 | Dispositivo diferencial residual | IIIN | `protection.rcd.iiin` | 1, 2, 3, 4, 5, 6, N1, N2 | disparo simulado pela pessoa | sensibilidade no rótulo | — | Implementado |
-| C03-08 | Relé térmico | Relé térmico | `protection.overload` | 1, 2, 3, 4, 5, 6, 95, 96, 97, 98 | disparo muda 95-96 (NF) e 97-98 (NA) | elemento térmico e contatos auxiliares | T, P | A definir |
+| C03-08 | Relé térmico | Relé térmico | `protection.overload` | 1, 2, 3, 4, 5, 6, 95, 96, 97, 98 | disparo abre 1–2, 3–4, 5–6 e 95–96 e fecha 97–98 | elemento térmico e contatos auxiliares | — | Implementado |
 | C03-09 | Disjuntor-motor | I | `protection.motor_breaker.i` | 1, 2 | desligado em repouso; ligado depois de acionado; a pessoa o dispara com Shift, por `:tripped` no CLI ou `tripped` no MCP, e o rearme o deixa desligado | faixa de ajuste no rótulo | P | Implementado |
 | C03-10 | Disjuntor-motor | II | `protection.motor_breaker.ii` | 1, 2, 3, 4 | ligado, desligado ou disparado | faixa de ajuste no rótulo | — | Implementado |
 | C03-11 | Disjuntor-motor | III | `protection.motor_breaker.iii` | 1, 2, 3, 4, 5, 6 | ligado, desligado ou disparado | faixa de ajuste no rótulo | — | Implementado |
@@ -379,10 +379,10 @@ Perfil: LIGAÇÃO.
 | C19-04 | Cabo | + | `conductor` = `plus` | duas extremidades | une os pontos; o tipo não muda a simulação | traço na cor do tipo, com a sigla `+` sobre o fio | — | Implementado |
 | C19-05 | Cabo | − | `conductor` = `minus` | duas extremidades | une os pontos; o tipo não muda a simulação | traço na cor do tipo, com a sigla `-` sobre o fio | — | Implementado |
 | C19-06 | Conexão | Junção | junction (não é tipo) | — | une os fios que chegam | ponto cheio; cruzamento sem junção não liga | — | Implementado |
-| C19-07 | Cabo multipolar | Cabo multipolar | `cable.multicore` | n vias | cada via é independente | traço único com número de vias | T, BN | Proposto |
-| C19-08 | Cabo multipolar | Entrada de cabo multipolar | `cable.multicore.entry` | n vias | separa as vias | derivação do cabo | T, BN | Proposto |
-| C19-09 | Conector | Entrada | `connector.in` | n pinos | liga pinos de mesmo número | identificação do par | T, BN | Proposto |
-| C19-10 | Conector | Saída | `connector.out` | n pinos | liga pinos de mesmo número | identificação do par | T, BN | Proposto |
+| C19-07 | Cabo multipolar | Cabo multipolar | `cable.multicore.2` a `.5` | A1/B1 a A5/B5 | cada via é independente | marca de cabo em cada via | — | Implementado |
+| C19-08 | Cabo multipolar | Entrada de cabo multipolar | `cable.multicore.entry.2` a `.5` | A1/B1 a A5/B5 | cada via é independente | derivação do cabo | — | Implementado |
+| C19-09 | Conector | Entrada | `connector.in.2` a `.5` | A1/B1 a A5/B5 | liga terminais de mesmo número | base de conector | — | Implementado |
+| C19-10 | Conector | Saída | `connector.out.2` a `.5` | A1/B1 a A5/B5 | liga terminais de mesmo número | pino de conector | — | Implementado |
 | C19-11 | Borne redondo | 2 conexões | `terminal_block.round.2` | 1, 2 | todas as conexões no mesmo nó | número do borne; prefixo X | — | Implementado |
 | C19-12 | Borne redondo | 3 conexões | `terminal_block.round.3` | 1, 2, 3 | todas as conexões no mesmo nó | número do borne; prefixo X | — | Implementado |
 | C19-13 | Borne redondo | 4 conexões | `terminal_block.round.4` | 1, 2, 3, 4 | todas as conexões no mesmo nó | número do borne; prefixo X | — | Implementado |

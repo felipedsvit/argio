@@ -30,14 +30,14 @@ use actuators::{head, manual};
 use argio_app::model::{
     Actuator, BATTERY, Component, ContactState, Definition, ElectricalRole, SIREN, find,
 };
-use blocks::block;
+use blocks::{block, through};
 use coils::coil;
 use contacts::{common, contacts};
 use eframe::egui::{Color32, Painter};
 use indicators::{buzzer, lamp, siren};
 use loads::{emitter, resistor};
 use pen::Pen;
-use protection::{Column, Mark, breaker, fuse, poles};
+use protection::{Column, Mark, breaker, fuse, overload, poles};
 use sensors::sensor;
 use sources::{battery, single_pole, source};
 
@@ -72,6 +72,7 @@ fn shape(pen: &Pen<'_>, definition: &Definition, state: State, active: Color32) 
         ElectricalRole::Block { pins, round, size } => {
             block(pen, pins, round, f32::from(size) / 10.0);
         }
+        ElectricalRole::Through { pins, symbol, .. } => through(pen, pins, symbol),
         ElectricalRole::Coil { .. } => coil(pen, state.active, active),
         ElectricalRole::Lamp { .. } => lamp(pen, state.active, active),
         ElectricalRole::Sounder { .. } if definition.key == SIREN => {
@@ -142,5 +143,6 @@ fn button(pen: &Pen<'_>, definition: &Definition, actuator: Actuator, state: Sta
         Actuator::FuseDisconnector => poles(pen, &columns, Mark::Body),
         Actuator::Breaker => breaker(pen, &columns, false),
         Actuator::Residual => breaker(pen, &columns, true),
+        Actuator::Overload => overload(pen, &columns),
     }
 }

@@ -117,6 +117,9 @@ pub fn spoken(component: &Component, state: State, running: &Running, texts: Tex
         Some(ElectricalRole::Button { actuator: Actuator::Fuse, .. }) if running.is_on() => {
             if state.locked { texts.blown() } else { texts.intact() }.to_owned()
         }
+        Some(ElectricalRole::Button { actuator: Actuator::Overload, .. }) if running.is_on() => {
+            if state.tripped { texts.tripped() } else { texts.at_rest() }.to_owned()
+        }
         Some(ElectricalRole::Button {
             actuator: Actuator::Breaker | Actuator::Residual, ..
         }) if running.is_on() => if state.tripped {
@@ -180,6 +183,7 @@ pub fn spoken(component: &Component, state: State, running: &Running, texts: Tex
             | ElectricalRole::Resistor { .. }
             | ElectricalRole::Emitter { .. }
             | ElectricalRole::Block { .. }
+            | ElectricalRole::Through { .. }
             | ElectricalRole::Source { .. }
             | ElectricalRole::Pole { .. },
         )

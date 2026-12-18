@@ -307,6 +307,20 @@ fn ca_57_components_with_many_terminals_should_be_drawn_readably() {
     );
 }
 
+#[test]
+fn ca_60_arranging_and_turning_should_keep_independent_channels() {
+    let (a, b) = ("G1.+ X1.A1", "G1.- X1.A2 H1.X2");
+    let connections = [a, b, "X1.B1 H1.X1", "X1.B2 H2.X2", "G1.+ H2.X1"];
+    let mut editor =
+        build(&[SOURCE, ("X1", "connector.out.2"), ("H1", LAMP), ("H2", LAMP)], &connections);
+    let x1 = id_of(editor.document().document(), "X1");
+    editor.edit(&Edit::Rotate([x1].into())).unwrap();
+    let document = editor.document().document();
+    assert_eq!(nets(document), expected(&["G1.+ X1.A1 H2.X1", b, connections[2], connections[3]]));
+    assert_readable(document);
+    assert_eq!(positions(document)["X1"].2, 90);
+}
+
 fn drawn_with_its_own_connections(kinds: &[&str], most: usize) {
     let mut state = 0x2545_F491_4F6C_DD1D_u64;
     let mut below = |limit: usize| {

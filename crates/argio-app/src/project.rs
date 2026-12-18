@@ -164,7 +164,9 @@ impl<F: FnMut() -> Uuid> Project<F> {
             Action::Press(id, by) => {
                 self.require_buttons([id])?;
                 // Soltar não desfaz a posição de um comando com retenção; acionar de novo, sim.
-                if self.retains(id) {
+                if self.trips_only(id) {
+                    self.act(|held| held.reset_trip(id))?;
+                } else if self.retains(id) {
                     self.act(|held| held.toggle_lock(id))?;
                 } else {
                     self.act(|held| held.press(id, *by))?;
@@ -173,7 +175,11 @@ impl<F: FnMut() -> Uuid> Project<F> {
             Action::Release(id, by) => self.act(|held| held.release(id, *by))?,
             Action::ToggleLock(id) => {
                 self.require_buttons([id])?;
-                self.act(|held| held.toggle_lock(id))?;
+                if self.trips_only(id) {
+                    self.act(|held| held.reset_trip(id))?;
+                } else {
+                    self.act(|held| held.toggle_lock(id))?;
+                }
             }
             Action::Trip(id) => {
                 self.require_buttons([id])?;
@@ -187,7 +193,8 @@ impl<F: FnMut() -> Uuid> Project<F> {
                 if let Some(id) = tripped.iter().find(|id| !self.trips(id)) {
                     return Err(ActionError::CannotTrip(id.clone()));
                 }
-                self.act(|held| held.hold(pressed, tripped))?;
+                let pressed = pressed.iter().filter(|id| !self.trips_only(id)).cloned().collect();
+                self.act(|held| held.hold(&pressed, tripped))?;
             }
         }
         Ok(Selection::default())
@@ -209,6 +216,10 @@ impl<F: FnMut() -> Uuid> Project<F> {
         matches!(self.actuator(id), Some(actuator) if actuator.trips())
     }
 
+    fn trips_only(&self, id: &ComponentId) -> bool {
+        self.actuator(id).is_some_and(Actuator::trips_only)
+    }
+
     fn actuator(&self, id: &ComponentId) -> Option<Actuator> {
         let component = self.editor.document().document().components().get(id);
         match component.and_then(|component| find(&component.kind))?.role {
@@ -217,6 +228,7 @@ impl<F: FnMut() -> Uuid> Project<F> {
             | ElectricalRole::Pole { .. }
             | ElectricalRole::Contact { .. }
             | ElectricalRole::Block { .. }
+            | ElectricalRole::Through { .. }
             | ElectricalRole::Coil { .. }
             | ElectricalRole::Lamp { .. }
             | ElectricalRole::Sounder { .. }

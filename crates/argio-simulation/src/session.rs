@@ -31,11 +31,24 @@ impl Session {
     /// # Errors
     ///
     /// [`Halt`] se alguma configuração, inclusive intermediária, for inválida ou não estabilizar.
-    pub fn press(mut self, pressed: &BTreeSet<ComponentId>) -> Result<Self, Halt> {
+    pub fn press(self, pressed: &BTreeSet<ComponentId>) -> Result<Self, Halt> {
+        self.act(pressed, &BTreeSet::new())
+    }
+
+    /// Aplica em um evento os conjuntos completos de botões acionados e proteções disparadas.
+    /// O conjunto de disparos comanda os dispositivos cujos caminhos só mudam ao disparar.
+    ///
+    /// # Errors
+    /// O mesmo que [`Self::press`].
+    pub fn act(
+        mut self,
+        pressed: &BTreeSet<ComponentId>,
+        tripped: &BTreeSet<ComponentId>,
+    ) -> Result<Self, Halt> {
         let limit = (2 * self.coils.len()).max(64);
         let mut seen: HashMap<Vec<u64>, usize> = HashMap::new();
         for step in 0..limit {
-            let next = evaluate(&self.circuit, pressed, &self.coils)?;
+            let next = evaluate(&self.circuit, pressed, tripped, &self.coils)?;
             if next.coils == self.coils {
                 self.loads = next.loads;
                 self.switches = next.switches;

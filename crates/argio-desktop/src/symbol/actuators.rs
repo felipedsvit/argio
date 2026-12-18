@@ -18,7 +18,8 @@ pub(super) fn head(pen: &Pen<'_>, actuator: Actuator, operated: bool, link: f32)
         | Actuator::Disconnector
         | Actuator::FuseDisconnector
         | Actuator::Breaker
-        | Actuator::Residual => {}
+        | Actuator::Residual
+        | Actuator::Overload => {}
         Actuator::Limit => {
             // Alavanca com rolete, acionada pelo movimento.
             pen.line(&[(x + 0.45, 0.0), (x, 0.0)]);

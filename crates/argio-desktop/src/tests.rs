@@ -92,6 +92,16 @@ impl Screen {
         screen
     }
 
+    /// Uma janela com o exercício de disparo do relé térmico.
+    fn overload() -> Self {
+        let mut screen = Self::empty();
+        let path = screen.path("termico.aio");
+        let example = include_str!("../../../fuzz/seeds/aio-v9.aio");
+        fs::write(&path, example).unwrap();
+        screen.open(path);
+        screen
+    }
+
     /// A partir daqui, a janela pode ser encontrada por assistentes.
     fn welcome_assistants(&mut self) {
         let host = Host::start(&self.path("encontro"), Arc::new(|| ())).unwrap();
@@ -779,6 +789,21 @@ fn ca_56_protection_should_trip_with_shift_click_and_reset_open() {
         screen.click(device);
         assert_eq!(screen.active(), labels(&["H1"]), "{kind} ligado de novo");
     }
+}
+
+#[test]
+fn ca_59_overload_should_trip_and_reset_with_the_pointer() {
+    let mut screen = Screen::overload();
+    screen.press("Simular");
+    assert_eq!(screen.active(), labels(&["H1", "H2", "H3", "H4"]));
+    let device = screen.symbol("Q1");
+    screen.button(device, true, Modifiers::SHIFT);
+    screen.button(device, false, Modifiers::SHIFT);
+    assert_eq!(screen.active(), labels(&["H5"]));
+    assert!(screen.shows("disparado"));
+    screen.click(device);
+    assert_eq!(screen.active(), labels(&["H1", "H2", "H3", "H4"]));
+    assert!(!screen.shows("disparado"));
 }
 
 #[test]

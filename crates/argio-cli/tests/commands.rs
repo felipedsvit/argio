@@ -10,6 +10,8 @@ use std::process::{Command, Output, Stdio};
 use uuid::Uuid;
 
 const SEAL: &str = include_str!("../../../docs/exemplos/selo.aio");
+const OVERLOAD: &str = include_str!("../../../fuzz/seeds/aio-v9.aio");
+const CABLES: &str = include_str!("../../../fuzz/seeds/aio-v9-cables.aio");
 
 /// Pasta temporária com o circuito de selo, apagada ao fim do teste.
 struct Folder(PathBuf);
@@ -57,6 +59,49 @@ impl Drop for Folder {
     fn drop(&mut self) {
         drop(fs::remove_dir_all(&self.0));
     }
+}
+
+#[test]
+fn ca_59_overload_should_report_the_tripped_auxiliary_path() {
+    let folder = Folder::new();
+    fs::write(folder.0.join("termico.aio"), OVERLOAD).unwrap();
+    let (exit, result) = folder.json(&["simulate", "termico.aio", "Q1:tripped", "-"], "");
+    assert_eq!(exit, 0, "{result}");
+    let states = result["states"].as_array().unwrap();
+    assert_eq!(states[0]["closed"], json!(["Q1.1-2", "Q1.3-4", "Q1.5-6", "Q1.95-96"]));
+    assert_eq!(states[1]["closed"], json!(["Q1.97-98"]));
+    assert_eq!(states[1]["tripped"], json!(["Q1"]));
+    assert_eq!(states[1]["lit"], json!(["H5"]));
+    assert_eq!(states[2], states[0]);
+}
+
+#[test]
+fn ca_60_internal_connections_should_be_reported_by_catalog_and_describe() {
+    let folder = Folder::new();
+    fs::write(folder.0.join("cabos.aio"), CABLES).unwrap();
+    let (exit, result) = folder.json(&["describe", "cabos.aio"], "");
+    assert_eq!(exit, 0, "{result}");
+    let expected = json!([["A1", "B1"], ["A2", "B2"]]);
+    let parts = result["components"].as_array().unwrap();
+    for (part, kind) in parts.iter().skip(2).zip([
+        "cable.multicore.2",
+        "cable.multicore.entry.2",
+        "connector.in.2",
+        "connector.out.2",
+    ]) {
+        assert_eq!(part["type"], kind);
+        assert_eq!(part["internal_connections"], expected);
+    }
+    let x1 = json!(["G1.+", "X1.A1"]);
+    assert!(result["nets"].as_array().unwrap().contains(&x1));
+    let (exit, result) = folder.json(&["catalog"], "");
+    assert_eq!(exit, 0);
+    let kinds = result.as_array().unwrap();
+    let cable = kinds.iter().find(|k| k["type"] == "cable.multicore.2").unwrap();
+    assert_eq!(cable["internal_connections"], expected);
+    let (exit, result) = folder.json(&["simulate", "cabos.aio"], "");
+    assert_eq!(exit, 0, "{result}");
+    assert_eq!(result["states"][0]["lit"], json!(["H1"]));
 }
 
 #[test]

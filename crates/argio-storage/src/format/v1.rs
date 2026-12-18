@@ -1,6 +1,6 @@
-//! Estruturas do arquivo nas versões 1 a 8, separadas dos tipos do domínio.
+//! Estruturas compartilhadas do arquivo nas versões 1 a 9, separadas dos tipos do domínio.
 
-use super::ReadError;
+use super::{CURRENT, ReadError};
 use argio_domain::{
     Choice, Component, ComponentId, Document, DomainError, Endpoint, Junction, JunctionId, Point,
     Rotation, Wire, WireId,
@@ -136,7 +136,7 @@ fn end(file: &FileEnd<'_>) -> Result<Endpoint, DomainError> {
 }
 
 pub(super) fn write(document: &Document) -> serde_json::Result<Vec<u8>> {
-    let mut out = br#"{"format":"aio","version":8"#.to_vec();
+    let mut out = format!(r#"{{"format":"aio","version":{CURRENT}"#).into_bytes();
     let components = document.components().iter().map(|(id, c)| FileComponent {
         id: id.as_str().into(),
         kind: c.kind.as_str().into(),

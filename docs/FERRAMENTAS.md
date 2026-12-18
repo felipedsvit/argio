@@ -99,6 +99,7 @@ cargo fuzz run -s none update -- -seed_inputs=fuzz/seeds/update.json -max_len=13
 - `-s none` desliga o sanitizer, que exigiria Rust nightly. Os crates do projeto não têm `unsafe` para ele conferir.
 - Uma falha encerra o comando com erro e grava a entrada em `fuzz/artifacts/<alvo>/`. `cargo fuzz tmin -s none <alvo> <arquivo>` a reduz.
 - Cada falha vira um teste comum antes da correção.
+- Para testar a versão 9 com os tipos novos, usar também `fuzz/seeds/aio-v9.aio` em `-seed_inputs`.
 - As entradas descobertas ficam em `fuzz/corpus/`, fora do Git, e aceleram a execução seguinte.
 
 **`cargo audit bin`** reexamina os executáveis das versões mantidas. Encontra avisos publicados depois da entrega.

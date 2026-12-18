@@ -11,7 +11,7 @@ pub trait Text {
 impl Text for Vec<Kind> {
     fn text(&self) -> String {
         let mut out = String::new();
-        for Kind { key, role, terminals, rest, colors } in self {
+        for Kind { key, role, terminals, rest, colors, internal_connections } in self {
             let rest = rest.map(|rest| format!("  {rest} at rest")).unwrap_or_default();
             let colors = if colors.is_empty() {
                 String::new()
@@ -19,7 +19,8 @@ impl Text for Vec<Kind> {
                 format!("  colors {}", colors.join(", "))
             };
             let terminals = terminals.join(", ");
-            line(&mut out, format_args!("{key:<22} {role:<8} {terminals}{rest}{colors}"));
+            let internal = connections(internal_connections);
+            line(&mut out, format_args!("{key:<22} {role:<8} {terminals}{rest}{colors}{internal}"));
         }
         out
     }
@@ -35,7 +36,11 @@ impl Text for Description {
             let at = component.at.map(|[x, y]| format!("  at {x},{y}"));
             let rotation = component.rotation.map(|degrees| format!("  rotated {degrees}"));
             let extra = [coil, color, at, rotation].map(Option::unwrap_or_default).concat();
-            line(&mut out, format_args!("  {:<8} {}{extra}", component.label, component.kind));
+            let internal = connections(component.internal_connections);
+            line(
+                &mut out,
+                format_args!("  {:<8} {}{extra}{internal}", component.label, component.kind),
+            );
         }
         title(&mut out, "Connections", self.nets.len());
         for net in &self.nets {
@@ -56,6 +61,14 @@ impl Text for Description {
         }
         out
     }
+}
+
+fn connections(pairs: &[[&str; 2]]) -> String {
+    if pairs.is_empty() {
+        return String::new();
+    }
+    let pairs = pairs.iter().map(|[a, b]| format!("{a}-{b}")).collect::<Vec<_>>().join(", ");
+    format!("  internal {pairs}")
 }
 
 impl Text for Report {
