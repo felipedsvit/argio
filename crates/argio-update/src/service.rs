@@ -72,10 +72,25 @@ pub enum UpdateState {
     Ready(Box<VerifiedPackage>),
     /// Entregando ao instalador nativo.
     Installing,
+    /// O sistema não recebeu o pacote. A pessoa pode salvar uma cópia para instalar.
+    Manual {
+        /// Pacote disponível para exportação.
+        package: Box<VerifiedPackage>,
+        /// Resultado da última tentativa de salvar.
+        saved: Option<Result<PathBuf>>,
+    },
+    /// Copiando o pacote verificado para o destino escolhido.
+    SavingPackage,
     /// O sistema recebeu o arquivo.
     HandedOff,
     /// Consulta, download ou instalação recusada.
     Failed(UpdateError),
+}
+
+impl UpdateState {
+    pub(crate) fn manual(package: Box<VerifiedPackage>) -> Self {
+        Self::Manual { package, saved: None }
+    }
 }
 
 enum Message {
@@ -174,7 +189,7 @@ impl Updater {
     }
     /// Há uma gravação de preferência a aguardar antes de sair.
     pub fn saving(&self) -> bool {
-        self.writing || self.changed
+        self.writing || self.changed || matches!(self.state, UpdateState::SavingPackage)
     }
 
     /// Ativa ou desativa a consulta semanal.
@@ -287,15 +302,29 @@ impl Updater {
                 std::mem::replace(&mut self.state, UpdateState::Installing)
         {
             self.work(wake, move || {
-                package.install()?;
-                Ok(UpdateState::HandedOff)
+                Ok(package
+                    .install()?
+                    .map_or(UpdateState::HandedOff, |p| UpdateState::manual(Box::new(p))))
+            });
+        }
+    }
+
+    /// Salva uma cópia do pacote para instalação manual no destino escolhido.
+    pub fn save_package(&mut self, path: PathBuf, wake: Wake) {
+        if matches!(self.state, UpdateState::Manual { .. })
+            && let UpdateState::Manual { package, .. } =
+                std::mem::replace(&mut self.state, UpdateState::SavingPackage)
+        {
+            self.work(wake, move || {
+                let saved = package.save_copy(&path).map(|()| path);
+                Ok(UpdateState::Manual { package, saved: Some(saved) })
             });
         }
     }
 
     /// Cancela o trabalho ou descarta o arquivo privado.
     pub fn cancel(&mut self) {
-        if matches!(self.state, UpdateState::Ready(_)) {
+        if matches!(self.state, UpdateState::Ready(_) | UpdateState::Manual { .. }) {
             self.state = UpdateState::Failed(UpdateError::Cancelled);
         } else if matches!(self.state, UpdateState::Checking | UpdateState::Downloading(_)) {
             self.cancel.store(true, Ordering::Release);

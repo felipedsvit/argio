@@ -5,6 +5,6 @@ mod definitions;
 
 pub use checked::{CatalogError, ChangeError, CheckedDocument, check};
 pub use definitions::{
-    Actuator, BATTERY, ContactState, Definition, ElectricalRole, SIREN, definitions, find,
+    Actuator, BATTERY, ContactState, Definition, Detects, ElectricalRole, SIREN, definitions, find,
     terminals,
 };

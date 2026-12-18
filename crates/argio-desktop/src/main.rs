@@ -69,26 +69,33 @@ impl App {
     /// outra, para que a janela continue respondendo.
     fn choose(&mut self, ask: Ask, context: &Context, frame: &eframe::Frame) {
         let kind = self.window.texts().project_file();
-        let dialog = AsyncFileDialog::new().set_parent(frame).add_filter(kind, &[EXTENSION]);
+        let dialog = AsyncFileDialog::new().set_parent(frame);
         let (sender, context) = (self.sender.clone(), context.clone());
         let answer = move |ask, file: Option<rfd::FileHandle>| {
             // Sem destinatário, a janela já fechou.
             drop(sender.send((ask, file.map(|file| file.path().to_owned()))));
             context.request_repaint();
         };
-        let spawned = match ask {
+        let failure = ask.clone();
+        let spawned = match &ask {
             Ask::Open => {
-                let chosen = dialog.pick_file();
+                let chosen = dialog.add_filter(kind, &[EXTENSION]).pick_file();
                 thread::Builder::new().spawn(move || answer(Ask::Open, pollster::block_on(chosen)))
             }
             Ask::Save(name) => {
-                let chosen = dialog.set_file_name(&name).save_file();
-                thread::Builder::new()
-                    .spawn(move || answer(Ask::Save(name), pollster::block_on(chosen)))
+                let chosen = dialog.add_filter(kind, &[EXTENSION]).set_file_name(name).save_file();
+                thread::Builder::new().spawn(move || answer(ask, pollster::block_on(chosen)))
+            }
+            Ask::SavePackage(name) => {
+                let chosen = dialog
+                    .set_title(self.window.texts().save_package())
+                    .set_file_name(name)
+                    .save_file();
+                thread::Builder::new().spawn(move || answer(ask, pollster::block_on(chosen)))
             }
         };
         if spawned.is_err() {
-            self.window.picked(&Ask::Open, None);
+            self.window.picked(&failure, None);
         }
     }
 }

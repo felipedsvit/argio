@@ -54,6 +54,11 @@ impl VerifiedPackage {
         &self.offer
     }
 
+    /// Nome sugerido para salvar uma cópia verificada.
+    pub fn filename(&self) -> &str {
+        &self.offer.package.name
+    }
+
     pub(crate) fn prepare(
         folder: TempDir,
         offer: UpdateOffer,
@@ -70,13 +75,58 @@ impl VerifiedPackage {
         Ok(Self { folder, offer, expires })
     }
 
-    pub(crate) fn install(self) -> Result<()> {
-        let path = self.folder.path().join(&self.offer.package.name);
-        let format = self.offer.package.format;
-        if self.expires <= jiff::Timestamp::now() || format != InstalledPackage::current() {
+    pub(crate) fn needs_manual_installation(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        {
+            match self.offer.package.format {
+                InstalledPackage::Deb => !package_handler("application/vnd.debian.binary-package"),
+                InstalledPackage::Rpm => !package_handler("application/x-rpm"),
+                InstalledPackage::AppImage
+                | InstalledPackage::Msi
+                | InstalledPackage::Zip
+                | InstalledPackage::Dmg
+                | InstalledPackage::Unknown => false,
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        false
+    }
+
+    pub(crate) fn save_copy(&self, destination: &Path) -> Result<()> {
+        let path = self.verified_path()?;
+        let folder = destination.parent().ok_or(UpdateError::Storage)?;
+        let mut copy = tempfile::NamedTempFile::new_in(folder)?;
+        io::copy(&mut File::open(path)?, &mut copy)?;
+        recheck(copy.path(), &self.offer)?;
+        #[cfg(target_os = "linux")]
+        if self.offer.package.format == InstalledPackage::AppImage {
+            use std::os::unix::fs::PermissionsExt;
+            copy.as_file().set_permissions(fs::Permissions::from_mode(0o700))?;
+        }
+        copy.as_file().sync_all()?;
+        copy.persist_noclobber(destination).map_err(|_| UpdateError::Storage)?;
+        Ok(())
+    }
+
+    fn verified_path(&self) -> Result<std::path::PathBuf> {
+        if self.expires <= jiff::Timestamp::now() {
             return Err(Invalid);
         }
+        let path = self.folder.path().join(self.filename());
         recheck(&path, &self.offer)?;
+        Ok(path)
+    }
+
+    /// Devolve o pacote quando o sistema não o recebe, para permitir salvá-lo manualmente.
+    pub(crate) fn install(self) -> Result<Option<Self>> {
+        let format = self.offer.package.format;
+        if format != InstalledPackage::current() {
+            return Err(Invalid);
+        }
+        let path = self.verified_path()?;
+        if self.needs_manual_installation() {
+            return Ok(Some(self));
+        }
         #[cfg(target_os = "macos")]
         native_check(&path, format)?;
         match format {
@@ -93,12 +143,17 @@ impl VerifiedPackage {
                 } else {
                     stage_image(&path, folder, &self.offer)?;
                 }
-                launch(Command::new("/usr/bin/xdg-open").arg(folder))?;
-                return Ok(());
+                return if launch(Command::new("/usr/bin/xdg-open").arg(folder)).is_ok() {
+                    Ok(None)
+                } else {
+                    Ok(Some(self))
+                };
             }
             #[cfg(target_os = "linux")]
             InstalledPackage::Deb | InstalledPackage::Rpm => {
-                launch(Command::new("/usr/bin/xdg-open").arg(&path))?;
+                if launch(Command::new("/usr/bin/xdg-open").arg(&path)).is_err() {
+                    return Ok(Some(self));
+                }
             }
             #[cfg(windows)]
             InstalledPackage::Msi => {
@@ -110,7 +165,7 @@ impl VerifiedPackage {
                 let extracted = extract(&path, authenticode)?;
                 launch(Command::new(system()?.join("../explorer.exe")).arg(extracted.path()))?;
                 let _ = extracted.keep();
-                return Ok(());
+                return Ok(None);
             }
             #[cfg(target_os = "macos")]
             InstalledPackage::Dmg => {
@@ -128,8 +183,51 @@ impl VerifiedPackage {
         }
         // O instalador ainda precisa do arquivo depois que o ArgIO sair.
         let _ = self.folder.keep();
-        Ok(())
+        Ok(None)
     }
+}
+
+/// A associação pode apontar para um arquivador. Só entregar a um gerenciador de pacotes.
+#[cfg(target_os = "linux")]
+fn package_handler(mime: &str) -> bool {
+    let Ok(result) = Command::new("/usr/bin/xdg-mime").args(["query", "default", mime]).output()
+    else {
+        return false;
+    };
+    let Ok(name) = std::str::from_utf8(&result.stdout) else { return false };
+    let name = name.trim();
+    if !result.status.success()
+        || !name.ends_with(".desktop")
+        || Path::new(name).file_name().is_none_or(|file| file != name)
+    {
+        return false;
+    }
+    let data_home = std::env::var_os("XDG_DATA_HOME")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::home_dir().map(|p| p.join(".local/share")));
+    let data_dirs = std::env::var_os("XDG_DATA_DIRS")
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    data_home
+        .into_iter()
+        .chain(std::env::split_paths(&data_dirs))
+        .filter(|dir| dir.is_absolute())
+        .find_map(|dir| fs::read_to_string(dir.join("applications").join(name)).ok())
+        .is_some_and(|entry| is_package_manager(&entry))
+}
+
+#[cfg(target_os = "linux")]
+fn is_package_manager(entry: &str) -> bool {
+    entry
+        .lines()
+        .map(str::trim)
+        .skip_while(|line| *line != "[Desktop Entry]")
+        .skip(1)
+        .take_while(|line| !line.starts_with('['))
+        .filter_map(|line| line.strip_prefix("Categories="))
+        .flat_map(|categories| categories.split(';'))
+        .any(|category| category == "PackageManager")
 }
 
 fn launch(command: &mut Command) -> Result<()> {
@@ -329,6 +427,20 @@ fn native_check(path: &Path, _: InstalledPackage) -> Result<()> {
 mod tests {
     use super::*;
     use std::{cell::RefCell, io::Write};
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn ca_48_only_package_managers_receive_installers() {
+        assert!(is_package_manager(
+            "[Desktop Entry]\nName=Software\nCategories=System;PackageManager;\n"
+        ));
+        assert!(!is_package_manager(
+            "[Desktop Entry]\nName=Archive\nCategories=Utility;Archiving;\n"
+        ));
+        assert!(!is_package_manager(
+            "[Desktop Entry]\nName=Archive\n[Desktop Action Explore]\nCategories=PackageManager;\n"
+        ));
+    }
 
     #[test]
     fn ca_48_zip_checks_both_executables_and_refuses_unexpected_entries() {

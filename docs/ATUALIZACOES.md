@@ -4,9 +4,13 @@ A [ADR-016](ADR.md#adr-016--verificação-e-instalação-de-atualizações) desc
 
 ## Preparar a distribuição
 
-Usar uma árvore pública de entregas separada do código privado. O destino proposto é `felipedsvit/argio-releases`. Antes da primeira entrega, habilitar [releases imutáveis](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/establish-provenance-and-integrity/prevent-release-changes). A lista de arquivos fica completa no rascunho. O título e as notas na página do GitHub continuam editáveis, por isso o aplicativo usa as notas autenticadas no catálogo.
+Publicar em [`felipedsvit/argio-releases`](https://github.com/felipedsvit/argio-releases), o repositório público separado do código privado. As [releases imutáveis](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/establish-provenance-and-integrity/prevent-release-changes) estão habilitadas. Criar cada release como rascunho, anexar todos os arquivos e só então publicar, porque depois da publicação não é possível acrescentar nem trocar arquivos. O título e as notas na página do GitHub continuam editáveis, por isso o aplicativo usa as notas autenticadas no catálogo.
 
 O repositório de código compila a tag assinada com `--locked` conforme a ADR-012. Guardar o commit, identificação do fluxo, SBOM, avisos e hashes dos arquivos finais. Quando o plano do repositório de origem permitir, atestar esses arquivos pelo fluxo que os gerou e conferir o [atestado de procedência](https://docs.github.com/en/enterprise-cloud%40latest/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations) antes de promover a entrega. O commit do repositório de distribuição não identifica o código que originou o binário.
+
+Compilar no repositório de código e publicar no de distribuição. Uma tag criada no repositório público não compila nada: os pacotes saem da tag `v*` do repositório de código.
+
+Em 17/12/2026 o repositório de distribuição está vazio. O aplicativo lê os metadados em `main/stable/`, então o canal só funciona depois que a branch `main` existir nele com os metadados TUF.
 
 Usar uma raiz TUF com três chaves offline e quórum de duas, validade de um ano e instantâneos consistentes. Preparar e testar a raiz com as ferramentas do [TUF](https://theupdateframework.github.io/specification/latest/). Usar chaves diferentes para `targets`, `snapshot`, `timestamp` e aprovação Minisign. Guardar as privadas fora da árvore do projeto. Reservar ao serviço de renovação apenas a chave de `timestamp`. Conservar cópias protegidas em locais separados.
 
@@ -24,6 +28,16 @@ Usar uma raiz TUF com três chaves offline e quórum de duas, validade de um ano
 Usar uma compilação separada para homologação com ambas as URLs e chaves próprias, em perfis de usuário de teste. Em Linux, exportar as variáveis públicas antes de rodar `packaging/linux/build.sh`, que as repassa ao Cargo no contêiner. Incluir somente URLs e chaves públicas. A configuração de um processo já iniciado não muda o canal.
 
 O Linux identifica o AppImage pelo caminho real do binário em `APPDIR` e pela presença de `APPIMAGE`. Para `/usr/bin/argio-desktop`, consulta a lista do pacote Debian ou o proprietário RPM. O MSI, ZIP e DMG precisam incluir o arquivo de texto `argio.package` ao lado do executável com `msi`, `zip` ou `dmg`. Sem identificação, somente consulta. O ZIP portátil tem raiz plana com `argio.exe`, `argio-desktop.exe`, a marca do pacote, `AVISOS.md` e `LICENCAS-DE-TERCEIROS.txt`. A imagem macOS contém `ArgIO.app` na raiz.
+
+## Homologar e habilitar por formato
+
+Começar por Debian com `.deb`, Fedora com `.rpm` e Ubuntu com AppImage. Compilar duas versões consecutivas com as mesmas âncoras de teste e servir os metadados e os arquivos assinados em um endereço HTTPS isolado. Se o servidor usar uma CA de laboratório, confiar nela apenas no perfil de teste. Em Linux, `SSL_CERT_FILE` pode apontar para o PEM da CA no processo de teste.
+
+Associar `application/vnd.debian.binary-package` e `application/x-rpm` a um gerenciador de pacotes no perfil de teste. O ArgIO confere a categoria `PackageManager` do aplicativo associado por `xdg-mime` antes de abrir o arquivo por `xdg-open`. Repetir sem a associação e conferir **Salvar pacote**, a igualdade do SHA-256 e a janela aberta. A exportação não substitui arquivos existentes.
+
+Na janela da versão anterior, baixar e confirmar a entrega. Conferir o instalador do sistema ou a pasta do AppImage. Em seguida, reabrir o projeto de referência, repetir a simulação e verificar preferências e recuperação. Anotar o resultado dos CA-41 a CA-49 por formato e incluir em `ARGIO_INSTALL_FORMATS` apenas os aprovados. A primeira compilação pública será instalada manualmente para trazer as âncoras de produção. Windows e macOS entram em entregas seguintes, após os testes nativos de assinatura e instalação.
+
+A compilação pública usa as âncoras de produção. Gerar novos hashes para esses arquivos finais e obter a aprovação offline antes de publicá-los.
 
 ## Preparar a oferta
 
@@ -54,6 +68,13 @@ cargo run --locked -p argio-update --example channel -- \
 ```
 
 Publicar somente o novo `metadata/timestamp.json` após conferir a execução. A validade é de sete dias. Alertar se a renovação falhar, se faltarem menos de três dias para expirar o timestamp ou menos de 14 dias para expirar os demais metadados. Renovar `targets` e `snapshot` offline antes de 90 dias com o mesmo catálogo, nova série e o comando `release`. A renovação diária recusa um snapshot que já não cobre a próxima semana.
+
+Monitorar uma cópia fiel da árvore publicada com o comando abaixo. Ele verifica a cadeia TUF com a raiz pública, lista as expirações e sai com erro se a cadeia for inválida ou se algum prazo estiver abaixo do limite. Encaminhar a saída de erro ao alerta da tarefa agendada. A checagem usa somente a raiz pública e a cópia do canal.
+
+```sh
+cargo run --locked -p argio-update --example channel -- \
+  --root "$RAIZ_PUBLICA" --output "$COPIA_PUBLICADA/stable" status
+```
 
 - **Troca de chaves TUF** — Emitir a raiz N+1, autorizada pelos quóruns antigo e novo. Manter cada raiz numerada. Se a nova raiz revogar a chave que assinou o timestamp publicado, executar `release` em uma pasta de preparação vazia com a nova raiz, as novas chaves e uma série maior que as já publicadas. Sobrepor os novos arquivos à cópia do canal, preservando as raízes numeradas e os alvos anteriores. Conferir a consulta com uma instalação que ainda embute a raiz antiga antes de publicar a árvore de uma vez. Se o quórum raiz for comprometido, interromper o canal e distribuir uma compilação de recuperação com âncoras novas por meio independente.
 - **Troca de chave Minisign** — Na troca planejada, assinar a nova pública com a antiga e publicar uma versão de transição aprovada pela chave antiga que embuta a nova. Conservar a transição disponível para instalação manual. Em comprometimento, suspender ofertas, retirar o acesso aos arquivos afetados, informar o incidente pelos canais independentes e distribuir uma nova base verificada fora do canal. Uma chave baixada do servidor não substitui a chave embutida.

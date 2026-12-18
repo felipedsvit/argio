@@ -149,14 +149,15 @@ fn ca_40_every_component_and_terminal_should_have_a_name_and_its_connections() {
     );
 }
 
-/// Os nós ficam sobre os símbolos, para quem explora a tela com o ponteiro ou o dedo.
+/// Os nós ficam sobre os símbolos, para quem explora a tela com o ponteiro ou o dedo. O de um
+/// comando também cobre o acionamento, que sai do centro do símbolo.
 #[test]
 fn nodes_should_be_where_the_symbols_are() {
     let mut screen = Screen::seal();
     let check = |screen: &Screen| {
         for (label, name) in [("K1", "K1, Bobina de relé"), ("S1", "S1, Botão NA")] {
             let area = screen.harness.get_by_label(name).rect();
-            assert!(area.center().distance(screen.symbol(label)) < 1.0, "{name}: {area}");
+            assert!(area.contains(screen.symbol(label)), "{name}: {area}");
         }
     };
     check(&screen);

@@ -186,13 +186,14 @@ messages! {
         manual_only portable_help dmg_help system_help no_channel
         offline transfer_failed update_invalid no_package update_storage
         update_cancelled installer_failed update_privacy
+        save_package saving_package package_manual
         menu_file new_project open save save_as quit
         menu_edit undo redo rotate remove reroute arrange_selection arrange_all
         menu_assistant menu_preferences menu_language follow_system
         show_all simulate stop simulating
         components wire junction properties nothing_selected label coil no_coil
         unlinked energized lit locked
-        drawing open_state closed pressed released not_energized unlit sounding silent actuated at_rest blown intact switched_on switched_off
+        drawing open_state closed pressed released not_energized unlit sounding silent actuated at_rest blown intact switched_on switched_off detected undetected
         unconnected a_junction a_wire nothing_here simulation_started simulation_stopped
         menu_bar status_bar problem_list
         ready no_problems
@@ -209,6 +210,7 @@ messages! {
         permission_warning allow refuse disconnect assistant_changed;
     filled:
         installed_version(version) update_last(time) offer_version(size, version) download_progress(percent)
+        package_saved(path)
         unsaved_body(name)
         components_selected(count) wires_selected(count)
         connected_to(names) and_more(count, list) cursor_at(what, x, y)

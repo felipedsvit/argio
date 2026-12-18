@@ -1,5 +1,5 @@
 //! Ajuda, consulta e confirmação de uma entrega.
-use super::{Dialog, Next, Window, announce, buttons, entitle, start_at};
+use super::{Ask, Dialog, Next, Window, announce, buttons, entitle, start_at};
 use crate::i18n::Texts;
 use argio_app::{VERSION, files::Disk};
 use argio_update::{InstalledPackage, UpdateError, UpdateState, Wake};
@@ -15,6 +15,11 @@ pub(super) fn wake(context: &Context) -> Wake {
 
 impl<D: Disk + Send + Sync + 'static> Window<D> {
     pub(super) fn advance_updates(&mut self, context: &Context) {
+        if let Some(path) = self.package_destination.take()
+            && !self.closing
+        {
+            self.updates.save_package(path, wake(context));
+        }
         if let Some(wait) = self.updates.advance(wake(context), self.closing) {
             context.request_repaint_after(wait);
         }
@@ -41,6 +46,8 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             | UpdateState::Current
             | UpdateState::Available(_)
             | UpdateState::Downloading(_)
+            | UpdateState::Manual { .. }
+            | UpdateState::SavingPackage
             | UpdateState::Failed(_) => {
                 self.dialog = Some(Dialog::Updates);
             }
@@ -182,6 +189,31 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             }
             UpdateState::Installing | UpdateState::HandedOff => {
                 ui.label(t.installing());
+            }
+            UpdateState::Manual { package, saved } => {
+                announce(&ui.label(t.package_manual()));
+                if let Some(result) = saved {
+                    match result {
+                        Ok(path) => {
+                            announce(&ui.label(t.package_saved(&path.display().to_string())))
+                        }
+                        Err(error) => announce(&ui.label(error_text(t, *error))),
+                    }
+                }
+                let saving = self.ask.is_some() || self.choosing;
+                let name = package.filename().to_owned();
+                let choice = ui
+                    .add_enabled_ui(!saving, |ui| buttons(ui, &[t.save_package(), t.close()], 1))
+                    .inner?;
+                if choice == 0 {
+                    self.ask = Some(Ask::SavePackage(name));
+                    self.dialog = Some(Dialog::Updates);
+                }
+                return Some(());
+            }
+            UpdateState::SavingPackage => {
+                announce(&ui.label(t.saving_package()));
+                check = false;
             }
         }
         ui.horizontal_wrapped(|ui| {

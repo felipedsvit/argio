@@ -831,8 +831,12 @@ fn note(
             actuator: Actuator::Disconnector | Actuator::FuseDisconnector,
             ..
         } => None,
-        ElectricalRole::Button { actuator: Actuator::Rotary, .. } if state.locked => {
-            Some((texts.actuated().to_owned(), false))
+        ElectricalRole::Button {
+            actuator: Actuator::Rotary | Actuator::Manual | Actuator::Limit,
+            ..
+        } if state.locked => Some((texts.actuated().to_owned(), false)),
+        ElectricalRole::Button { actuator: Actuator::Detector(_), .. } if state.locked => {
+            Some((texts.detected().to_owned(), false))
         }
         ElectricalRole::Button { .. } if state.locked => Some((texts.locked().to_owned(), false)),
         ElectricalRole::Button { .. }

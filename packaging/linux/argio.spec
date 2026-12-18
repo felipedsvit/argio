@@ -16,6 +16,8 @@ Requires: libwayland-client.so.0()(64bit)
 Requires: libwayland-egl.so.1()(64bit)
 Requires: libxkbcommon-x11.so.0()(64bit)
 Requires: libxkbcommon.so.0()(64bit)
+Requires: xdg-utils
+Requires: file
 Recommends: libvulkan.so.1()(64bit)
 Recommends: mesa-vulkan-drivers
 Recommends: xdg-desktop-portal

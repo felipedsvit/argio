@@ -52,6 +52,8 @@ pub enum Ask {
     Open,
     /// Com o nome sugerido.
     Save(String),
+    /// Destino de um pacote já verificado, com o nome sugerido.
+    SavePackage(String),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -87,6 +89,7 @@ pub struct Window<D = RealDisk> {
     dialog: Option<Dialog>,
     /// Pedido de escolha de arquivo, atendido por quem tem acesso ao sistema.
     ask: Option<Ask>,
+    package_destination: Option<PathBuf>,
     /// Se o diálogo do sistema está aberto.
     choosing: bool,
     /// O que fazer quando o salvamento terminar.
@@ -150,6 +153,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             canvas: Canvas::default(),
             dialog: None,
             ask: None,
+            package_destination: None,
             choosing: false,
             after_save: None,
             discardable: None,
@@ -278,7 +282,9 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
     pub fn picked(&mut self, ask: &Ask, path: Option<PathBuf>) {
         self.choosing = false;
         let Some(path) = path else {
-            self.after_save = None;
+            if !matches!(ask, Ask::SavePackage(_)) {
+                self.after_save = None;
+            }
             return;
         };
         match ask {
@@ -297,6 +303,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 }
                 self.workspace.save(name.into(), complete);
             }
+            Ask::SavePackage(_) => self.package_destination = Some(path),
         }
     }
 
@@ -678,8 +685,10 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             if keyed && self.canvas.tool != Tool::Select {
                 announce(&hint);
             }
-            if matches!(self.updates.state(), UpdateState::Available(_) | UpdateState::Ready(_))
-                && !matches!(self.dialog, Some(Dialog::Updates | Dialog::Launching(_)))
+            if matches!(
+                self.updates.state(),
+                UpdateState::Available(_) | UpdateState::Ready(_) | UpdateState::Manual { .. }
+            ) && !matches!(self.dialog, Some(Dialog::Updates | Dialog::Launching(_)))
             {
                 let button = ui.button(texts.available());
                 announce(&button);
@@ -733,6 +742,17 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         if self.project().simulation().is_some() {
             ui.disable();
         }
+        let wiring = matches!(self.canvas.tool, Tool::Wire(_));
+        let joining = self.canvas.tool == Tool::Join;
+        let tools = [
+            (wiring, self.texts.wire(), Tool::Wire(None)),
+            (joining, self.texts.junction(), Tool::Join),
+        ];
+        for (chosen, name, tool) in tools {
+            let response = ui.selectable_label(chosen, name);
+            self.take_up(ui, &response, chosen, tool);
+        }
+        ui.separator();
         for definition in definitions() {
             let kind = TypeKey::from(definition.key);
             let chosen = matches!(&self.canvas.tool, Tool::Insert(current, _) if *current == kind);
@@ -764,17 +784,6 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 response.request_focus();
             }
             self.take_up(ui, &response, chosen, Tool::Insert(kind, Rotation::R0));
-        }
-        ui.separator();
-        let wiring = matches!(self.canvas.tool, Tool::Wire(_));
-        let joining = self.canvas.tool == Tool::Join;
-        let tools = [
-            (wiring, self.texts.wire(), Tool::Wire(None)),
-            (joining, self.texts.junction(), Tool::Join),
-        ];
-        for (chosen, name, tool) in tools {
-            let response = ui.selectable_label(chosen, name);
-            self.take_up(ui, &response, chosen, tool);
         }
     }
 

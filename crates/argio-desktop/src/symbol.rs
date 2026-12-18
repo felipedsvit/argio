@@ -2,7 +2,7 @@
 
 use crate::view::{View, vec};
 use argio_app::model::{
-    Actuator, BATTERY, Component, ContactState, ElectricalRole, Rotation, SIREN, find,
+    Actuator, BATTERY, Component, ContactState, Detects, ElectricalRole, Rotation, SIREN, find,
 };
 use eframe::egui::{Color32, Painter, Pos2, Shape, Stroke, Vec2, vec2};
 
@@ -97,10 +97,15 @@ pub fn draw(painter: &Painter, view: &View, component: &Component, state: State,
         ElectricalRole::Source { .. } => source(&pen),
         ElectricalRole::Contact { rest, .. } => contact(&pen, rest, state.closed),
         ElectricalRole::Button { rest, actuator, .. } => match actuator {
-            Actuator::Push | Actuator::Rotary | Actuator::Mushroom => {
+            Actuator::Push
+            | Actuator::Rotary
+            | Actuator::Mushroom
+            | Actuator::Limit
+            | Actuator::Detector(_) => {
                 contact(&pen, rest, state.closed);
                 head(&pen, actuator, state.pressed || state.locked);
             }
+            Actuator::Manual => manual(&pen, state.closed),
             Actuator::Fuse => fuse(&pen, state.closed),
             Actuator::Disconnector => pole(&pen, Mark::Bar, state.closed),
             Actuator::FuseDisconnector => pole(&pen, Mark::Body, state.closed),
@@ -112,6 +117,30 @@ pub fn draw(painter: &Painter, view: &View, component: &Component, state: State,
             siren(&pen, state.active, ink.active);
         }
         ElectricalRole::Sounder { .. } => buzzer(&pen, state.active, ink.active),
+    }
+}
+
+/// Quanto o desenho avança à esquerda do centro, em unidades de grade, sem rotação. A área
+/// sensível precisa cobrir o acionamento, que sai do corpo do símbolo.
+pub fn reach(component: &Component) -> f32 {
+    match find(&component.kind).map(|definition| definition.role) {
+        Some(ElectricalRole::Button { actuator, .. }) => match actuator {
+            Actuator::Push => 1.5,
+            Actuator::Rotary => 1.9,
+            Actuator::Manual => 1.8,
+            Actuator::Mushroom | Actuator::Limit => 2.1,
+            Actuator::Detector(_) => 2.65,
+            Actuator::Breaker => 1.6,
+            Actuator::Fuse | Actuator::Disconnector | Actuator::FuseDisconnector => 1.2,
+        },
+        Some(
+            ElectricalRole::Source { .. }
+            | ElectricalRole::Contact { .. }
+            | ElectricalRole::Coil { .. }
+            | ElectricalRole::Lamp { .. }
+            | ElectricalRole::Sounder { .. },
+        )
+        | None => 1.2,
     }
 }
 
@@ -169,9 +198,17 @@ fn head(pen: &Pen<'_>, actuator: Actuator, operated: bool) {
     match actuator {
         // Têm símbolo próprio, sem cabeça de acionamento.
         Actuator::Fuse
+        | Actuator::Manual
         | Actuator::Disconnector
         | Actuator::FuseDisconnector
         | Actuator::Breaker => {}
+        Actuator::Limit => {
+            // Alavanca com rolete, acionada pelo movimento.
+            pen.line(&[(x + 0.45, 0.0), (x, 0.0)]);
+            pen.line(&[(x, 0.0), (x - 0.35, -0.55)]);
+            pen.line(&circle((x - 0.35, -0.55), 0.22));
+        }
+        Actuator::Detector(detects) => detector(pen, x, detects),
         Actuator::Push => pen.line(&[(x + 0.3, -0.5), (x, -0.5), (x, 0.5), (x + 0.3, 0.5)]),
         Actuator::Rotary => pen.line(&[(x - 0.35, 0.5), (x, 0.5), (x, -0.5), (x + 0.35, -0.5)]),
         Actuator::Mushroom => {
@@ -191,9 +228,73 @@ fn head(pen: &Pen<'_>, actuator: Actuator, operated: bool) {
     }
 }
 
+/// Losango do detector, com a grandeza que ele percebe desenhada dentro.
+fn detector(pen: &Pen<'_>, x: f32, detects: Detects) {
+    let cx = x - 0.55;
+    pen.line(&[(x, 0.0), (cx, -0.55), (cx - 0.55, 0.0), (cx, 0.55), (x, 0.0)]);
+    let at = |dx: f32, dy: f32| (cx + dx, dy);
+    match detects {
+        // Letra grega theta.
+        Detects::Temperature => {
+            pen.line(&circle((cx, 0.0), 0.2));
+            pen.line(&[at(-0.2, 0.0), at(0.2, 0.0)]);
+        }
+        // Letra v.
+        Detects::Vacuum => pen.line(&[at(-0.2, -0.2), at(0.0, 0.2), at(0.2, -0.2)]),
+        // Letra p.
+        Detects::Pressure => {
+            pen.line(&[at(-0.12, -0.25), at(-0.12, 0.25)]);
+            pen.line(&circle((cx + 0.04, -0.08), 0.16));
+        }
+        // Ímã em ferradura.
+        Detects::Magnet => {
+            pen.line(&[
+                at(-0.2, -0.22),
+                at(-0.2, 0.08),
+                at(-0.1, 0.2),
+                at(0.1, 0.2),
+                at(0.2, 0.08),
+                at(0.2, -0.22),
+            ]);
+        }
+        // Duas placas.
+        Detects::Material => {
+            pen.line(&[at(-0.1, -0.22), at(-0.1, 0.22)]);
+            pen.line(&[at(0.1, -0.22), at(0.1, 0.22)]);
+        }
+        // Espiras.
+        Detects::Metal => {
+            let turns: Vec<_> = (0..=16u8)
+                .map(|step| {
+                    let t = f32::from(step) / 16.0;
+                    at(t.mul_add(0.5, -0.25), 0.12 * (t * 6.0 * std::f32::consts::PI).sin())
+                })
+                .collect();
+            pen.line(&turns);
+        }
+        // Raios de luz.
+        Detects::Beam => {
+            pen.line(&[at(-0.22, -0.2), at(0.0, 0.0), at(-0.22, 0.2)]);
+            pen.line(&[at(0.0, 0.0), at(0.24, 0.0)]);
+        }
+    }
+}
+
+/// Pontos de uma circunferência, para uma linha fechada.
+fn circle((cx, cy): (f32, f32), radius: f32) -> Vec<(f32, f32)> {
+    (0..=16u8)
+        .map(|step| {
+            let angle = f32::from(step).mul_add(22.5, 0.0).to_radians();
+            (radius.mul_add(angle.cos(), cx), radius.mul_add(angle.sin(), cy))
+        })
+        .collect()
+}
+
 /// O que distingue o polo de um dispositivo de manobra (UNE-EN 60617-7).
 #[derive(Clone, Copy)]
 enum Mark {
+    /// Sem marca: interruptor manual.
+    Plain,
     /// Barra no contato fixo: seccionadora (07-13-06).
     Bar,
     /// Corpo do fusível ao longo da lâmina: fusível seccionável (07-21-07).
@@ -225,7 +326,7 @@ fn pole(pen: &Pen<'_>, mark: Mark, closed: bool) {
             pen.line(&[(-0.22, -1.02), (0.22, -0.58)]);
             pen.line(&[(-0.22, -0.58), (0.22, -1.02)]);
         }
-        Mark::Body => {}
+        Mark::Body | Mark::Plain => {}
     }
     let tip = if closed { (0.0, -0.8) } else { (-0.75, -0.8) };
     if closed {
@@ -248,6 +349,14 @@ fn pole(pen: &Pen<'_>, mark: Mark, closed: bool) {
             (a.0 - across.0, a.1 - across.1),
         ]);
     }
+}
+
+/// Interruptor manual (07-13-01): polo com o acionamento rotativo ligado à lâmina por um tracejado.
+fn manual(pen: &Pen<'_>, closed: bool) {
+    pole(pen, Mark::Plain, closed);
+    let x = -1.4;
+    pen.dashed((x, 0.0), (if closed { 0.0 } else { -0.375 }, 0.0));
+    pen.line(&[(x - 0.35, 0.5), (x, 0.5), (x, -0.5), (x + 0.35, -0.5)]);
 }
 
 /// Disjuntor termomagnético (07-13-05): polo com cruz, ligado por um tracejado ao elemento térmico

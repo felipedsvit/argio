@@ -27,6 +27,31 @@ pub enum Actuator {
     FuseDisconnector,
     /// Disjuntor: desligado em repouso, ligado depois de acionado. O disparo não é simulado.
     Breaker,
+    /// Interruptor manual de um polo: aberto em repouso, e fica na posição escolhida.
+    Manual,
+    /// Chave fim de curso: muda de posição quando o movimento a alcança, indicado pela pessoa.
+    Limit,
+    /// Detector de dois fios, ou de grandeza com ajuste: muda quando detecta, indicado pela pessoa.
+    Detector(Detects),
+}
+
+/// O que um detector percebe.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Detects {
+    /// Temperatura, do termostato.
+    Temperature,
+    /// Vácuo, do vacuostato.
+    Vacuum,
+    /// Pressão, do pressostato.
+    Pressure,
+    /// Ímã.
+    Magnet,
+    /// Material, pelo efeito capacitivo.
+    Material,
+    /// Metal, pelo efeito indutivo.
+    Metal,
+    /// Interrupção do feixe de luz.
+    Beam,
 }
 
 impl Actuator {
@@ -40,7 +65,10 @@ impl Actuator {
             | Self::Fuse
             | Self::Disconnector
             | Self::FuseDisconnector
-            | Self::Breaker => true,
+            | Self::Breaker
+            | Self::Manual
+            | Self::Limit
+            | Self::Detector(_) => true,
         }
     }
 }
@@ -115,6 +143,7 @@ impl ElectricalRole {
                 actuator: Actuator::Disconnector | Actuator::FuseDisconnector | Actuator::Breaker,
                 ..
             } => "Q",
+            Self::Button { actuator: Actuator::Detector(_), .. } => "B",
             Self::Button { .. } => "S",
             Self::Coil { .. } => "K",
             Self::Lamp { .. } | Self::Sounder { .. } => "H",
@@ -131,7 +160,9 @@ pub struct Definition {
     pub role: ElectricalRole,
 }
 
-use Actuator::{Breaker, Disconnector, FuseDisconnector, Mushroom, Push, Rotary};
+use Actuator::{
+    Breaker, Detector, Disconnector, FuseDisconnector, Limit, Manual, Mushroom, Push, Rotary,
+};
 use ContactState::{Closed, Open};
 
 /// Chave da bateria: uma fonte como a `source.dc2`, com outro símbolo.
@@ -139,9 +170,8 @@ pub const BATTERY: &str = "source.battery";
 /// Chave da sirene, que tem símbolo diferente do da cigarra.
 pub const SIREN: &str = "signal.siren";
 
-static DEFINITIONS: [Definition; 19] = [
+static DEFINITIONS: [Definition; 36] = [
     Definition { key: "source.dc2", role: ElectricalRole::Source { positive: "+", negative: "-" } },
-    Definition { key: BATTERY, role: ElectricalRole::Source { positive: "+", negative: "-" } },
     Definition {
         key: "contact.aux.no",
         role: ElectricalRole::Contact { poles: ["1", "2"], rest: Open },
@@ -158,6 +188,9 @@ static DEFINITIONS: [Definition; 19] = [
         key: "button.momentary.nc",
         role: ElectricalRole::Button { poles: ["1", "2"], rest: Closed, actuator: Push },
     },
+    Definition { key: "coil.relay", role: ElectricalRole::Coil { poles: ["A1", "A2"] } },
+    Definition { key: "lamp.pilot", role: ElectricalRole::Lamp { poles: ["X1", "X2"] } },
+    Definition { key: BATTERY, role: ElectricalRole::Source { positive: "+", negative: "-" } },
     Definition {
         key: "switch.maintained.no",
         role: ElectricalRole::Button { poles: ["1", "2"], rest: Open, actuator: Rotary },
@@ -194,8 +227,130 @@ static DEFINITIONS: [Definition; 19] = [
         key: "protection.motor_breaker.i",
         role: ElectricalRole::Button { poles: ["1", "2"], rest: Open, actuator: Breaker },
     },
-    Definition { key: "coil.relay", role: ElectricalRole::Coil { poles: ["A1", "A2"] } },
-    Definition { key: "lamp.pilot", role: ElectricalRole::Lamp { poles: ["X1", "X2"] } },
+    Definition {
+        key: "switch.manual.i",
+        role: ElectricalRole::Button { poles: ["1", "2"], rest: Open, actuator: Manual },
+    },
+    Definition {
+        key: "switch.limit.no",
+        role: ElectricalRole::Button { poles: ["1", "2"], rest: Open, actuator: Limit },
+    },
+    Definition {
+        key: "switch.limit.nc",
+        role: ElectricalRole::Button { poles: ["1", "2"], rest: Closed, actuator: Limit },
+    },
+    Definition {
+        key: "detector.thermostat.no",
+        role: ElectricalRole::Button {
+            poles: ["1", "2"],
+            rest: Open,
+            actuator: Detector(Detects::Temperature),
+        },
+    },
+    Definition {
+        key: "detector.thermostat.nc",
+        role: ElectricalRole::Button {
+            poles: ["1", "2"],
+            rest: Closed,
+            actuator: Detector(Detects::Temperature),
+        },
+    },
+    Definition {
+        key: "detector.vacuum.no",
+        role: ElectricalRole::Button {
+            poles: ["1", "2"],
+            rest: Open,
+            actuator: Detector(Detects::Vacuum),
+        },
+    },
+    Definition {
+        key: "detector.vacuum.nc",
+        role: ElectricalRole::Button {
+            poles: ["1", "2"],
+            rest: Closed,
+            actuator: Detector(Detects::Vacuum),
+        },
+    },
+    Definition {
+        key: "detector.pressure.no",
+        role: ElectricalRole::Button {
+            poles: ["1", "2"],
+            rest: Open,
+            actuator: Detector(Detects::Pressure),
+        },
+    },
+    Definition {
+        key: "detector.pressure.nc",
+        role: ElectricalRole::Button {
+            poles: ["1", "2"],
+            rest: Closed,
+            actuator: Detector(Detects::Pressure),
+        },
+    },
+    Definition {
+        key: "detector.magnetic.2w.no",
+        role: ElectricalRole::Button {
+            poles: ["1", "2"],
+            rest: Open,
+            actuator: Detector(Detects::Magnet),
+        },
+    },
+    Definition {
+        key: "detector.magnetic.2w.nc",
+        role: ElectricalRole::Button {
+            poles: ["1", "2"],
+            rest: Closed,
+            actuator: Detector(Detects::Magnet),
+        },
+    },
+    Definition {
+        key: "detector.capacitive.2w.no",
+        role: ElectricalRole::Button {
+            poles: ["1", "2"],
+            rest: Open,
+            actuator: Detector(Detects::Material),
+        },
+    },
+    Definition {
+        key: "detector.capacitive.2w.nc",
+        role: ElectricalRole::Button {
+            poles: ["1", "2"],
+            rest: Closed,
+            actuator: Detector(Detects::Material),
+        },
+    },
+    Definition {
+        key: "detector.inductive.2w.no",
+        role: ElectricalRole::Button {
+            poles: ["1", "2"],
+            rest: Open,
+            actuator: Detector(Detects::Metal),
+        },
+    },
+    Definition {
+        key: "detector.inductive.2w.nc",
+        role: ElectricalRole::Button {
+            poles: ["1", "2"],
+            rest: Closed,
+            actuator: Detector(Detects::Metal),
+        },
+    },
+    Definition {
+        key: "detector.photo.2w.no",
+        role: ElectricalRole::Button {
+            poles: ["1", "2"],
+            rest: Open,
+            actuator: Detector(Detects::Beam),
+        },
+    },
+    Definition {
+        key: "detector.photo.2w.nc",
+        role: ElectricalRole::Button {
+            poles: ["1", "2"],
+            rest: Closed,
+            actuator: Detector(Detects::Beam),
+        },
+    },
     Definition { key: SIREN, role: ElectricalRole::Sounder { poles: ["X1", "X2"] } },
     Definition { key: "signal.buzzer", role: ElectricalRole::Sounder { poles: ["X1", "X2"] } },
 ];

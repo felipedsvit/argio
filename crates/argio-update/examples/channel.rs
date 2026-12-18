@@ -4,13 +4,14 @@ use clap::{Parser, Subcommand};
 use jiff::Timestamp;
 use std::fs;
 use std::num::NonZeroU64;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tough::editor::{
     RepositoryEditor,
     signed::{PathExists, SignedRole},
 };
 use tough::key_source::{KeySource, LocalKeySource};
 use tough::schema::{KeyHolder, Root, Signed, Timestamp as Stamp};
+use tough::{IntoVec, TargetName};
 
 #[derive(Parser)]
 struct Arguments {
@@ -22,7 +23,7 @@ struct Arguments {
     output: PathBuf,
     /// Chave exclusiva para o timestamp.
     #[arg(long)]
-    timestamp_key: PathBuf,
+    timestamp_key: Option<PathBuf>,
     #[command(subcommand)]
     action: Action,
 }
@@ -50,6 +51,8 @@ enum Action {
     },
     /// Renova só o timestamp da publicação anterior.
     Renew,
+    /// Confere a árvore publicada e alerta sobre metadados perto do vencimento.
+    Status,
 }
 
 fn source(path: PathBuf) -> Box<dyn KeySource> {
@@ -67,9 +70,14 @@ fn main() -> Result<()> {
 
 async fn run(args: Arguments) -> Result<()> {
     let now = Timestamp::now();
+    let root_bytes = fs::read(&args.root)?;
+    if matches!(args.action, Action::Status) {
+        return status(&args.output, &root_bytes, now).await;
+    }
+    let timestamp_key = args.timestamp_key.ok_or("signing requires --timestamp-key")?;
     let week = Timestamp::from_second(now.as_second() + 7 * 86400)?;
     let quarter = Timestamp::from_second(now.as_second() + 90 * 86400)?;
-    let root: Signed<Root> = serde_json::from_slice(&fs::read(&args.root)?)?;
+    let root: Signed<Root> = serde_json::from_slice(&root_bytes)?;
     root.signed.verify_role(&root)?;
     if root.signed.expires <= week {
         return Err("renew root first".into());
@@ -102,7 +110,7 @@ async fn run(args: Arguments) -> Result<()> {
                 .timestamp_version(serial)
                 .timestamp_expires(week);
             let repo = editor
-                .sign(&[source(targets_key), source(snapshot_key), source(args.timestamp_key)])
+                .sign(&[source(targets_key), source(snapshot_key), source(timestamp_key)])
                 .await?;
             let targets = args.output.join("targets");
             fs::create_dir_all(&targets)?;
@@ -128,7 +136,7 @@ async fn run(args: Arguments) -> Result<()> {
             let signed = SignedRole::new(
                 stamp,
                 &KeyHolder::Root(root.signed),
-                &[source(args.timestamp_key)],
+                &[source(timestamp_key)],
                 &SystemRandom::new(),
             )
             .await?;
@@ -136,8 +144,42 @@ async fn run(args: Arguments) -> Result<()> {
             signed.write(temp.path(), false).await?;
             fs::rename(temp.path().join("timestamp.json"), timestamp)?;
         }
+        Action::Status => {}
     }
     Ok(())
+}
+
+async fn status(output: &Path, root: &[u8], now: Timestamp) -> Result<()> {
+    let output = output.canonicalize()?;
+    let url = |directory| {
+        url::Url::from_directory_path(output.join(directory)).map_err(|()| "invalid channel path")
+    };
+    let repo =
+        tough::RepositoryLoader::new(&root, url("metadata")?, url("targets")?).load().await?;
+    let name = TargetName::new("stable.json")?;
+    let target = repo.targets().signed.targets.get(&name).ok_or("missing catalog")?;
+    if target.length > 128 * 1024 {
+        return Err("catalog exceeds its size limit".into());
+    }
+    let catalog = repo.read_target(&name).await?.ok_or("missing catalog")?.into_vec().await?;
+    if catalog.len() as u64 != target.length || !argio_update::validate_manifest(&catalog) {
+        return Err("invalid catalog".into());
+    }
+    let expires_soon = [
+        ("timestamp", repo.timestamp().signed.expires, 3),
+        ("snapshot", repo.snapshot().signed.expires, 14),
+        ("targets", repo.targets().signed.expires, 14),
+        ("root", repo.root().signed.expires, 14),
+    ];
+    let mut warning = false;
+    for (role, expiry, days) in expires_soon {
+        println!("{role} {expiry}");
+        if expiry.as_second().saturating_sub(now.as_second()) < days * 86_400 {
+            eprintln!("{role} expires in less than {days} days");
+            warning = true;
+        }
+    }
+    if warning { Err("channel metadata needs renewal".into()) } else { Ok(()) }
 }
 
 #[cfg(test)]
@@ -206,7 +248,7 @@ mod tests {
             runtime.block_on(run(Arguments {
                 root: folder.join("root.json"),
                 output: output.clone(),
-                timestamp_key: folder.join("timestamp"),
+                timestamp_key: Some(folder.join("timestamp")),
                 action,
             }))
         };
@@ -220,6 +262,9 @@ mod tests {
         })
         .unwrap();
         execute(Action::Renew).unwrap();
+        execute(Action::Status).unwrap();
+        let soon = Timestamp::from_second(Timestamp::now().as_second() + 5 * 86_400).unwrap();
+        assert!(runtime.block_on(status(&output, root.to_string().as_bytes(), soon)).is_err());
         let meta = url::Url::from_directory_path(output.join("metadata")).unwrap();
         let targets = url::Url::from_directory_path(output.join("targets")).unwrap();
         let repo = runtime
@@ -227,7 +272,6 @@ mod tests {
             .unwrap();
         assert_eq!(repo.timestamp().signed.version.get(), 2);
         assert_eq!(repo.snapshot().signed.version.get(), 1);
-        use tough::IntoVec;
         let name = tough::TargetName::new("stable.json").unwrap();
         let bytes = runtime.block_on(async {
             repo.read_target(&name).await.unwrap().unwrap().into_vec().await.unwrap()

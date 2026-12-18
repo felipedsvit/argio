@@ -553,6 +553,40 @@ fn ca_52_blown_fuse_should_be_shown_and_restored_with_the_same_click() {
 }
 
 #[test]
+fn ca_53_detector_should_be_marked_as_detected_and_restored_with_the_same_click() {
+    let mut screen = circuit_with("detector.inductive.2w.no");
+    screen.press("Simular");
+    assert_eq!(screen.active(), labels(&[]));
+    let detector = screen.symbol("S1");
+    screen.click(detector);
+    assert_eq!(screen.active(), labels(&["H1"]));
+    assert!(screen.shows("detectado"));
+    assert!(!screen.shows("não detectado"));
+    screen.click(detector);
+    assert_eq!(screen.active(), labels(&[]));
+    assert!(screen.shows("não detectado"));
+}
+
+/// A borda do acionamento, na ponta do desenho, também aciona o comando.
+#[test]
+fn ca_53_edge_of_the_actuator_should_operate_the_control() {
+    for (kind, edge) in [
+        ("switch.maintained.no", 1.8),
+        ("button.mushroom.no", 2.0),
+        ("switch.limit.no", 2.0),
+        ("detector.magnetic.2w.no", 2.5),
+    ] {
+        let mut screen = circuit_with(kind);
+        screen.press("Simular");
+        let unit = screen.at(1, 0).x - screen.at(0, 0).x;
+        let center = screen.symbol("S1");
+        let tip = Pos2::new(center.x - edge * unit, center.y);
+        screen.click(tip);
+        assert_eq!(screen.active(), labels(&["H1"]), "{kind}");
+    }
+}
+
+#[test]
 fn ca_12_copy_should_be_offered_after_a_crash() {
     let mut screen = Screen::seal();
     let coil = screen.symbol("K1");

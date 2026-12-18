@@ -338,8 +338,12 @@ impl Channel<'_> {
                     if offer.as_ref() != Some(&expected) {
                         return Err(Invalid);
                     }
-                    let ready = self.download(&net, job, expected, expires).await?;
-                    return Ok(UpdateState::Ready(Box::new(ready)));
+                    let ready = Box::new(self.download(&net, job, expected, expires).await?);
+                    return Ok(if ready.needs_manual_installation() {
+                        UpdateState::manual(ready)
+                    } else {
+                        UpdateState::Ready(ready)
+                    });
                 }
                 Ok(offer.map_or(UpdateState::Current, |o| UpdateState::Available(Box::new(o))))
             };

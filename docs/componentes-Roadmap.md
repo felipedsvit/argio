@@ -8,7 +8,7 @@ Nas linhas `Implementado` e `Parcial`, chave e terminais são os do código ([de
 
 **79 componentes e 188 variações** acompanhados, nas categorias 1 a 11 e 19. As ferramentas de desenho ficam fora.
 
-Situação das variações: **18** `Implementado`, **11** `Parcial`, **126** `Proposto`, **5** `A definir`, **28** `Adiado`. O programa tem **19 tipos**, todos com dois terminais; além deles, fios e junções.
+Situação das variações: **29** `Implementado`, **17** `Parcial`, **109** `Proposto`, **5** `A definir`, **28** `Adiado`. O programa tem **36 tipos**, todos com dois terminais; além deles, fios e junções.
 
 **Adiadas** — As categorias 12 a 18 não são acompanhadas por enquanto: 12 Lógica, 13 Ladder, 14 GRAFCET, 15 Entrada/Saída e 16 Atuadores pneumáticos (39 componentes e 55 variações no catálogo), e 17 e 18, Símbolos 2D e 3D, que são formas de representar.
 
@@ -19,16 +19,16 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 | 1 | Alimentações | 7 | 19 | 2 | 0 | 4 |
 | 2 | Fusíveis, Seccionadoras | 3 | 15 | 2 | 1 | 0 |
 | 3 | Disjuntores | 5 | 15 | 0 | 2 | 0 |
-| 4 | Contatores, Interruptores | 3 | 9 | 0 | 0 | 1 |
+| 4 | Contatores, Interruptores | 3 | 9 | 1 | 0 | 1 |
 | 5 | Motores | 12 | 12 | 0 | 0 | 0 |
 | 6 | Potência | 8 | 14 | 0 | 0 | 11 |
 | 7 | Contatos | 4 | 16 | 2 | 0 | 0 |
-| 8 | Acionamentos | 5 | 20 | 8 | 0 | 0 |
-| 9 | Detectores | 7 | 31 | 0 | 0 | 0 |
+| 8 | Acionamentos | 5 | 20 | 10 | 0 | 0 |
+| 9 | Detectores | 7 | 31 | 8 | 6 | 0 |
 | 10 | Bobinas, Sinalizações | 8 | 10 | 3 | 3 | 1 |
 | 11 | Relés eletrônicos | 11 | 11 | 0 | 0 | 11 |
 | 19 | Cabos e Conexões | 6 | 16 | 1 | 5 | 0 |
-| | **Total** | **79** | **188** | **18** | **11** | **28** |
+| | **Total** | **79** | **188** | **29** | **17** | **28** |
 
 ### Regra de contagem e pontos a confirmar
 
@@ -61,7 +61,7 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 | Bobina vinculada | `Component::coil` | sim | referência pelo rótulo |
 | Rótulo, posição, rotação | `Component` | não | sim |
 
-Não há parâmetro elétrico (tensão, corrente, tempo, cor): `params`, no [formato v4](formato/aio-v4.schema.json), é sempre vazio.
+Não há parâmetro elétrico (tensão, corrente, tempo, cor): `params`, no [formato v5](formato/aio-v5.schema.json), é sempre vazio.
 
 ### Perfis
 
@@ -194,7 +194,7 @@ Perfil: MANOBRA.
 | C04-02 | Contator | II | `contactor.ii` | A1, A2, 1, 2, 3, 4 | bobina fecha 2 polo(s) juntos | bobina e polos; vínculo pelo rótulo | T, P | Proposto |
 | C04-03 | Contator | III | `contactor.iii` | A1, A2, 1, 2, 3, 4, 5, 6 | bobina fecha 3 polo(s) juntos | bobina e polos; vínculo pelo rótulo | T, P | Proposto |
 | C04-04 | Contator | IIII | `contactor.iiii` | A1, A2, 1, 2, 3, 4, 5, 6, 7, 8 | bobina fecha 4 polo(s) juntos | bobina e polos; vínculo pelo rótulo | T, P | Proposto |
-| C04-05 | Interruptor | I | `switch.manual.i` | 1, 2 | posição mantida pela pessoa | 1 polo(s) acoplado(s) | P | Proposto |
+| C04-05 | Interruptor | I | `switch.manual.i` | 1, 2 | posição mantida pela pessoa | 1 polo(s) acoplado(s) | P | Implementado |
 | C04-06 | Interruptor | II | `switch.manual.ii` | 1, 2, 3, 4 | posição mantida pela pessoa | 2 polo(s) acoplado(s) | T, P | Proposto |
 | C04-07 | Interruptor | III | `switch.manual.iii` | 1, 2, 3, 4, 5, 6 | posição mantida pela pessoa | 3 polo(s) acoplado(s) | T, P | Proposto |
 | C04-08 | Interruptor | IIII | `switch.manual.iiii` | 1, 2, 3, 4, 5, 6, 7, 8 | posição mantida pela pessoa | 4 polo(s) acoplado(s) | T, P | Proposto |
@@ -285,8 +285,8 @@ Perfil: ACIONAMENTO.
 | C08-14 | Interruptor | NF | `switch.maintained.nc` | 1, 2 | fechado em repouso; mantém a última posição | atuador próprio no símbolo; prefixo S | P | Implementado |
 | C08-15 | Interruptor | NA+NF | `switch.maintained.no_nc` | 13, 14, 21, 22 | um par abre quando o outro fecha; mantém a última posição | atuador próprio no símbolo; prefixo S | T, P | Proposto |
 | C08-16 | Interruptor | COM | `switch.maintained.co` | 11, 12, 14 | comum passa de 12 para 14; mantém a última posição | atuador próprio no símbolo; prefixo S | T, P | Proposto |
-| C08-17 | Chave fim de curso | NA | `switch.limit.no` | 1, 2 | aberto em repouso; acionada por movimento (ou pela pessoa) | atuador próprio no símbolo; prefixo S | P | Proposto |
-| C08-18 | Chave fim de curso | NF | `switch.limit.nc` | 1, 2 | fechado em repouso; acionada por movimento (ou pela pessoa) | atuador próprio no símbolo; prefixo S | P | Proposto |
+| C08-17 | Chave fim de curso | NA | `switch.limit.no` | 1, 2 | aberto em repouso; acionada por movimento (ou pela pessoa) | atuador próprio no símbolo; prefixo S | P | Implementado |
+| C08-18 | Chave fim de curso | NF | `switch.limit.nc` | 1, 2 | fechado em repouso; acionada por movimento (ou pela pessoa) | atuador próprio no símbolo; prefixo S | P | Implementado |
 | C08-19 | Chave fim de curso | NA+NF | `switch.limit.no_nc` | 13, 14, 21, 22 | um par abre quando o outro fecha; acionada por movimento (ou pela pessoa) | atuador próprio no símbolo; prefixo S | T, P | Proposto |
 | C08-20 | Chave fim de curso | COM | `switch.limit.co` | 11, 12, 14 | comum passa de 12 para 14; acionada por movimento (ou pela pessoa) | atuador próprio no símbolo; prefixo S | T, P | Proposto |
 
@@ -296,33 +296,33 @@ Perfil: DETECTOR.
 
 | ID | Componente | Variação | Chave | Terminais | Simulação | Esquema | Bloqueio | Situação |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| C09-01 | Termostato | NA | `detector.thermostat.no` | 1, 2 | muda quando a temperatura passa do ajuste (indicado pela pessoa) | símbolo com grandeza e ajuste | P | Proposto |
-| C09-02 | Termostato | NF | `detector.thermostat.nc` | 1, 2 | muda quando a temperatura passa do ajuste (indicado pela pessoa) | símbolo com grandeza e ajuste | P | Proposto |
-| C09-03 | Vacuostato | NA | `detector.vacuum.no` | 1, 2 | muda quando o vácuo passa do ajuste (indicado pela pessoa) | símbolo com grandeza e ajuste | P | Proposto |
-| C09-04 | Vacuostato | NF | `detector.vacuum.nc` | 1, 2 | muda quando o vácuo passa do ajuste (indicado pela pessoa) | símbolo com grandeza e ajuste | P | Proposto |
-| C09-05 | Pressostato | NA | `detector.pressure.no` | 1, 2 | muda quando a pressão passa do ajuste (indicado pela pessoa) | símbolo com grandeza e ajuste | P | Proposto |
-| C09-06 | Pressostato | NF | `detector.pressure.nc` | 1, 2 | muda quando a pressão passa do ajuste (indicado pela pessoa) | símbolo com grandeza e ajuste | P | Proposto |
-| C09-07 | Detector magnético | 2 fios NA | `detector.magnetic.2w.no` | 1, 2 | detecta ímã; em série com a carga | símbolo com princípio de detecção | P | Proposto |
-| C09-08 | Detector magnético | 2 fios NF | `detector.magnetic.2w.nc` | 1, 2 | detecta ímã; em série com a carga | símbolo com princípio de detecção | P | Proposto |
+| C09-01 | Termostato | NA | `detector.thermostat.no` | 1, 2 | muda quando a temperatura passa do ajuste (indicado pela pessoa) | símbolo com grandeza e ajuste | P | Parcial |
+| C09-02 | Termostato | NF | `detector.thermostat.nc` | 1, 2 | muda quando a temperatura passa do ajuste (indicado pela pessoa) | símbolo com grandeza e ajuste | P | Parcial |
+| C09-03 | Vacuostato | NA | `detector.vacuum.no` | 1, 2 | muda quando o vácuo passa do ajuste (indicado pela pessoa) | símbolo com grandeza e ajuste | P | Parcial |
+| C09-04 | Vacuostato | NF | `detector.vacuum.nc` | 1, 2 | muda quando o vácuo passa do ajuste (indicado pela pessoa) | símbolo com grandeza e ajuste | P | Parcial |
+| C09-05 | Pressostato | NA | `detector.pressure.no` | 1, 2 | muda quando a pressão passa do ajuste (indicado pela pessoa) | símbolo com grandeza e ajuste | P | Parcial |
+| C09-06 | Pressostato | NF | `detector.pressure.nc` | 1, 2 | muda quando a pressão passa do ajuste (indicado pela pessoa) | símbolo com grandeza e ajuste | P | Parcial |
+| C09-07 | Detector magnético | 2 fios NA | `detector.magnetic.2w.no` | 1, 2 | detecta ímã; em série com a carga | símbolo com princípio de detecção | P | Implementado |
+| C09-08 | Detector magnético | 2 fios NF | `detector.magnetic.2w.nc` | 1, 2 | detecta ímã; em série com a carga | símbolo com princípio de detecção | P | Implementado |
 | C09-09 | Detector magnético | 3 fios NPN NA | `detector.magnetic.npn.no` | BN, BK, BU | detecta ímã; saída comuta o negativo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
 | C09-10 | Detector magnético | 3 fios NPN NF | `detector.magnetic.npn.nc` | BN, BK, BU | detecta ímã; saída comuta o negativo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
 | C09-11 | Detector magnético | 3 fios PNP NA | `detector.magnetic.pnp.no` | BN, BK, BU | detecta ímã; saída comuta o positivo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
 | C09-12 | Detector magnético | 3 fios PNP NF | `detector.magnetic.pnp.nc` | BN, BK, BU | detecta ímã; saída comuta o positivo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
-| C09-13 | Detector capacitivo | 2 fios NA | `detector.capacitive.2w.no` | 1, 2 | detecta material; em série com a carga | símbolo com princípio de detecção | P | Proposto |
-| C09-14 | Detector capacitivo | 2 fios NF | `detector.capacitive.2w.nc` | 1, 2 | detecta material; em série com a carga | símbolo com princípio de detecção | P | Proposto |
+| C09-13 | Detector capacitivo | 2 fios NA | `detector.capacitive.2w.no` | 1, 2 | detecta material; em série com a carga | símbolo com princípio de detecção | P | Implementado |
+| C09-14 | Detector capacitivo | 2 fios NF | `detector.capacitive.2w.nc` | 1, 2 | detecta material; em série com a carga | símbolo com princípio de detecção | P | Implementado |
 | C09-15 | Detector capacitivo | 3 fios NPN NA | `detector.capacitive.npn.no` | BN, BK, BU | detecta material; saída comuta o negativo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
 | C09-16 | Detector capacitivo | 3 fios NPN NF | `detector.capacitive.npn.nc` | BN, BK, BU | detecta material; saída comuta o negativo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
 | C09-17 | Detector capacitivo | 3 fios PNP NA | `detector.capacitive.pnp.no` | BN, BK, BU | detecta material; saída comuta o positivo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
 | C09-18 | Detector capacitivo | 3 fios PNP NF | `detector.capacitive.pnp.nc` | BN, BK, BU | detecta material; saída comuta o positivo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
-| C09-19 | Detector indutivo | 2 fios NA | `detector.inductive.2w.no` | 1, 2 | detecta metal; em série com a carga | símbolo com princípio de detecção | P | Proposto |
-| C09-20 | Detector indutivo | 2 fios NF | `detector.inductive.2w.nc` | 1, 2 | detecta metal; em série com a carga | símbolo com princípio de detecção | P | Proposto |
+| C09-19 | Detector indutivo | 2 fios NA | `detector.inductive.2w.no` | 1, 2 | detecta metal; em série com a carga | símbolo com princípio de detecção | P | Implementado |
+| C09-20 | Detector indutivo | 2 fios NF | `detector.inductive.2w.nc` | 1, 2 | detecta metal; em série com a carga | símbolo com princípio de detecção | P | Implementado |
 | C09-21 | Detector indutivo | 3 fios NPN NA | `detector.inductive.npn.no` | BN, BK, BU | detecta metal; saída comuta o negativo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
 | C09-22 | Detector indutivo | 3 fios NPN NF | `detector.inductive.npn.nc` | BN, BK, BU | detecta metal; saída comuta o negativo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
 | C09-23 | Detector indutivo | 3 fios PNP NA | `detector.inductive.pnp.no` | BN, BK, BU | detecta metal; saída comuta o positivo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
 | C09-24 | Detector indutivo | 3 fios PNP NF | `detector.inductive.pnp.nc` | BN, BK, BU | detecta metal; saída comuta o positivo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
 | C09-25 | Barreira fotoelétrica | Emissor | `detector.photo.emitter` | BN, BU | alimentado, emite o feixe | par com o receptor | P | A definir |
-| C09-26 | Barreira fotoelétrica | Receptor 2 fios NA | `detector.photo.2w.no` | 1, 2 | detecta interrupção do feixe; em série com a carga | símbolo com princípio de detecção | P | Proposto |
-| C09-27 | Barreira fotoelétrica | Receptor 2 fios NF | `detector.photo.2w.nc` | 1, 2 | detecta interrupção do feixe; em série com a carga | símbolo com princípio de detecção | P | Proposto |
+| C09-26 | Barreira fotoelétrica | Receptor 2 fios NA | `detector.photo.2w.no` | 1, 2 | detecta interrupção do feixe; em série com a carga | símbolo com princípio de detecção | P | Implementado |
+| C09-27 | Barreira fotoelétrica | Receptor 2 fios NF | `detector.photo.2w.nc` | 1, 2 | detecta interrupção do feixe; em série com a carga | símbolo com princípio de detecção | P | Implementado |
 | C09-28 | Barreira fotoelétrica | Receptor 3 fios NPN NA | `detector.photo.npn.no` | BN, BK, BU | detecta interrupção do feixe; saída comuta o negativo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
 | C09-29 | Barreira fotoelétrica | Receptor 3 fios NPN NF | `detector.photo.npn.nc` | BN, BK, BU | detecta interrupção do feixe; saída comuta o negativo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |
 | C09-30 | Barreira fotoelétrica | Receptor 3 fios PNP NA | `detector.photo.pnp.no` | BN, BK, BU | detecta interrupção do feixe; saída comuta o positivo | símbolo com princípio de detecção; cores dos fios | T, P | Proposto |

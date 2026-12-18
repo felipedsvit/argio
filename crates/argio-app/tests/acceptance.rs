@@ -464,3 +464,52 @@ fn ca_52_protection_and_isolating_devices_should_follow_their_rest_position() {
         assert_eq!(lit(&project), lit_at_rest, "{kind} acionado de novo");
     }
 }
+
+#[test]
+fn ca_53_limit_switch_manual_switch_and_detectors_should_follow_their_rest_position() {
+    let normally_open = [
+        "switch.manual.i",
+        "switch.limit.no",
+        "detector.thermostat.no",
+        "detector.vacuum.no",
+        "detector.pressure.no",
+        "detector.magnetic.2w.no",
+        "detector.capacitive.2w.no",
+        "detector.inductive.2w.no",
+        "detector.photo.2w.no",
+    ];
+    let normally_closed = [
+        "switch.limit.nc",
+        "detector.thermostat.nc",
+        "detector.vacuum.nc",
+        "detector.pressure.nc",
+        "detector.magnetic.2w.nc",
+        "detector.capacitive.2w.nc",
+        "detector.inductive.2w.nc",
+        "detector.photo.2w.nc",
+    ];
+    let kinds = normally_open
+        .iter()
+        .map(|kind| (*kind, ""))
+        .chain(normally_closed.iter().map(|kind| (*kind, "h1")));
+    for (kind, lit_at_rest) in kinds {
+        let circuit = schematic(
+            &[SOURCE, ("b1", kind, ""), ("h1", LAMP, "")],
+            &["v.+ b1.1", "b1.2 h1.X1", "h1.X2 v.-"],
+        );
+        let once = [press("b1", Origin::Pointer), release("b1", Origin::Pointer)];
+        let mut project = perform(&circuit, &[]);
+        assert_eq!(lit(&project), lit_at_rest, "{kind} em repouso");
+        for action in &once {
+            project.perform(action).unwrap();
+        }
+        let changed = if lit_at_rest.is_empty() { "h1" } else { "" };
+        assert_eq!(lit(&project), changed, "{kind} acionado");
+        project.perform(&Action::ReleaseUnlocked).unwrap();
+        assert_eq!(lit(&project), changed, "{kind} ao perder o foco");
+        for action in &once {
+            project.perform(action).unwrap();
+        }
+        assert_eq!(lit(&project), lit_at_rest, "{kind} acionado de novo");
+    }
+}

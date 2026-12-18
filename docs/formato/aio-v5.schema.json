@@ -1,0 +1,249 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Projeto ArgIO (.aio), versão 4",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "version",
+    "components",
+    "junctions",
+    "wires"
+  ],
+  "properties": {
+    "format": {
+      "const": "aio"
+    },
+    "version": {
+      "const": 5
+    },
+    "components": {
+      "type": "array",
+      "maxItems": 5000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "type",
+          "label",
+          "x",
+          "y",
+          "rotation",
+          "params"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "type": {
+            "enum": [
+              "source.dc2",
+              "source.battery",
+              "contact.aux.no",
+              "contact.aux.nc",
+              "button.momentary.no",
+              "button.momentary.nc",
+              "switch.maintained.no",
+              "switch.maintained.nc",
+              "button.mushroom.no",
+              "button.mushroom.nc",
+              "protection.fuse.i",
+              "switch.disconnector.i",
+              "protection.fuse_disconnector.i",
+              "protection.mcb.i",
+              "protection.motor_breaker.i",
+              "switch.manual.i",
+              "switch.limit.no",
+              "switch.limit.nc",
+              "detector.thermostat.no",
+              "detector.thermostat.nc",
+              "detector.vacuum.no",
+              "detector.vacuum.nc",
+              "detector.pressure.no",
+              "detector.pressure.nc",
+              "detector.magnetic.2w.no",
+              "detector.magnetic.2w.nc",
+              "detector.capacitive.2w.no",
+              "detector.capacitive.2w.nc",
+              "detector.inductive.2w.no",
+              "detector.inductive.2w.nc",
+              "detector.photo.2w.no",
+              "detector.photo.2w.nc",
+              "coil.relay",
+              "lamp.pilot",
+              "signal.siren",
+              "signal.buzzer"
+            ]
+          },
+          "label": {
+            "$ref": "#/$defs/text"
+          },
+          "x": {
+            "type": "integer",
+            "minimum": -100000,
+            "maximum": 100000
+          },
+          "y": {
+            "type": "integer",
+            "minimum": -100000,
+            "maximum": 100000
+          },
+          "rotation": {
+            "enum": [
+              0,
+              90,
+              180,
+              270
+            ]
+          },
+          "params": {
+            "type": "object",
+            "maxProperties": 0
+          },
+          "coil": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "if": {
+          "properties": {
+            "type": {
+              "not": {
+                "pattern": "^contact\\."
+              }
+            }
+          }
+        },
+        "then": {
+          "not": {
+            "required": [
+              "coil"
+            ]
+          }
+        }
+      }
+    },
+    "junctions": {
+      "type": "array",
+      "maxItems": 10000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "x",
+          "y"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "x": {
+            "type": "integer",
+            "minimum": -100000,
+            "maximum": 100000
+          },
+          "y": {
+            "type": "integer",
+            "minimum": -100000,
+            "maximum": 100000
+          }
+        }
+      }
+    },
+    "wires": {
+      "type": "array",
+      "maxItems": 20000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "from",
+          "to",
+          "points"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/id"
+          },
+          "from": {
+            "$ref": "#/$defs/end"
+          },
+          "to": {
+            "$ref": "#/$defs/end"
+          },
+          "points": {
+            "type": "array",
+            "maxItems": 256,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "x",
+                "y"
+              ],
+              "properties": {
+                "x": {
+                  "type": "integer",
+                  "minimum": -100000,
+                  "maximum": 100000
+                },
+                "y": {
+                  "type": "integer",
+                  "minimum": -100000,
+                  "maximum": 100000
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[^\\s\\u0000-\\u001f\\u007f-\\u009f](?:[^\\u0000-\\u001f\\u007f-\\u009f]*[^\\s\\u0000-\\u001f\\u007f-\\u009f])?$"
+    },
+    "end": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "component",
+            "terminal"
+          ],
+          "properties": {
+            "component": {
+              "$ref": "#/$defs/id"
+            },
+            "terminal": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9+_.-]{1,16}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "junction"
+          ],
+          "properties": {
+            "junction": {
+              "$ref": "#/$defs/id"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,5 +1,6 @@
 //! Enquadramento do desenho e o que está em cada lugar dele.
 
+use crate::symbol;
 use argio_app::editor::Anchor;
 use argio_app::model::{
     Component, ComponentId, Document, Endpoint, JunctionId, MAX_COORDINATE, Point, Wire, WireId,
@@ -182,11 +183,19 @@ pub fn ends(id: &ComponentId, component: &Component) -> impl Iterator<Item = (En
         .filter_map(|(name, at)| Some((Endpoint::Terminal(id.clone(), name.try_into().ok()?), at)))
 }
 
-/// Área sensível de um símbolo, em unidades de grade.
+/// Área sensível de um símbolo, em unidades de grade. Cobre o acionamento, à esquerda do símbolo
+/// sem rotação, e gira com ele.
 pub fn body(component: &Component) -> Rect {
-    let vertical = component.rotation.degrees().is_multiple_of(180);
-    let half = if vertical { vec2(1.2, 1.7) } else { vec2(1.7, 1.2) };
-    Rect::from_center_size(vec((component.at.x(), component.at.y())).to_pos2(), half * 2.0)
+    let reach = symbol::reach(component);
+    let (left, right, half_height) = (-reach, 1.2, 1.7);
+    let (min, max) = match component.rotation.degrees() {
+        90 => (vec2(-half_height, left), vec2(half_height, right)),
+        180 => (vec2(-right, -half_height), vec2(-left, half_height)),
+        270 => (vec2(-half_height, -right), vec2(half_height, -left)),
+        _ => (vec2(left, -half_height), vec2(right, half_height)),
+    };
+    let at = vec((component.at.x(), component.at.y()));
+    Rect::from_min_max((at + min).to_pos2(), (at + max).to_pos2())
 }
 
 /// O que está em um lugar do desenho.

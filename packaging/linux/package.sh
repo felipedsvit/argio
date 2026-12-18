@@ -16,6 +16,8 @@ mkdir -p "$tree" "$out"
 cargo fetch --locked
 
 # Sem os caminhos de quem compilou (ADR-009) e com a lista de dependências embutida (ADR-011).
+native_paths="-ffile-prefix-map=$PWD=argio -ffile-prefix-map=$CARGO_HOME=cargo"
+CFLAGS="${CFLAGS:+$CFLAGS }$native_paths" CXXFLAGS="${CXXFLAGS:+$CXXFLAGS }$native_paths" \
 RUSTFLAGS="--remap-path-prefix=$PWD=argio --remap-path-prefix=$CARGO_HOME=cargo \
 --remap-path-prefix=$(rustc --print sysroot)=rust" \
     cargo auditable build --release --frozen --package argio-desktop --package argio-cli

@@ -334,6 +334,33 @@ fn ca_48_portable_upgrade_preserves_the_previous_image_and_projects() {
     assert_eq!(fs::read(project).unwrap(), original);
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn ca_48_manual_copy_is_verified_and_never_overwrites_a_file() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let download = tempfile::tempdir().unwrap();
+    let source = download.path().join(NAME);
+    fs::write(&source, PACKAGE).unwrap();
+    let offer = select(manifest(), None).unwrap().unwrap();
+    let package = VerifiedPackage::prepare(download, offer, jiff::Timestamp::MAX).unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let destination = folder.path().join(NAME);
+    fs::write(&destination, b"existing").unwrap();
+    assert_eq!(package.save_copy(&destination), Err(UpdateError::Storage));
+    assert_eq!(fs::read(&destination).unwrap(), b"existing");
+
+    let saved = folder.path().join("new.AppImage");
+    package.save_copy(&saved).unwrap();
+    assert_eq!(fs::read(&saved).unwrap(), PACKAGE);
+    assert_eq!(fs::metadata(&saved).unwrap().permissions().mode() & 0o777, 0o700);
+
+    fs::write(source, b"alterado").unwrap();
+    let rejected = folder.path().join("rejected.AppImage");
+    assert_eq!(package.save_copy(&rejected), Err(Invalid));
+    assert!(!rejected.exists());
+}
+
 #[test]
 fn ca_42_unreachable_channel_should_not_report_current() {
     // O socket fechado recusa a conexão sem depender da rede pública.

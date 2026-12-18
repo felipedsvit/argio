@@ -114,8 +114,15 @@ pub fn spoken(component: &Component, state: State, running: &Running, texts: Tex
             actuator: Actuator::Disconnector | Actuator::FuseDisconnector,
             ..
         }) => closed.to_owned(),
-        Some(ElectricalRole::Button { actuator: Actuator::Rotary, .. }) if running.is_on() => {
+        Some(ElectricalRole::Button {
+            actuator: Actuator::Rotary | Actuator::Manual | Actuator::Limit,
+            ..
+        }) if running.is_on() => {
             let held = if state.locked { texts.actuated() } else { texts.at_rest() };
+            format!("{held}, {closed}")
+        }
+        Some(ElectricalRole::Button { actuator: Actuator::Detector(_), .. }) if running.is_on() => {
+            let held = if state.locked { texts.detected() } else { texts.undetected() };
             format!("{held}, {closed}")
         }
         Some(ElectricalRole::Button { .. }) if running.is_on() => {
