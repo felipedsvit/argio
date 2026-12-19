@@ -87,6 +87,15 @@ pub enum Edit {
         /// Cor nova. O catálogo diz quais cada tipo admite.
         color: Option<Choice>,
     },
+    /// Troca o tipo por uma variação dele, como o contato NA pelo NF, mantendo posição, rótulo,
+    /// vínculo com a bobina e os fios dos terminais que existem nos dois tipos. O fio de um terminal
+    /// que o tipo novo não tem é desligado, na mesma etapa.
+    Retype {
+        /// Componente.
+        id: ComponentId,
+        /// Tipo novo, que o catálogo oferece como variação do atual.
+        kind: TypeKey,
+    },
     /// Troca o número de exibição de um terminal, ou o devolve ao nome do catálogo com `None`.
     Number {
         /// Componente.
@@ -143,6 +152,9 @@ pub enum EditError {
     /// O resultado violaria uma regra do domínio ou do catálogo.
     #[error(transparent)]
     Refused(#[from] ChangeError),
+    /// O tipo novo não é uma variação do atual.
+    #[error("component {0} has no variation of that type")]
+    NotAVariation(ComponentId),
     /// O fio não existe.
     #[error("wire {0} does not exist")]
     UnknownWire(WireId),
@@ -400,6 +412,7 @@ fn plan<'a, F: FnMut() -> Uuid>(
             draft.update(id, |component| component.label = label.clone())?;
         }
         Edit::Color { id, color } => draft.paint(id, color.clone())?,
+        Edit::Retype { id, kind } => draft.retype(id, kind)?,
         Edit::Number { id, terminal, number } => draft.number(id, terminal, number.clone())?,
         Edit::Delays { id, delays } => draft.delay(id, *delays)?,
         Edit::Conduct { wire, conductor } => draft.conduct(wire, conductor.clone())?,

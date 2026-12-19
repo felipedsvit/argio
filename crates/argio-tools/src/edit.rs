@@ -60,6 +60,16 @@ pub enum Operation {
         /// Color, as listed by the catalog for its type.
         color: Option<String>,
     },
+    /// Swap a component for a variation of its type, such as a normally open contact for a normally
+    /// closed one, or a PNP sensor for an NPN one. Position, label, coil link, color and the wires
+    /// of the terminals that exist in both types are kept. The wires of a terminal the new type does
+    /// not have are removed, and the rest of their net stays connected. One undo restores all.
+    Retype {
+        /// Label of the component.
+        component: String,
+        /// Catalog type to use, such as `contact.aux.nc`.
+        to: String,
+    },
     /// Change the number shown beside a terminal, such as `13` or `A1`, or null to show the
     /// catalog name again. The terminal keeps its catalog name everywhere else: wires, tools and
     /// the simulation do not change.
@@ -265,6 +275,10 @@ impl<F: FnMut() -> Uuid> Work<'_, '_, F> {
                 let id = self.component(component)?;
                 let color = self.color(&id, color.as_deref())?;
                 self.edit(&Edit::Color { id, color })?;
+            }
+            Operation::Retype { component, to } => {
+                let id = self.component(component)?;
+                self.edit(&Edit::Retype { id, kind: TypeKey::from(to.as_str()) })?;
             }
             Operation::Number { terminal: text, number } => {
                 let Endpoint::Terminal(id, terminal) = terminal(self.document(), text)? else {

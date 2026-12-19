@@ -15,8 +15,8 @@ use argio_app::editor::{Edit, EditError, Selection};
 use argio_app::files::{Disk, EXTENSION, RealDisk, SaveError};
 use argio_app::model::{
     CONDUCTORS, Choice as Pick, Component, ComponentId, Delays, Designation, Document,
-    ElectricalRole, Label, MAX_DELAY_MS, Point, Rotation, TerminalKey, TypeKey, WireId,
-    definitions, find, terminals,
+    ElectricalRole, Endpoint, Label, MAX_DELAY_MS, Point, Rotation, TerminalKey, TypeKey, WireId,
+    correspondence, definitions, find, terminals, variations,
 };
 use argio_app::workspace::{Abandoned, ActiveProject, Event, Workspace};
 use argio_app::{Action, ActionError, Version};
@@ -483,7 +483,9 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         let catalog = catalog.show(ui, |ui| ScrollArea::vertical().show(ui, |ui| self.catalog(ui)));
         self.region(Region::Catalog, &catalog.response);
         let properties = Panel::right("propriedades").resizable(false).exact_size(210.0);
-        let properties = properties.show(ui, |ui| self.properties(ui)).response;
+        let properties = properties
+            .show(ui, |ui| ScrollArea::vertical().show(ui, |ui| self.properties(ui)))
+            .response;
         self.region(Region::Properties, &properties);
         let canvas = CentralPanel::no_frame().show(ui, |ui| {
             let simulating = self.project().simulation().map(|found| found.number());
@@ -899,14 +901,19 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 self.perform(&Action::Edit(Edit::Color { id: id.clone(), color }));
             }
         }
+        self.variation_fields(ui, &id, &component);
         self.number_fields(ui, &id, &component);
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            if ui.button(self.texts.rotate()).clicked() {
+            let rotate = ui.button(self.texts.rotate());
+            follow_focus(&rotate);
+            if rotate.clicked() {
                 let result = self.canvas.rotate(self.workspace.project_mut());
                 self.after(result);
             }
-            if ui.button(self.texts.remove()).clicked() {
+            let remove = ui.button(self.texts.remove());
+            follow_focus(&remove);
+            if remove.clicked() {
                 let result = self.canvas.remove(self.workspace.project_mut());
                 self.after(result);
             }
@@ -925,12 +932,16 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         ui.horizontal(|ui| {
             let name = ui.label(texts.delay_on());
             let field = DragValue::new(&mut on).range(0..=MAX_DELAY_MS).suffix(unit.clone());
-            changed |= ui.add(field).labelled_by(name.id).changed();
+            let response = ui.add(field).labelled_by(name.id);
+            follow_focus(&response);
+            changed |= response.changed();
         });
         ui.horizontal(|ui| {
             let name = ui.label(texts.delay_off());
             let field = DragValue::new(&mut off).range(0..=MAX_DELAY_MS).suffix(unit.clone());
-            changed |= ui.add(field).labelled_by(name.id).changed();
+            let response = ui.add(field).labelled_by(name.id);
+            follow_focus(&response);
+            changed |= response.changed();
         });
         if changed {
             let delays = if on == 0 && off == 0 { None } else { Delays::new(on, off).ok() };
@@ -966,12 +977,61 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         };
         let field = TextEdit::singleline(&mut typed).desired_width(120.0);
         let response = ui.add(field).labelled_by(name);
+        follow_focus(&response);
         let cancelled = ui.input(|input| input.key_pressed(Key::Escape));
         if !(response.lost_focus() && cancelled) {
             self.renaming = Some(Renaming { id: id.clone(), from: current.to_owned(), typed });
         }
         if response.lost_focus() {
             self.finish_renaming();
+        }
+    }
+
+    /// Um campo por aspecto em que o tipo pode ser trocado, como o contato NA pelo NF. A troca
+    /// mantém posição, rótulo, bobina e os fios dos terminais que o tipo novo também tem.
+    fn variation_fields(&mut self, ui: &mut Ui, id: &ComponentId, component: &Component) {
+        let texts = self.texts;
+        for variation in variations(&component.kind) {
+            let mut chosen = None;
+            let mut focused = false;
+            let list = ComboBox::from_label(texts.variation_name(variation.axis.name()))
+                .selected_text(texts.option_name(variation.current))
+                .width(150.0);
+            let list = list.show_ui(ui, |ui| {
+                for choice in &variation.options {
+                    let name = texts.option_name(choice.option);
+                    let item = ui.selectable_label(choice.option == variation.current, name);
+                    if picked(&item) && choice.option != variation.current {
+                        focused = item.has_focus();
+                        chosen = Some(choice.kind);
+                    }
+                }
+            });
+            // O item em foco some junto com a lista.
+            if focused {
+                list.response.request_focus();
+            }
+            follow_focus(&list.response);
+            if let Some(kind) = chosen {
+                self.retype(id, component, kind);
+            }
+        }
+    }
+
+    /// Troca o tipo por uma variação e avisa se algum fio ligado ficou sem terminal.
+    fn retype(&mut self, id: &ComponentId, component: &Component, kind: &str) {
+        let kind = TypeKey::from(kind);
+        let kept = correspondence(&component.kind, &kind).unwrap_or_default();
+        let ends: Vec<_> = self.document().wires().values().flat_map(|wire| wire.ends()).collect();
+        let lost = ends.iter().any(|end| match end {
+            Endpoint::Terminal(owner, terminal) => {
+                owner == id && !kept.iter().any(|(old, _)| *old == terminal.as_str())
+            }
+            Endpoint::Junction(_) => false,
+        });
+        self.perform(&Action::Edit(Edit::Retype { id: id.clone(), kind }));
+        if lost && self.refused.is_empty() {
+            self.status = Some(Texts::variation_wires_removed);
         }
     }
 
@@ -1003,6 +1063,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 };
                 let field = TextEdit::singleline(&mut typed).hint_text(name).desired_width(70.0);
                 let response = ui.add(field).labelled_by(caption.id);
+                follow_focus(&response);
                 let response = response.on_hover_text(self.texts.terminal_number_of(name));
                 let cancelled = ui.input(|input| input.key_pressed(Key::Escape));
                 if !(response.lost_focus() && cancelled) {
@@ -1105,6 +1166,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         if focused {
             combo.response.request_focus();
         }
+        follow_focus(&combo.response);
         chosen
     }
 
@@ -1141,6 +1203,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         if focused {
             list.response.request_focus();
         }
+        follow_focus(&list.response);
         if let Some(coil) = chosen {
             self.perform(&Action::Edit(Edit::Link { contact: contact.clone(), coil }));
         }

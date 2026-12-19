@@ -95,6 +95,7 @@ Temporizadores, motores, proteções, eletrônica de potência, lógica program�
 | RF-38 | Mover um motor de passo unipolar pelas metades das bobinas | No unipolar, cada metade energizada dá um sentido ao campo da sua bobina, e as duas metades juntas se anulam. O resto segue o bipolar. |
 | RF-39 | Manter o motor de passo como carga de corrente contínua | Os motores de passo não se misturam com corrente alternada, e uma bobina em série com outra carga é carga em série. |
 | RF-40 | Numerar os terminais de um componente | Cada terminal pode mostrar um número de 1 a 8 caracteres escolhido pela pessoa, editável no painel de propriedades e nas ferramentas, e visível no esquema. O número só muda o que é mostrado: fios, ferramentas e simulação seguem o nome do catálogo. |
+| RF-41 | Trocar um componente por uma variação do mesmo tipo | O painel de propriedades e as ferramentas trocam um contato, botão, sensor ou dispositivo multipolar por uma variação dele, como NA por NF, NPN por PNP ou 1 por 3 polos, mantendo posição, rótulo, vínculo com a bobina e os fios dos terminais que existem nos dois tipos. O fio de um terminal que some é desligado, na mesma etapa, e desfazer o devolve. |
 
 ## Linha de comando e assistentes de IA
 
@@ -277,6 +278,7 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | CA-77 | Ligar um motor de passo unipolar por um botão em cada metade de bobina, percorrer a sequência em onda, apertar as duas metades de uma bobina e soltar tudo. | A posição avança dois por estado no sentido da sequência. As duas metades de uma bobina se anulam, e sem nenhuma metade o rotor fica. A volta pela sequência recua. |
 | CA-78 | Ligar um motor de passo a uma alimentação de corrente alternada e uma bobina em série com uma lâmpada. | O primeiro caso é recusado como alimentações misturadas, e o segundo para com cargas em série. |
 | CA-79 | Dar o número 13 ao terminal 1 de um botão, desfazer, refazer e devolver ao nome do catálogo. Tentar numerar um terminal que o tipo não tem, e um número de nove caracteres. | O número aparece em `describe` e no esquema, e desfazer e `null` o removem. A simulação não muda. O terminal inexistente é recusado como `unknown_terminal`, e o número longo como `invalid_designation`. |
+| CA-80 | Em um esquema ligado, trocar um botão NA pelo NF, um contato NA+NF pelo NF, um sensor NPN pelo PNP e pelo de 2 fios, e um contato com bobina pelo NF. Tentar trocar um botão por um contato, por um tipo inexistente e por ele mesmo. Desfazer cada troca. | Os fios dos terminais que existem nos dois tipos seguem, o rótulo, a posição e a bobina ficam, e a simulação já usa o tipo novo. O fio de um terminal que some é desligado e o resto da rede segue ligado. Os tipos que não são variação são recusados como `not_a_variation`, sem mudar nada. Cada desfazer devolve o desenho anterior. |
 | CA-61 | Energizar uma bobina com atraso de 1500 ms e um contato temporizado por ela. Apertar S1, esperar, soltar antes do fim do atraso e depois do fim. Repetir com atraso só para desenergizar e com os dois, em NA e em NF. Pedir atraso num tipo que não o aceita e um atraso acima de uma hora. | O contato só muda quando o tempo decorrido alcança o atraso, e soltar antes não muda nada. O atraso de desenergização segura o contato depois de a bobina cair. Sem atraso, o contato é igual ao auxiliar. Um laço temporizado pisca e não trava; sem atraso, oscila e para. O tipo sem atraso é recusado com `delay_not_accepted`, e o atraso acima de uma hora com `invalid_delay`. |
 
 ### Rastreabilidade
@@ -323,6 +325,7 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | RF-38 | CA-77 |
 | RF-39 | CA-78 |
 | RF-40 | CA-79 |
+| RF-41 | CA-80 |
 | Acessibilidade | CA-40 |
 | Desempenho | CA-13, CA-20 |
 | Distribuição | CA-29 |

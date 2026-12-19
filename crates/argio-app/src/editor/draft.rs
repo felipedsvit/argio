@@ -4,10 +4,10 @@
 
 use super::route::{Xy, reroute, simplify, split};
 use super::{Anchor, EditError, Selection};
-use argio_catalog::{CatalogError, find, terminals};
+use argio_catalog::{CatalogError, correspondence, find, terminals};
 use argio_domain::{
     Change, Choice, Component, ComponentId, Delays, Designation, Document, DomainError, Endpoint,
-    Junction, JunctionId, Label, Point, Replace, TerminalKey, Wire, WireId,
+    Junction, JunctionId, Label, Point, Replace, TerminalKey, TypeKey, Wire, WireId,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
@@ -161,6 +161,58 @@ impl<'a, F: FnMut() -> Uuid> Draft<'a, F> {
         color: Option<Choice>,
     ) -> Result<(), EditError> {
         self.update(id, |component| component.color = color)
+    }
+
+    /// Troca o tipo por uma variação. Os fios dos terminais que correspondem seguem para o terminal
+    /// novo, e os dos que não têm correspondente são desligados.
+    pub(super) fn retype(&mut self, id: &ComponentId, kind: &TypeKey) -> Result<(), EditError> {
+        let old = self.component(id)?.clone();
+        let pairs =
+            correspondence(&old.kind, kind).ok_or_else(|| EditError::NotAVariation(id.clone()))?;
+        let moved = |name: &str| pairs.iter().find(|(from, _)| *from == name).map(|(_, to)| *to);
+        // Primeiro solta o que não tem para onde ir, com o tipo antigo ainda no lugar.
+        for name in terminals(&old).map(|(name, _)| name) {
+            if moved(name).is_none() {
+                self.disconnect(id, &TerminalKey::try_from(name)?)?;
+            }
+        }
+        let attached: Vec<_> = self
+            .wires
+            .iter()
+            .filter(|(_, wire)| wire.ends().iter().any(|end| owns(end, id)))
+            .map(|(wire_id, wire)| Ok((wire_id.clone(), wire.clone(), self.line(wire)?)))
+            .collect::<Result<_, EditError>>()?;
+        let renamed = |terminal: &TerminalKey| {
+            moved(terminal.as_str()).and_then(|name| TerminalKey::try_from(name).ok())
+        };
+        let colors = find(kind).map_or(&[][..], |definition| definition.role.colors());
+        self.update(id, |component| {
+            component.kind = kind.clone();
+            // O que o tipo novo não admite volta ao padrão.
+            if component.color.as_ref().is_some_and(|color| !colors.contains(&color.as_str())) {
+                component.color = None;
+            }
+            component.numbers = std::mem::take(&mut component.numbers)
+                .into_iter()
+                .filter_map(|(terminal, number)| Some((renamed(&terminal)?, number)))
+                .collect();
+        })?;
+        for (wire_id, wire, line) in attached {
+            let rename = |end: Endpoint| match end {
+                Endpoint::Terminal(owner, terminal) if owner == *id => {
+                    renamed(&terminal).map(|terminal| Endpoint::Terminal(owner, terminal))
+                }
+                other @ (Endpoint::Terminal(..) | Endpoint::Junction(_)) => Some(other),
+            };
+            let (Some(from), Some(to)) = (rename(wire.from.clone()), rename(wire.to.clone()))
+            else {
+                continue;
+            };
+            let wire = Wire { from, to, ..wire };
+            let line = reroute(&line, self.position(&wire.from)?, self.position(&wire.to)?);
+            self.wires.set(wire_id, Wire { points: inner(&line)?, ..wire });
+        }
+        Ok(())
     }
 
     /// Troca o número de exibição de um terminal. `None` o devolve ao nome do catálogo.
@@ -438,6 +490,11 @@ impl<'a, F: FnMut() -> Uuid> Draft<'a, F> {
             None => Ok(()),
         }
     }
+}
+
+/// Se a ponta é um terminal do componente.
+fn owns(end: &Endpoint, id: &ComponentId) -> bool {
+    matches!(end, Endpoint::Terminal(owner, _) if owner == id)
 }
 
 fn touches(wire: &Wire, selection: &Selection) -> bool {

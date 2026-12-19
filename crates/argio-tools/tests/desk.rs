@@ -934,3 +934,42 @@ fn ca_79_terminal_numbers_should_be_set_reported_and_cleared_by_the_tools() {
         "unknown_terminal"
     );
 }
+
+#[test]
+fn ca_80_the_tools_should_swap_a_variation_and_refuse_what_is_not_one() {
+    let folder = Folder::new();
+    let mut desk = folder.desk(true);
+    edit(
+        &mut desk,
+        json!([
+            insert("source.dc2", "G1"),
+            insert("button.momentary.no", "S1"),
+            insert("coil.relay", "K1"),
+            connect("G1.+", "S1.1"),
+            connect("S1.2", "K1.A1"),
+            connect("K1.A2", "G1.-"),
+            json!({ "op": "retype", "component": "S1", "to": "button.momentary.nc" }),
+        ]),
+    );
+    let described = call(&mut desk, "describe", json!({}));
+    let components = described["components"].as_array().unwrap();
+    let s1 = components.iter().find(|component| component["label"] == "S1").unwrap();
+    assert_eq!(s1["type"], "button.momentary.nc", "{described}");
+    assert_eq!(described["nets"].as_array().map(Vec::len), Some(3), "{described}");
+    let version = version(&mut desk);
+    for to in ["contact.aux.nc", "coil.relay", "nonexistent"] {
+        let swap = json!([{ "op": "retype", "component": "S1", "to": to }]);
+        let request = json!({ "version": version, "operations": swap });
+        assert_eq!(refusal(&mut desk, "edit", request), "not_a_variation", "{to}");
+    }
+    // O catálogo diz o que cada tipo troca.
+    let catalog = call(&mut desk, "catalog", json!({}));
+    let kinds = catalog["types"].as_array().or_else(|| catalog.as_array()).unwrap();
+    let kind = kinds.iter().find(|kind| kind["type"] == "button.momentary.nc").unwrap();
+    assert_eq!(
+        kind["variations"]["contact"],
+        json!(["button.momentary.no", "button.momentary.no_nc", "button.momentary.co"])
+    );
+    let coil = kinds.iter().find(|kind| kind["type"] == "coil.relay").unwrap();
+    assert!(coil.get("variations").is_none());
+}

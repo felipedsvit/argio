@@ -2519,3 +2519,156 @@ fn ca_79_a_number_for_a_terminal_the_type_does_not_have_should_be_refused() {
     assert!(refused.is_err());
     assert!(editor.document().document().components()[&cid("k1")].numbers.is_empty());
 }
+
+fn retype(
+    editor: &mut Editor<impl FnMut() -> Uuid>,
+    id: &str,
+    kind: &str,
+) -> Result<(), EditError> {
+    editor.edit(&Edit::Retype { id: cid(id), kind: kind.into() }).map(|_| ())
+}
+
+/// Um editor com o desenho espalhado, porque os fixtures põem tudo na mesma posição.
+fn spread(document: CheckedDocument) -> Editor<impl FnMut() -> Uuid> {
+    let mut editor = editor(document);
+    let all = Selection {
+        components: editor.document().document().components().keys().cloned().collect(),
+        wires: editor.document().document().wires().keys().cloned().collect(),
+        ..Selection::default()
+    };
+    editor.edit(&Edit::Arrange(all)).unwrap();
+    editor
+}
+
+fn wired(editor: &Editor<impl FnMut() -> Uuid>) -> usize {
+    editor.document().document().wires().len()
+}
+
+#[test]
+fn ca_80_swapping_open_for_closed_should_keep_the_wires_and_change_the_behaviour() {
+    let document = schematic(
+        &[SOURCE, ("s1", PUSH, ""), ("k1", COIL, "")],
+        &["v.+ s1.1", "s1.2 k1.A1", "k1.A2 v.-"],
+    );
+    assert_eq!(started(&document), "");
+    let mut editor = spread(document);
+    let before = editor.document().document().clone();
+    retype(&mut editor, "s1", "button.momentary.nc").unwrap();
+    let swapped = editor.document().as_ref().clone();
+    let s1 = &swapped.document().components()[&cid("s1")];
+    assert_eq!(s1.kind.as_str(), "button.momentary.nc");
+    assert_eq!(s1.label.as_str(), "s1");
+    assert_eq!(swapped.document().wires().len(), 3);
+    assert_eq!(started(&swapped), "k1");
+    // Uma etapa só: desfazer devolve o documento, e refazer, a troca.
+    assert!(editor.undo().unwrap());
+    assert_eq!(editor.document().document(), &before);
+    assert!(editor.redo().unwrap());
+    assert_eq!(
+        editor.document().document().components()[&cid("s1")].kind.as_str(),
+        "button.momentary.nc"
+    );
+}
+
+#[test]
+fn ca_80_a_swap_should_remove_the_wires_of_a_terminal_the_new_type_lacks_and_undo_in_one_step() {
+    let document = schematic(
+        &[SOURCE, ("s1", "button.momentary.no_nc", ""), ("k1", COIL, "")],
+        &["v.+ s1.13", "s1.14 k1.A1", "k1.A2 v.-", "s1.21 k1.A1"],
+    );
+    let before = document.document().clone();
+    let mut editor = editor(document);
+    editor
+        .edit(&Edit::Number {
+            id: cid("s1"),
+            terminal: "13".try_into().unwrap(),
+            number: Some(designation("A")),
+        })
+        .unwrap();
+    let numbered = editor.document().document().clone();
+    retype(&mut editor, "s1", "button.momentary.nc").unwrap();
+    let swapped = editor.document().document();
+    // O par fechado (21, 22) passa a ser (1, 2). O par aberto não existe e perde os fios.
+    let ends: BTreeSet<_> = swapped.wires().values().flat_map(|wire| wire.ends()).collect();
+    let on_s1 =
+        |name: &str| ends.contains(&Endpoint::Terminal(cid("s1"), name.try_into().unwrap()));
+    assert!(on_s1("1") && !on_s1("2"), "{ends:?}");
+    assert!(!on_s1("13") && !on_s1("14") && !on_s1("21"));
+    assert_eq!(swapped.wires().len(), 2);
+    // O número de um terminal que sumiu some com ele.
+    assert!(swapped.components()[&cid("s1")].numbers.is_empty());
+    assert!(editor.undo().unwrap());
+    assert_eq!(editor.document().document(), &numbered);
+    assert!(editor.undo().unwrap());
+    assert_eq!(editor.document().document(), &before);
+    assert_eq!(wired(&editor), 4);
+}
+
+#[test]
+fn ca_80_a_swap_should_keep_the_coil_link_and_follow_the_numbers_of_the_terminals() {
+    let document = schematic(
+        &[SOURCE, ("s1", PUSH, ""), ("k1", COIL, ""), ("c1", NO, "k1"), ("k2", COIL, "")],
+        &["v.+ s1.1", "s1.2 k1.A1", "k1.A2 v.-", "v.+ c1.1", "c1.2 k2.A1", "k2.A2 v.-"],
+    );
+    let mut editor = spread(document);
+    editor
+        .edit(&Edit::Number {
+            id: cid("c1"),
+            terminal: "1".try_into().unwrap(),
+            number: Some(designation("13")),
+        })
+        .unwrap();
+    retype(&mut editor, "c1", "contact.aux.nc").unwrap();
+    let c1 = &editor.document().document().components()[&cid("c1")];
+    assert_eq!(c1.coil, Some(cid("k1")));
+    assert_eq!(c1.numbers.get(&"1".try_into().unwrap()), Some(&designation("13")));
+    // Sem a bobina acionada, o contato NF fecha: k2 acende e a simulação confere o vínculo.
+    assert_eq!(started(editor.document()), "k2");
+    retype(&mut editor, "c1", "contact.aux.co").unwrap();
+    let c1 = &editor.document().document().components()[&cid("c1")];
+    assert_eq!(c1.coil, Some(cid("k1")));
+    assert_eq!(wired(&editor), 6);
+}
+
+#[test]
+fn ca_80_sensors_should_swap_the_output_and_lose_only_the_blue_wire_with_two_wires() {
+    let document = schematic(
+        &[SOURCE, ("b1", "detector.inductive.npn.no", ""), ("k1", COIL, "")],
+        &["v.+ b1.BN", "b1.BK k1.A1", "k1.A2 v.-", "b1.BU v.-"],
+    );
+    let mut editor = spread(document);
+    let start = wired(&editor);
+    retype(&mut editor, "b1", "detector.inductive.pnp.no").unwrap();
+    assert_eq!(wired(&editor), start);
+    retype(&mut editor, "b1", "detector.inductive.2w.no").unwrap();
+    // O fio de BU, que a rede não precisa, sai, e a rede de `v.-` continua ligada ao resto.
+    assert!(wired(&editor) < start);
+    let wires = editor.document().document().wires();
+    let ends: BTreeSet<_> = wires.values().flat_map(|wire| wire.ends()).collect();
+    let on_b1 =
+        |name: &str| ends.contains(&Endpoint::Terminal(cid("b1"), name.try_into().unwrap()));
+    assert!(on_b1("1") && on_b1("2"));
+    let nets = argio_app::editor::connections(editor.document().document());
+    let net = nets.iter().find(|net| net.contains(&(cid("k1"), "A2".try_into().unwrap())));
+    assert!(net.is_some_and(|net| net.contains(&(cid("v"), "-".try_into().unwrap()))));
+}
+
+#[test]
+fn ca_80_a_swap_that_is_not_a_variation_should_be_refused_and_change_nothing() {
+    let document = schematic(
+        &[SOURCE, ("s1", PUSH, ""), ("k1", COIL, "")],
+        &["v.+ s1.1", "s1.2 k1.A1", "k1.A2 v.-"],
+    );
+    let mut editor = spread(document);
+    let before = editor.document().document().clone();
+    let undo_before = editor.can_undo();
+    for kind in
+        ["contact.aux.nc", "coil.relay", "button.momentary.no", "nonexistent", "protection.mcb.i"]
+    {
+        let refused = retype(&mut editor, "s1", kind);
+        assert!(matches!(refused, Err(EditError::NotAVariation(_))), "{kind}: {refused:?}");
+    }
+    assert!(retype(&mut editor, "zz", "button.momentary.nc").is_err());
+    assert_eq!(editor.can_undo(), undo_before);
+    assert_eq!(editor.document().document(), &before);
+}

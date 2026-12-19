@@ -2,6 +2,7 @@
 
 mod checked;
 mod definitions;
+mod variants;
 
 pub use checked::{CatalogError, ChangeError, CheckedDocument, check};
 pub use definitions::{
@@ -9,3 +10,4 @@ pub use definitions::{
     MotorKind, NEUTRAL, Path, Pin, Polarity, SIREN, ThroughSymbol, Timing, body, definitions, find,
     reach, terminals,
 };
+pub use variants::{Axis, Choice as Variant, Variation, correspondence, variations};

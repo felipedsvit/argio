@@ -11,7 +11,7 @@ pub trait Text {
 impl Text for Vec<Kind> {
     fn text(&self) -> String {
         let mut out = String::new();
-        for Kind { key, role, terminals, rest, colors, internal_connections } in self {
+        for Kind { key, role, terminals, rest, colors, internal_connections, variations } in self {
             let rest = rest.map(|rest| format!("  {rest} at rest")).unwrap_or_default();
             let colors = if colors.is_empty() {
                 String::new()
@@ -20,7 +20,16 @@ impl Text for Vec<Kind> {
             };
             let terminals = terminals.join(", ");
             let internal = connections(internal_connections);
-            line(&mut out, format_args!("{key:<22} {role:<8} {terminals}{rest}{colors}{internal}"));
+            let swaps = if variations.is_empty() {
+                String::new()
+            } else {
+                let axes: Vec<_> = variations.keys().copied().collect();
+                format!("  swaps {}", axes.join(", "))
+            };
+            line(
+                &mut out,
+                format_args!("{key:<22} {role:<8} {terminals}{rest}{colors}{swaps}{internal}"),
+            );
         }
         out
     }

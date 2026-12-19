@@ -259,6 +259,13 @@ impl Screen {
         self.harness.run();
     }
 
+    /// Abre uma das listas de escolhas do painel de propriedades, pelo nome.
+    fn open_named_choice(&mut self, name: &str) {
+        let role = eframe::egui::accesskit::Role::ComboBox;
+        self.harness.get_by_role_and_label(role, name).click();
+        self.harness.run();
+    }
+
     /// Abre a lista de escolhas do painel de propriedades, que tem só uma.
     fn open_choice(&mut self) {
         self.harness.get_by_role(eframe::egui::accesskit::Role::ComboBox).click();
@@ -401,8 +408,7 @@ fn ca_01_reference_exercise_should_be_built_with_the_mouse() {
 
     let contact = screen.symbol("C1");
     screen.click(contact);
-    screen.harness.get_by_role(eframe::egui::accesskit::Role::ComboBox).click();
-    screen.harness.run();
+    screen.open_named_choice("Bobina");
     screen.press("K1");
     screen.key(Modifiers::NONE, Key::F5);
     assert_eq!(screen.active(), labels(&[]));
@@ -1482,4 +1488,29 @@ fn ca_79_a_terminal_number_should_be_typed_in_the_properties_and_undone() {
     assert!(screen.pending());
     screen.key(COMMAND, Key::Z);
     assert_eq!(screen.document(), &before);
+}
+
+#[test]
+fn ca_80_the_properties_should_swap_a_contact_for_its_variation_and_undo() {
+    let mut screen = Screen::seal();
+    let before = screen.document().clone();
+    assert_eq!(screen.find("S1").kind.as_str(), "button.momentary.no");
+    let button = screen.symbol("S1");
+    screen.click(button);
+    screen.open_named_choice("Contato");
+    screen.press("NF, normalmente fechado");
+    assert_eq!(screen.find("S1").kind.as_str(), "button.momentary.nc");
+    // Os fios seguem: o desenho tem as mesmas ligações.
+    assert_eq!(screen.document().wires().len(), before.wires().len());
+    assert!(screen.pending());
+    screen.press("Simular");
+    assert_eq!(screen.active(), labels(&["H1", "K1"]));
+    screen.press("Parar");
+    screen.key(COMMAND, Key::Z);
+    assert_eq!(screen.document(), &before);
+    // Um componente sem variações não oferece a escolha.
+    let lamp = screen.symbol("H1");
+    screen.click(lamp);
+    let role = eframe::egui::accesskit::Role::ComboBox;
+    assert!(screen.harness.query_by_role_and_label(role, "Contato").is_none());
 }

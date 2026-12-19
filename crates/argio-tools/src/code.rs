@@ -85,6 +85,8 @@ codes! {
     // Edição
     /// Outro componente já tem o rótulo.
     LabelInUse = "label_in_use", "O componente que tem o rótulo";
+    /// O tipo pedido não é uma variação do componente, como o contato NF no lugar de um botão.
+    NotAVariation = "not_a_variation", "";
     /// O rótulo está vazio, é longo demais ou tem caracteres não permitidos.
     InvalidLabel = "invalid_label", "";
     /// O número de um terminal está vazio, passa de 8 caracteres ou tem caracteres não permitidos.

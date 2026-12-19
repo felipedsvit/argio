@@ -38,6 +38,7 @@ Os registros abaixo propõem uma arquitetura para essa primeira versão. O repos
 | [024](#adr-024--motores-de-várias-velocidades-e-de-rotor-bobinado) | Motores de várias velocidades e de rotor bobinado | Proposta |
 | [025](#adr-025--motores-de-passo) | Motores de passo | Proposta |
 | [026](#adr-026--número-de-exibição-dos-terminais) | Número de exibição dos terminais | Proposta |
+| [027](#adr-027--variações-de-um-componente) | Variações de um componente | Proposta |
 
 Uma ADR aceita não muda de conteúdo: uma nova a substitui e as duas passam a se referenciar. Correções de texto são permitidas.
 
@@ -859,3 +860,16 @@ O formato sobe para a versão 10, com `on_ms` e `off_ms` em `params` da bobina. 
 - **Fora do modelo** — Numerar automaticamente, aviso de números repetidos no mesmo componente e o número no rótulo de um contato (`K1.13`).
 
 **Verificação** — [CA-79](PRD.md#cenários-de-aceite) cobre a edição, o desfazer, a recusa de um terminal que o tipo não tem e a simulação sem mudança. As ferramentas são conferidas em `argio-tools/tests/desk.rs` e a janela em `argio-desktop/src/tests.rs`.
+
+## ADR-027 — Variações de um componente
+
+**Proposta** — Hoje cada variação de uma peça é um tipo próprio do catálogo: o contato NA e o NF, o sensor NPN e o PNP, o disjuntor de um e de três polos. O painel de propriedades passa a trocar o tipo do componente selecionado por uma variação dele, sem apagar e refazer o desenho (issue #17). Nada muda no formato `.aio`: o tipo continua sendo a chave gravada, e as chaves de hoje seguem válidas.
+
+- **Aspectos** — `argio_catalog::variations` deriva da chave do tipo três aspectos, e só vale o que o catálogo tem: o arranjo dos contatos (`no`, `nc`, `no_nc`, `co`), a saída de um sensor (`2w`, `npn`, `pnp`) e os polos de um dispositivo multipolar (`i`, `ii`, `iii`, `iiii`, `in`, `iiin`). Um tipo troca dentro da família e do mesmo papel: um contato continua contato, e um botão continua botão. O sensor tem dois aspectos, trocados um por vez.
+- **Correspondência** — `argio_catalog::correspondence(de, para)` diz para onde vai cada terminal. Mesmo nome nos dois tipos segue o nome (sensores e polos). Os contatos de nomes diferentes casam por tipo: o par aberto com o aberto e o fechado com o fechado (`13`/`14` com `1`/`2`, `11`/`14` do comutado), e o que sobra casa na ordem. Um sensor de dois fios liga `1` a `BN` e `2` a `BK`, e o `BU` só existe nos de três fios. Cada terminal recebe no máximo um fio. Um teste percorre todas as trocas que o catálogo oferece e confere que há correspondência, que ela é injetora, que só usa terminais dos dois tipos e que a volta existe.
+- **Edição** — `Edit::Retype` troca o tipo em uma etapa do histórico. Mantém posição, rotação, rótulo, vínculo com a bobina, cor admitida pelo tipo novo e os números dos terminais que seguem. Os fios dos terminais com correspondente vão para o terminal novo e são retraçados. Os dos terminais sem correspondente são desligados, como em `Disconnect`: o resto da rede continua ligado entre si. Desfazer restaura tudo. Um tipo que não é variação do atual é recusado como `not_a_variation`, sem mudar nada.
+- **Decisão sobre fios que perdem o terminal** — O fio é apagado e a janela avisa, e não a troca recusada: quem escolhe 2 fios em um sensor de 3 fios já sabe que o terminal `BU` some, e desfazer devolve o fio. A operação das ferramentas não tem aviso e usa a mesma regra.
+- **Ferramentas** — A operação `retype` recebe o rótulo e o tipo novo. O `catalog` traz, em `variations`, os tipos em que cada um troca, por aspecto.
+- **Janela** — Um campo por aspecto no painel de propriedades, com o nome do aspecto e a opção atual, alcançável pelo teclado. O painel passou a rolar, e cada campo segue o foco. A paleta continua com todos os tipos: reduzi-la a uma entrada por família é uma mudança de projeto da janela, à parte.
+
+**Verificação** — [CA-80](PRD.md#cenários-de-aceite) cobre a troca que mantém fios e vínculo, a que desliga fios, a dos sensores, a recusa e o desfazer. As ferramentas ficam em `argio-tools/tests/desk.rs`, a regra de correspondência em `argio-catalog/src/variants.rs` e a janela em `argio-desktop/src/tests.rs`.

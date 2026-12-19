@@ -2,7 +2,8 @@ use crate::Problem;
 use crate::reference::{self, Names};
 use argio_app::editor::connections;
 use argio_app::model::{
-    CheckedDocument, ComponentId, ContactState, ElectricalRole, Endpoint, Path, definitions, find,
+    CheckedDocument, ComponentId, ContactState, ElectricalRole, Endpoint, Path, TypeKey,
+    definitions, find, variations,
 };
 use argio_app::{Action, ActionError, Connection, Fault, Project, Simulation, Speed, Spin};
 use serde::Serialize;
@@ -31,6 +32,10 @@ pub struct Kind {
     /// Pares de terminais ligados dentro do componente, um por via permanente.
     #[serde(skip_serializing_if = "slice_is_empty")]
     pub internal_connections: &'static [[&'static str; 2]],
+    /// Os tipos em que a operação `retype` troca este, por aspecto: `contact`, `output` ou
+    /// `poles`. Ausente se o tipo não tem variações.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub variations: BTreeMap<&'static str, Vec<&'static str>>,
 }
 
 fn slice_is_empty<T>(slice: &&[T]) -> bool {
@@ -74,7 +79,22 @@ pub fn catalog() -> Vec<Kind> {
             let terminals = definition.role.terminals().collect();
             let colors = definition.role.colors().to_vec();
             let internal_connections = definition.role.internal_connections();
-            Kind { key: definition.key, role, terminals, rest, colors, internal_connections }
+            let variations = variations(&TypeKey::from(definition.key))
+                .into_iter()
+                .map(|variation| {
+                    let others = variation.options.iter().map(|choice| choice.kind);
+                    (variation.axis.name(), others.filter(|key| *key != definition.key).collect())
+                })
+                .collect();
+            Kind {
+                key: definition.key,
+                role,
+                terminals,
+                rest,
+                colors,
+                internal_connections,
+                variations,
+            }
         })
         .collect()
 }

@@ -225,6 +225,11 @@ impl Problem {
                 Self::new(Code::LabelInUse, "another component already has this label")
                     .about(document, [id])
             }
+            EditError::NotAVariation(id) => Self::new(
+                Code::NotAVariation,
+                "this type is not a variation of the component; see the catalog",
+            )
+            .about(document, [id]),
             EditError::SameEnd => Self::new(Code::SameEnd, "a wire needs two different ends"),
             EditError::OnTerminal(id) => {
                 Self::new(Code::OnTerminal, "there is a terminal at this point")

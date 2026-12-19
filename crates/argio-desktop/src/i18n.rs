@@ -176,6 +176,12 @@ macro_rules! messages {
                     all.insert(format!("color.{color}.mark"), vec![]);
                 }
             }
+            for axis in argio_app::model::Axis::ALL {
+                all.insert(format!("variation.{}", axis.name()), vec![]);
+                for option in axis.options() {
+                    all.insert(format!("option.{option}"), vec![]);
+                }
+            }
             for conductor in argio_app::model::CONDUCTORS {
                 all.insert(format!("conductor.{conductor}"), vec![]);
                 all.insert(format!("conductor.{conductor}.mark"), vec![]);
@@ -197,7 +203,7 @@ messages! {
         save_package saving_package package_manual
         menu_file new_project open save save_as quit
         menu_edit undo redo rotate remove reroute arrange_selection arrange_all
-        menu_assistant menu_preferences menu_language follow_system show_numbers terminals_title
+        menu_assistant menu_preferences menu_language follow_system show_numbers terminals_title variation_wires_removed
         show_all simulate stop simulating
         components wire junction properties nothing_selected label coil no_coil color conductor default_color plain_wire
         unlinked energized lit locked
@@ -276,6 +282,16 @@ impl Texts {
     /// Sigla de uma cor, que acompanha o desenho para a cor não ser a única diferença.
     pub fn color_mark(self, key: &str) -> &'static str {
         self.find(&format!("color.{key}.mark"))
+    }
+
+    /// Nome do aspecto em que um componente pode ser trocado, como o contato ou os polos.
+    pub fn variation_name(self, axis: &str) -> &'static str {
+        self.find(&format!("variation.{axis}"))
+    }
+
+    /// Nome de uma opção de um aspecto, como `NA` ou `3 polos`.
+    pub fn option_name(self, option: &str) -> &'static str {
+        self.find(&format!("option.{option}"))
     }
 
     /// Nome de um tipo de condutor.
