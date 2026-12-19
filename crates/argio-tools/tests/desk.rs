@@ -848,3 +848,44 @@ fn ca_73_ca_74_ca_75_motor_speeds_and_faults_should_be_reported_by_the_tools() {
     );
     assert_eq!(result["warnings"][0]["code"], "motor_fault", "{result}");
 }
+
+#[test]
+fn ca_76_ca_77_stepper_positions_should_be_reported_by_the_tools() {
+    let folder = Folder::new();
+    let mut desk = folder.desk(true);
+    edit(
+        &mut desk,
+        json!([
+            insert("source.dc2", "V1"),
+            insert("motor.stepper.unipolar", "M1"),
+            insert("button.momentary.no", "S1"),
+            insert("button.momentary.no", "S2"),
+            insert("button.momentary.no", "S3"),
+            insert("button.momentary.no", "S4"),
+            connect("V1.+", "M1.AC"),
+            connect("V1.+", "M1.BC"),
+            connect("V1.-", "S1.1"),
+            connect("V1.-", "S2.1"),
+            connect("V1.-", "S3.1"),
+            connect("V1.-", "S4.1"),
+            connect("S1.2", "M1.A1"),
+            connect("S2.2", "M1.B1"),
+            connect("S3.2", "M1.A2"),
+            connect("S4.2", "M1.B2"),
+        ]),
+    );
+    let result = call(&mut desk, "simulate", json!({ "events": [["S1"], ["S2"], ["S3"], ["S2"]] }));
+    let states = &result["states"];
+    assert_eq!(states[0]["positions"], json!({ "M1": 0 }), "{result}");
+    assert_eq!(states[1]["positions"], json!({ "M1": 0 }), "{result}");
+    assert_eq!(states[2]["positions"], json!({ "M1": 2 }), "{result}");
+    assert_eq!(states[2]["running"]["M1"], json!({ "turning": "right" }), "{result}");
+    assert_eq!(states[3]["positions"], json!({ "M1": 4 }), "{result}");
+    // De `A2` de volta para `B1`: um passo atrás na sequência, para a esquerda.
+    assert_eq!(states[4]["positions"], json!({ "M1": 2 }), "{result}");
+    assert_eq!(states[4]["running"]["M1"], json!({ "turning": "left" }), "{result}");
+    // Quem não deu passo nesse estado não aparece em `running`, mas a posição fica.
+    let rest = call(&mut desk, "simulate", json!({ "events": [["S1"], []] }));
+    assert!(rest["states"][2]["running"].is_null(), "{rest}");
+    assert_eq!(rest["states"][2]["positions"], json!({ "M1": 0 }), "{rest}");
+}

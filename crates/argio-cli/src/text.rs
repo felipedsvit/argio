@@ -126,6 +126,9 @@ impl Text for Simulated {
             for (label, count) in &state.counts {
                 line(&mut out, format_args!("   {:<10} {label} = {count}", "counts"));
             }
+            for (label, position) in &state.positions {
+                line(&mut out, format_args!("   {:<10} {label} = {position}", "positions"));
+            }
         }
         problems(&mut out, "error", &self.problems);
         problems(&mut out, "warning", &self.warnings);

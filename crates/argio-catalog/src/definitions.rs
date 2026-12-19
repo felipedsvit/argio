@@ -188,9 +188,21 @@ pub enum MotorKind {
     /// Trifásico ligado como monofásico, com capacitor interno: `U1` e `V1` na alimentação, e `W1`
     /// em um dos dois, que escolhe o sentido.
     ThreeAsSingle,
+    /// De passo bipolar: duas bobinas, `A+`, `A-` e `B+`, `B-`. A polaridade em cada uma dá o
+    /// sentido do campo.
+    StepperBipolar,
+    /// De passo unipolar: duas bobinas com derivação central, `A1`, `A2` e `AC`, `B1`, `B2` e
+    /// `BC`. Cada metade energizada dá um sentido ao campo.
+    StepperUnipolar,
 }
 
 impl MotorKind {
+    /// Se o motor se move por passos, em vez de girar.
+    #[must_use]
+    pub fn steps(self) -> bool {
+        matches!(self, Self::StepperBipolar | Self::StepperUnipolar)
+    }
+
     /// Se o motor é de corrente alternada. Os de corrente contínua não se misturam com ela.
     #[must_use]
     pub fn alternating(self) -> bool {
@@ -202,7 +214,10 @@ impl MotorKind {
             | Self::Dahlander
             | Self::WoundRotor
             | Self::ThreeAsSingle => true,
-            Self::DirectPermanent | Self::DirectSeparate => false,
+            Self::DirectPermanent
+            | Self::DirectSeparate
+            | Self::StepperBipolar
+            | Self::StepperUnipolar => false,
         }
     }
 }
@@ -803,6 +818,18 @@ const MOTOR_WOUND_ROTOR: &[Pin] = &[
     column!("M", 2, 2),
     column!("PE", 3, 0),
 ];
+/// Passo bipolar: a bobina `A` na esquerda e a `B` na direita, com o positivo em cima.
+const STEPPER_BIPOLAR: &[Pin] =
+    &[column!("A+", -1, -2), column!("A-", -1, 2), column!("B+", 1, -2), column!("B-", 1, 2)];
+/// Passo unipolar: as extremidades em cima e embaixo, e a derivação central de cada bobina fora.
+const STEPPER_UNIPOLAR: &[Pin] = &[
+    column!("A1", -1, -2),
+    column!("A2", -1, 2),
+    column!("AC", -3, 0),
+    column!("B1", 1, -2),
+    column!("B2", 1, 2),
+    column!("BC", 3, 0),
+];
 const MOTOR_DC_PM: &[Pin] = &[column!("A1", -1, -2), column!("A2", 1, -2)];
 const MOTOR_DC_SEPARATE: &[Pin] =
     &[column!("A1", -1, -2), column!("A2", 1, -2), column!("F1", -1, 2), column!("F2", 1, 2)];
@@ -827,7 +854,7 @@ pub const BATTERY: &str = "source.battery";
 /// Chave da sirene, que tem símbolo diferente do da cigarra.
 pub const SIREN: &str = "signal.siren";
 
-static DEFINITIONS: [Definition; 157] = [
+static DEFINITIONS: [Definition; 159] = [
     Definition { key: "source.dc2", role: ElectricalRole::Source { positive: "+", negative: "-" } },
     Definition {
         key: "contact.aux.no",
@@ -1435,6 +1462,14 @@ static DEFINITIONS: [Definition; 157] = [
     Definition {
         key: "motor.ac.wound_rotor",
         role: ElectricalRole::Motor { pins: MOTOR_WOUND_ROTOR, kind: MotorKind::WoundRotor },
+    },
+    Definition {
+        key: "motor.stepper.bipolar",
+        role: ElectricalRole::Motor { pins: STEPPER_BIPOLAR, kind: MotorKind::StepperBipolar },
+    },
+    Definition {
+        key: "motor.stepper.unipolar",
+        role: ElectricalRole::Motor { pins: STEPPER_UNIPOLAR, kind: MotorKind::StepperUnipolar },
     },
     Definition {
         key: "motor.dc.pm",

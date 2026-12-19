@@ -91,6 +91,9 @@ Temporizadores, motores, proteções, eletrônica de potência, lógica program�
 | RF-34 | Escolher a velocidade de um motor de duas velocidades | Em um motor de enrolamentos separados, a baixa velocidade vem de `1U`, `1V`, `1W` e a alta de `2U`, `2V`, `2W`, com o sentido pela ordem das fases. Os dois enrolamentos alimentados juntos deixam o motor parado com defeito. No Dahlander, a alta exige o outro enrolamento ligado entre si. A velocidade aparece no relatório, no desenho e no leitor de tela. |
 | RF-35 | Fechar o rotor de um motor de rotor bobinado | O motor gira com o estator alimentado e o rotor fechado, em velocidade alta com o rotor em curto e baixa com ele fechado por resistores. Rotor aberto deixa o motor parado com defeito, e um terminal do rotor em condutor vivo é defeito dos enrolamentos. |
 | RF-36 | Ligar um trifásico como monofásico | O motor trifásico ligado a dois condutores, com `W1` em um deles, gira com o capacitor interno, e `W1` em um ou outro condutor escolhe o sentido. `W1` em outro lugar deixa o motor parado com defeito. |
+| RF-37 | Mover um motor de passo bipolar pelas bobinas | O motor de passo bipolar tem duas bobinas, e a polaridade em cada uma dá o sentido do campo. A cada estado estável, o rotor acompanha a direção do campo pelo caminho mais curto, e a posição, em meios-passos, aparece no relatório, no desenho e no leitor de tela. Um campo que inverte de uma vez não move o rotor. |
+| RF-38 | Mover um motor de passo unipolar pelas metades das bobinas | No unipolar, cada metade energizada dá um sentido ao campo da sua bobina, e as duas metades juntas se anulam. O resto segue o bipolar. |
+| RF-39 | Manter o motor de passo como carga de corrente contínua | Os motores de passo não se misturam com corrente alternada, e uma bobina em série com outra carga é carga em série. |
 
 ## Linha de comando e assistentes de IA
 
@@ -269,6 +272,9 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | CA-73 | Ligar um motor de duas velocidades e um Dahlander em cada enrolamento, com as fases trocadas, com os dois enrolamentos alimentados, com fase faltando ou repetida, e escolher a velocidade por duas contatoras. | A baixa e a alta velocidade seguem o enrolamento alimentado, com o sentido pela ordem das fases. Os dois enrolamentos alimentados dão `both_windings`, sem encerrar a simulação. Fase faltando ou repetida segue o trifásico. No Dahlander, a alta com o outro enrolamento solto dá `winding`. A velocidade sai em `running`. |
 | CA-74 | Ligar o rotor bobinado em curto, por resistores trifásicos, aberto e em um condutor vivo. | Em curto, gira em velocidade alta, e por resistores, em baixa. Aberto, fica parado com `rotor_open`, e em condutor vivo, com `winding`. |
 | CA-75 | Ligar um trifásico como monofásico entre `L` e `N`, com `W1` em cada um, entre duas fases, com os três condutores e com um só. | `W1` no condutor de `U1` gira à direita, e no de `V1`, à esquerda. Com um condutor só dá `repeated_phase`, e com `W1` em um terceiro condutor, `missing_capacitor`. |
+| CA-76 | Ligar um motor de passo bipolar por dois botões comutadores em cada bobina e percorrer a sequência de passos inteiros, meios-passos, a volta, o campo que inverte de uma vez e a ausência de corrente. | A posição sobe dois por passo inteiro e um por meio-passo no sentido da sequência, e desce na volta. O primeiro campo só alinha, o campo oposto não move e a falta de corrente mantém a posição. O giro é o sentido do último passo, e parado quando não houve passo. |
+| CA-77 | Ligar um motor de passo unipolar por um botão em cada metade de bobina, percorrer a sequência em onda, apertar as duas metades de uma bobina e soltar tudo. | A posição avança dois por estado no sentido da sequência. As duas metades de uma bobina se anulam, e sem nenhuma metade o rotor fica. A volta pela sequência recua. |
+| CA-78 | Ligar um motor de passo a uma alimentação de corrente alternada e uma bobina em série com uma lâmpada. | O primeiro caso é recusado como alimentações misturadas, e o segundo para com cargas em série. |
 | CA-61 | Energizar uma bobina com atraso de 1500 ms e um contato temporizado por ela. Apertar S1, esperar, soltar antes do fim do atraso e depois do fim. Repetir com atraso só para desenergizar e com os dois, em NA e em NF. Pedir atraso num tipo que não o aceita e um atraso acima de uma hora. | O contato só muda quando o tempo decorrido alcança o atraso, e soltar antes não muda nada. O atraso de desenergização segura o contato depois de a bobina cair. Sem atraso, o contato é igual ao auxiliar. Um laço temporizado pisca e não trava; sem atraso, oscila e para. O tipo sem atraso é recusado com `delay_not_accepted`, e o atraso acima de uma hora com `invalid_delay`. |
 
 ### Rastreabilidade
@@ -311,6 +317,9 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | RF-34 | CA-73 |
 | RF-35 | CA-74 |
 | RF-36 | CA-75 |
+| RF-37 | CA-76 |
+| RF-38 | CA-77 |
+| RF-39 | CA-78 |
 | Acessibilidade | CA-40 |
 | Desempenho | CA-13, CA-20 |
 | Distribuição | CA-29 |

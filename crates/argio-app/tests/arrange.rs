@@ -479,6 +479,18 @@ fn ca_73_multi_speed_motors_should_be_drawn_readably() {
     assert_readable(editor.document().document());
 }
 
+/// Motores de passo: de quatro a seis terminais, as bobinas dos dois lados.
+#[test]
+fn ca_76_stepper_motors_should_be_drawn_readably() {
+    let wired = ["V1.+ M1.A+ M1.B+ M2.AC M2.BC", "V1.- M1.A- M1.B- M2.A1 M2.A2 M2.B1 M2.B2"];
+    let parts =
+        [("V1", "source.dc2"), ("M1", "motor.stepper.bipolar"), ("M2", "motor.stepper.unipolar")];
+    let wanted: Vec<_> = wired.iter().map(|net| (*net).to_owned()).collect();
+    let editor = build(&parts, &wanted);
+    assert_eq!(nets_of(&editor), expected(&wanted));
+    assert_readable(editor.document().document());
+}
+
 fn nets_of(editor: &Open) -> Nets {
     nets(editor.document().document())
 }

@@ -423,6 +423,17 @@ fn ca_71_ca_72_dc_motors_and_brake_should_be_spoken() {
     assert_eq!(heard.matches("Y1 liberado").count(), 1, "{heard}");
 }
 
+/// O leitor de tela diz a posição dos motores de passo (CA-76 e CA-77).
+#[test]
+fn ca_76_ca_77_stepper_positions_should_be_spoken() {
+    let mut screen = Screen::steppers();
+    screen.press("Simular");
+    let bipolar = about(&screen, "M1, Motor de passo bipolar");
+    assert!(bipolar.starts_with("parado, Posição: 0 meios-passos"), "{bipolar}");
+    let unipolar = about(&screen, "M2, Motor de passo unipolar");
+    assert!(unipolar.starts_with("parado, Posição: 0 meios-passos"), "{unipolar}");
+}
+
 /// O leitor de tela diz a velocidade e o sentido dos motores (CA-73 a CA-75).
 #[test]
 fn ca_73_ca_74_ca_75_speeds_should_be_spoken() {

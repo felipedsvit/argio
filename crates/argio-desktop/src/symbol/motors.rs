@@ -36,6 +36,7 @@ pub(super) fn motor(pen: &Pen<'_>, pins: &[Pin], kind: MotorKind, motion: Motion
             .collect();
         pen.line(&wave);
         let phases: &[(f32, f32)] = match kind {
+            MotorKind::StepperBipolar | MotorKind::StepperUnipolar => &[],
             MotorKind::Single | MotorKind::DirectPermanent | MotorKind::DirectSeparate => {
                 &[(0.35, 0.4), (0.45, 0.35), (0.45, 0.75)]
             }
@@ -49,6 +50,17 @@ pub(super) fn motor(pen: &Pen<'_>, pins: &[Pin], kind: MotorKind, motion: Motion
             }
         };
         pen.line(phases);
+    } else if kind.steps() {
+        // Uma escada: o motor anda por passos.
+        pen.line(&[
+            (-0.5, 0.75),
+            (-0.5, 0.6),
+            (-0.17, 0.6),
+            (-0.17, 0.45),
+            (0.17, 0.45),
+            (0.17, 0.3),
+            (0.5, 0.3),
+        ]);
     } else {
         pen.line(&[(-0.45, 0.45), (0.45, 0.45)]);
         pen.dashed((-0.45, 0.72), (0.45, 0.72));

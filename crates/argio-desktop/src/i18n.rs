@@ -231,7 +231,7 @@ messages! {
         connected_to(names) and_more(count, list) cursor_at(what, x, y)
         permission_to_edit(name) permission_to_save(name) assistant_connected(name)
         elapsed(time)
-        counter_value(count);
+        counter_value(count) steps_at(count);
     counted:
         problems minutes_ago hours_ago days_ago;
 }

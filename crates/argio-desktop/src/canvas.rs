@@ -899,7 +899,9 @@ pub(crate) fn motion_text(motion: Motion, texts: Texts) -> String {
         Speed::Low => texts.speed_low(),
         Speed::High => texts.speed_high(),
     });
-    [Some(spin), speed, connection, fault].into_iter().flatten().collect::<Vec<_>>().join(", ")
+    let steps = motion.steps.map(|found| texts.steps_at(&found.to_string()));
+    let words = [Some(spin), speed, connection, fault].into_iter().flatten().map(str::to_owned);
+    words.chain(steps).collect::<Vec<_>>().join(", ")
 }
 
 fn state_note(

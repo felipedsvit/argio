@@ -65,6 +65,9 @@ pub(crate) struct Motor {
     pub(crate) load: Option<usize>,
     /// A carga do campo, em um motor de excitação independente.
     pub(crate) field: Option<usize>,
+    /// As cargas das bobinas de um motor de passo: as duas bobinas de um bipolar, ou as quatro
+    /// metades de um unipolar, na ordem `A`, `B` ou `A1`, `A2`, `B1`, `B2`.
+    pub(crate) coils: Vec<usize>,
 }
 
 pub(crate) struct Load {
@@ -244,8 +247,36 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
                     loads.push(Load { id: id.clone(), nets, effect: Effect::Spin, part: 1 });
                     loads.len() - 1
                 });
+                let windings: &[[&str; 2]] = match kind {
+                    MotorKind::StepperBipolar => &[["A+", "A-"], ["B+", "B-"]],
+                    MotorKind::StepperUnipolar => {
+                        &[["AC", "A1"], ["AC", "A2"], ["BC", "B1"], ["BC", "B2"]]
+                    }
+                    MotorKind::Single
+                    | MotorKind::Three
+                    | MotorKind::StarDelta
+                    | MotorKind::DirectPermanent
+                    | MotorKind::DirectSeparate
+                    | MotorKind::TwoSpeed
+                    | MotorKind::Dahlander
+                    | MotorKind::WoundRotor
+                    | MotorKind::ThreeAsSingle => &[],
+                };
+                let coils = windings
+                    .iter()
+                    .enumerate()
+                    .map(|(part, names)| {
+                        loads.push(Load {
+                            id: id.clone(),
+                            nets: pair(*names),
+                            effect: Effect::Spin,
+                            part,
+                        });
+                        loads.len() - 1
+                    })
+                    .collect();
                 let nets = role.terminals().map(|t| net_of[&(id, t)]).collect();
-                motors.push(Motor { id: id.clone(), kind, nets, load, field });
+                motors.push(Motor { id: id.clone(), kind, nets, load, field, coils });
             }
             ElectricalRole::Lamp { .. }
             | ElectricalRole::Sounder { .. }

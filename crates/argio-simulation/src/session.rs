@@ -1,6 +1,6 @@
 use crate::compiler::{Circuit, Effect};
 use crate::engine::evaluate;
-use crate::{Halt, Motion};
+use crate::{Halt, Motion, Spin};
 use argio_domain::ComponentId;
 use std::collections::{BTreeSet, HashMap};
 
@@ -35,6 +35,11 @@ pub struct Session {
     counts: Vec<u32>,
     /// Se a entrada de contagem de cada contador estava energizada no último estado estável.
     counting: Vec<bool>,
+    /// A direção do rotor de cada motor de passo, em oitavos de volta, em [`Circuit::motors`].
+    /// Sem bobina energizada, o rotor fica onde está, e a direção guardada continua valendo.
+    fields: Vec<Option<u8>>,
+    /// A posição de cada motor de passo, em meios-passos, em [`Circuit::motors`].
+    steps: Vec<i32>,
 }
 
 impl Session {
@@ -49,6 +54,7 @@ impl Session {
         let timed = vec![Timed { input: false, since: 0, output: false }; circuit.timers.len()];
         let counts = vec![0; circuit.counters.len()];
         let counting = vec![false; circuit.counters.len()];
+        let (fields, steps) = (vec![None; circuit.motors.len()], vec![0; circuit.motors.len()]);
         let session = Self {
             circuit,
             coils,
@@ -61,6 +67,8 @@ impl Session {
             clock: 0,
             counts,
             counting,
+            fields,
+            steps,
         };
         session.settle()
     }
@@ -150,7 +158,11 @@ impl Session {
     /// Os motores e como estão, em ordem de identificador: parados, girando para um lado ou para o
     /// outro, ou com defeito. Um motor monofásico não aparece em [`Self::active`].
     pub fn motors(&self) -> impl Iterator<Item = (&ComponentId, Motion)> {
-        self.circuit.motors.iter().zip(&self.motors).map(|(motor, &motion)| (&motor.id, motion))
+        let motors = self.circuit.motors.iter().zip(&self.motors).zip(&self.steps);
+        motors.map(|((motor, &motion), &steps)| {
+            let steps = motor.kind.steps().then_some(steps);
+            (&motor.id, Motion { steps, ..motion })
+        })
     }
 
     /// Bobinas biestáveis ligadas, em ordem de identificador. Ficam ligadas até o par de desligar
@@ -189,6 +201,7 @@ impl Session {
                 self.motors = next.motors;
                 self.switches = next.switches;
                 self.count();
+                self.step(&next.fields);
                 return Ok(self);
             }
             seen.insert(before, step);
@@ -227,6 +240,35 @@ impl Session {
                 *count = count.saturating_add(1);
             }
             *was_counting = on;
+        }
+    }
+
+    /// Move cada motor de passo para onde o campo passou a apontar, pelo caminho mais curto: de um
+    /// a três oitavos de volta, para os dois lados. Um campo que gira meia volta de uma vez não
+    /// diz para que lado, e o rotor fica. O sentido do último passo vira o giro do motor, até o
+    /// próximo estado estável.
+    fn step(&mut self, fields: &[Option<u8>]) {
+        for (index, &now) in fields.iter().enumerate() {
+            let (Some(now), Some(before)) = (now, self.fields[index]) else {
+                self.fields[index] = now.or(self.fields[index]);
+                continue;
+            };
+            let turn = (now + 8 - before) % 8;
+            let moved = match turn {
+                far @ 1..=3 => i32::from(far),
+                near @ 5..=7 => i32::from(near) - 8,
+                _ => 0,
+            };
+            self.steps[index] += moved;
+            // O rotor acompanha o campo, menos quando ele inverte de uma vez.
+            if turn != 4 {
+                self.fields[index] = Some(now);
+            }
+            self.motors[index].spin = match moved {
+                1.. => Spin::Right,
+                0 => Spin::Stopped,
+                ..=-1 => Spin::Left,
+            };
         }
     }
 

@@ -138,6 +138,15 @@ impl Screen {
         screen
     }
 
+    /// Uma janela com os dois motores de passo.
+    fn steppers() -> Self {
+        let mut screen = Self::empty();
+        let path = screen.path("passos.aio");
+        fs::write(&path, include_str!("../../../fuzz/seeds/aio-v17-steppers.aio")).unwrap();
+        screen.open(path);
+        screen
+    }
+
     /// Uma janela com motores de duas velocidades, Dahlander, rotor bobinado e monofásico.
     fn speeds() -> Self {
         let mut screen = Self::empty();

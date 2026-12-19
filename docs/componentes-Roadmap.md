@@ -10,11 +10,11 @@ Nas linhas `Implementado` e `Parcial`, chave e terminais são os do código ([de
 
 **79 componentes e 200 variações** acompanhados, nas categorias 1 a 11 e 19. As ferramentas de desenho ficam fora.
 
-Situação das variações: **134** `Implementado`, **24** `Parcial`, **0** `Proposto`, **0** `A definir`, **30** `Adiado`. O programa tem **157 tipos**, com de um a dez terminais. Além deles, fios e junções.
+Situação das variações: **136** `Implementado`, **24** `Parcial`, **0** `Proposto`, **0** `A definir`, **28** `Adiado`. O programa tem **159 tipos**, com de um a dez terminais. Além deles, fios e junções.
 
 **Adiadas** — As categorias 12 a 18 não são acompanhadas por enquanto: 12 Lógica, 13 Ladder, 14 GRAFCET, 15 Entrada/Saída e 16 Atuadores pneumáticos (39 componentes e 55 variações no catálogo), e 17 e 18, Símbolos 2D e 3D, que são formas de representar.
 
-Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam. Nas categorias acompanhadas, ficam `Adiado`: diodo, retificador e fontes de alimentação (categoria 1); partida eletrônica, inversor, variadores e controlador de motor de passo (categoria 6); os motores de passo, que sem o controlador não têm o que os comande (categoria 5); todos os relés eletrônicos (categoria 11); o intertravamento, que é mecânico (C04-09); e a bobina de eletroválvula, que só comanda pneumática (C10-04). Continuam contados na tabela.
+Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam. Nas categorias acompanhadas, ficam `Adiado`: diodo, retificador e fontes de alimentação (categoria 1); partida eletrônica, inversor, variadores e controlador de motor de passo (categoria 6); todos os relés eletrônicos (categoria 11); o intertravamento, que é mecânico (C04-09); e a bobina de eletroválvula, que só comanda pneumática (C10-04). Continuam contados na tabela.
 
 | # | Categoria | Componentes | Variações | Implementado | Parcial | Adiado |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -22,7 +22,7 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 | 2 | Fusíveis, Seccionadoras | 3 | 15 | 15 | 0 | 0 |
 | 3 | Disjuntores | 5 | 15 | 15 | 0 | 0 |
 | 4 | Contatores, Interruptores | 3 | 9 | 8 | 0 | 1 |
-| 5 | Motores | 12 | 12 | 10 | 0 | 2 |
+| 5 | Motores | 12 | 12 | 12 | 0 | 0 |
 | 6 | Potência | 8 | 14 | 2 | 1 | 11 |
 | 7 | Contatos | 4 | 16 | 16 | 0 | 0 |
 | 8 | Acionamentos | 5 | 20 | 20 | 0 | 0 |
@@ -65,7 +65,7 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 | Tipo de condutor | `Wire::conductor` | não | cor do traço e sigla sobre o fio |
 | Rótulo, posição, rotação | `Component` | não | sim |
 
-Não há parâmetro elétrico (tensão, corrente). `params`, no [formato v16](formato/aio-v16.schema.json), tem a cor e, na bobina temporizadora, os atrasos `on_ms` e `off_ms`; o fio tem o tipo de condutor. Os dois só marcam o desenho.
+Não há parâmetro elétrico (tensão, corrente). `params`, no [formato v17](formato/aio-v17.schema.json), tem a cor e, na bobina temporizadora, os atrasos `on_ms` e `off_ms`; o fio tem o tipo de condutor. Os dois só marcam o desenho.
 
 ### Perfis
 
@@ -112,7 +112,7 @@ Ordem sugerida, do que exige menos ao que exige mais. Cada família nova precisa
 | 4 | Parâmetros (feito): cor do sinalizador e tipo de condutor do fio. O motor não usa nenhum dos dois | `COR` |
 | 5 | Tempo: contatos temporizados (feito) | `TEMPO` |
 | 6 | Contagem: contador de pulsos (feito) | `C` |
-| 7 | Corrente alternada: fontes, tomada, PE, curtos e limitadores de sobretensão (feito); motores monofásico, trifásico e estrela-triângulo (feito); transformador, autotransformador e resistor trifásico (feito); motores de corrente contínua e freio (feito); motores de duas velocidades, Dahlander, rotor bobinado e trifásico como monofásico (feito); os de passo ficam adiados, junto do controlador | `AC, M` |
+| 7 | Corrente alternada: fontes, tomada, PE, curtos e limitadores de sobretensão (feito); motores monofásico, trifásico e estrela-triângulo (feito); transformador, autotransformador e resistor trifásico (feito); motores de corrente contínua e freio (feito); motores de duas velocidades, Dahlander, rotor bobinado e trifásico como monofásico (feito); motores de passo, sem controlador (feito) | `AC, M` |
 
 ## Componentes por categoria
 
@@ -219,8 +219,8 @@ Perfil: MOTOR.
 | C05-07 | Rotor bobinado | Rotor bobinado | `motor.ac.wound_rotor` | U1, V1, W1, K, L, M, PE | depende do circuito do rotor | M 3~ com anéis | T, AC, M | Implementado |
 | C05-08 | CC de ímã permanente | CC de ímã permanente | `motor.dc.pm` | A1, A2 | gira; sentido pela polaridade | M CC | P, M | Implementado |
 | C05-09 | CC de excitação independente | CC de excitação independente | `motor.dc.separate` | A1, A2, F1, F2 | exige armadura e campo | M CC com campo | T, M | Implementado |
-| C05-10 | De passo unipolar | De passo unipolar | `motor.stepper.unipolar` | 6 fios (a definir) | passo pela sequência de fases | bobinas com derivação central | T, C, M | Adiado |
-| C05-11 | De passo bipolar | De passo bipolar | `motor.stepper.bipolar` | A+, A−, B+, B− | passo pela sequência de fases | duas bobinas | T, C, M | Adiado |
+| C05-10 | De passo unipolar | De passo unipolar | `motor.stepper.unipolar` | A1, A2, AC, B1, B2, BC | cada metade de bobina energizada dá um sentido ao campo; o rotor segue o campo | bobinas com derivação central | T, C, M | Implementado |
+| C05-11 | De passo bipolar | De passo bipolar | `motor.stepper.bipolar` | A+, A-, B+, B- | a polaridade de cada bobina dá o sentido do campo; o rotor segue o campo | duas bobinas | T, C, M | Implementado |
 | C05-12 | Freio | Freio | `motor.brake` | B1, B2 | liberado quando alimentado | acoplado ao motor | M | Implementado |
 
 ### 6. Potência

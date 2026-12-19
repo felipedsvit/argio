@@ -1580,11 +1580,11 @@ fn motion(session: &Session) -> Motion {
 }
 
 fn spin(spin: Spin) -> Motion {
-    Motion { spin, connection: None, speed: None, fault: None }
+    Motion { spin, connection: None, speed: None, steps: None, fault: None }
 }
 
 fn broken(fault: Fault) -> Motion {
-    Motion { spin: Spin::Stopped, connection: None, speed: None, fault: Some(fault) }
+    Motion { spin: Spin::Stopped, connection: None, speed: None, steps: None, fault: Some(fault) }
 }
 
 /// Um motor trifásico `m1`, alimentado pelos condutores dados, em `U1`, `V1` e `W1`.
@@ -1809,6 +1809,7 @@ fn ca_68_star_delta_should_turn_in_star_and_in_delta_and_not_with_the_line_alone
         spin: Spin::Right,
         connection: Some(connection),
         speed: None,
+        steps: None,
         fault: None,
     };
     assert_eq!(motion(&star), wanted(Connection::Star));
@@ -2133,7 +2134,7 @@ fn ca_72_brake_should_be_released_only_while_powered() {
 
 /// Um motor que gira em uma das duas velocidades.
 fn at(spin: Spin, speed: Speed) -> Motion {
-    Motion { spin, connection: None, speed: Some(speed), fault: None }
+    Motion { spin, connection: None, speed: Some(speed), steps: None, fault: None }
 }
 
 /// O motor `m1` de `kind` com os fios dados, mais o PE ligado.
@@ -2284,4 +2285,142 @@ fn ca_75_three_phase_as_single_phase_should_reverse_with_the_capacitor_terminal(
     // O capacitor precisa chegar a um dos dois condutores do motor.
     let third = ["g.L1 m1.U1", "g.L2 m1.V1", "g.L3 m1.W1"];
     assert_eq!(wired_motor("source.ac.3lpe", kind, &third), broken(Fault::MissingCapacitor));
+}
+
+/// Um motor de passo e o que ele fez até agora: o giro do último estado e a posição.
+fn stepped(spin: Spin, steps: i32) -> Motion {
+    Motion { spin, connection: None, speed: None, steps: Some(steps), fault: None }
+}
+
+/// Um motor de passo bipolar `m1`, com uma comutação de dois botões por bobina: `a1` e `a2` na
+/// bobina `A`, e `b1` e `b2` na `B`. Soltos, os dois terminais de cada bobina estão no negativo.
+/// Pressionar o `1` põe o positivo em `+`, e o `2`, em `-`.
+fn bipolar() -> Session {
+    let co = "button.momentary.co";
+    let parts = [
+        SOURCE,
+        ("a1", co, ""),
+        ("a2", co, ""),
+        ("b1", co, ""),
+        ("b2", co, ""),
+        ("m1", "motor.stepper.bipolar", ""),
+    ];
+    let wires = [
+        "v.+ a1.14 a2.14 b1.14 b2.14",
+        "v.- a1.12 a2.12 b1.12 b2.12",
+        "a1.11 m1.A+",
+        "a2.11 m1.A-",
+        "b1.11 m1.B+",
+        "b2.11 m1.B-",
+    ];
+    Session::start(compile(&schematic(&parts, &wires)).unwrap()).unwrap()
+}
+
+/// O motor `m1` da sessão.
+fn stepper(session: &Session) -> Motion {
+    motion(session)
+}
+
+#[test]
+fn ca_76_a_bipolar_stepper_should_follow_the_sequence_of_the_coils() {
+    let session = bipolar();
+    assert_eq!(stepper(&session), stepped(Spin::Stopped, 0));
+    // O primeiro campo só alinha o rotor.
+    let session = session.press(&held(&["a1", "b1"])).unwrap();
+    assert_eq!(stepper(&session), stepped(Spin::Stopped, 0));
+    // Passo inteiro: `A` inverte, e o rotor anda dois meios-passos à direita.
+    let session = session.press(&held(&["a2", "b1"])).unwrap();
+    assert_eq!(stepper(&session), stepped(Spin::Right, 2));
+    let session = session.press(&held(&["a2", "b2"])).unwrap();
+    assert_eq!(stepper(&session), stepped(Spin::Right, 4));
+    // Repetir o mesmo estado não move, e a posição fica.
+    let session = session.press(&held(&["b2", "a2"])).unwrap();
+    assert_eq!(stepper(&session), stepped(Spin::Stopped, 4));
+    // Sem corrente nas bobinas, o rotor fica onde está.
+    let session = session.press(&held(&[])).unwrap();
+    assert_eq!(stepper(&session), stepped(Spin::Stopped, 4));
+    // Voltando pela sequência, anda para a esquerda.
+    let session = session.press(&held(&["a2", "b1"])).unwrap();
+    assert_eq!(stepper(&session), stepped(Spin::Left, 2));
+    let session = session.press(&held(&["a1", "b1"])).unwrap();
+    assert_eq!(stepper(&session), stepped(Spin::Left, 0));
+    // Seguindo a sequência de novo, o último passo vale para a esquerda e depois para a direita.
+    let session = session.press(&held(&["a2", "b1"])).unwrap();
+    assert_eq!(stepper(&session), stepped(Spin::Right, 2));
+}
+
+#[test]
+fn ca_76_half_steps_and_a_reversed_field_should_move_the_rotor_by_the_short_way() {
+    let session = bipolar().press(&held(&["a1"])).unwrap();
+    assert_eq!(stepper(&session), stepped(Spin::Stopped, 0));
+    // De `A` para `A` com `B`: meio-passo à direita. Depois, `B` sozinha: outro.
+    let session = session.press(&held(&["a1", "b1"])).unwrap();
+    assert_eq!(stepper(&session), stepped(Spin::Right, 1));
+    let session = session.press(&held(&["b1"])).unwrap();
+    assert_eq!(stepper(&session), stepped(Spin::Right, 2));
+    // Um campo que vira meia volta de uma vez não diz para que lado: o rotor fica.
+    let session = session.press(&held(&["b2"])).unwrap();
+    assert_eq!(stepper(&session), stepped(Spin::Stopped, 2));
+    // E o rotor, que ficou onde estava, segue o campo seguinte pelo caminho mais curto: se tivesse
+    // ido para o lado oposto, esse passo seria para a direita.
+    let session = session.press(&held(&["a1", "b2"])).unwrap();
+    assert_eq!(stepper(&session), stepped(Spin::Left, -1));
+}
+
+#[test]
+fn ca_77_an_unipolar_stepper_should_step_by_the_halves_of_its_coils() {
+    let parts = [
+        SOURCE,
+        ("a1", PUSH, ""),
+        ("a2", PUSH, ""),
+        ("b1", PUSH, ""),
+        ("b2", PUSH, ""),
+        ("m1", "motor.stepper.unipolar", ""),
+    ];
+    let wires = [
+        "v.+ m1.AC m1.BC",
+        "v.- a1.1 a2.1 b1.1 b2.1",
+        "a1.2 m1.A1",
+        "a2.2 m1.A2",
+        "b1.2 m1.B1",
+        "b2.2 m1.B2",
+    ];
+    let session = Session::start(compile(&schematic(&parts, &wires)).unwrap()).unwrap();
+    assert_eq!(stepper(&session), stepped(Spin::Stopped, 0));
+    // Uma metade de cada vez, em onda: `A1`, `B1`, `A2`, `B2`.
+    let session = session.press(&held(&["a1"])).unwrap();
+    assert_eq!(stepper(&session), stepped(Spin::Stopped, 0));
+    let session = session.press(&held(&["b1"])).unwrap();
+    assert_eq!(stepper(&session), stepped(Spin::Right, 2));
+    let session = session.press(&held(&["a2"])).unwrap();
+    assert_eq!(stepper(&session), stepped(Spin::Right, 4));
+    let session = session.press(&held(&["b2"])).unwrap();
+    assert_eq!(stepper(&session), stepped(Spin::Right, 6));
+    // As duas metades de uma bobina se anulam: só a outra manda, e o campo dela fica oposto ao do
+    // rotor, que por isso não se move.
+    let session = session.press(&held(&["a1", "a2", "b1"])).unwrap();
+    assert_eq!(stepper(&session), stepped(Spin::Stopped, 6));
+    // Sem nenhuma metade, o rotor fica.
+    let session = session.press(&held(&[])).unwrap();
+    assert_eq!(stepper(&session), stepped(Spin::Stopped, 6));
+    // A volta pela sequência anda para a esquerda.
+    let session = session.press(&held(&["a2"])).unwrap();
+    assert_eq!(stepper(&session), stepped(Spin::Left, 4));
+}
+
+#[test]
+fn ca_78_a_stepper_should_not_mix_with_alternating_current_or_share_the_current() {
+    let mixed = mains(
+        "source.ac.ln",
+        &[("m1", "motor.stepper.bipolar", "")],
+        &["g.L m1.A+ m1.B+", "g.N m1.A- m1.B-"],
+    );
+    let blockers = compile(&mixed).err().unwrap();
+    assert!(blockers.contains(&Blocker::MixedSupplies(ids("g m1"))), "{blockers:?}");
+    // Uma bobina em série com uma lâmpada é carga em série.
+    let series = schematic(
+        &[SOURCE, ("h1", LAMP, ""), ("m1", "motor.stepper.bipolar", "")],
+        &["v.+ h1.X1", "h1.X2 m1.A+", "m1.A- v.-", "m1.B+ m1.B-"],
+    );
+    assert_eq!(start_halt(&series), Some(Halt::Series(ids("h1 m1"))));
 }

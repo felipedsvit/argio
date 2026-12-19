@@ -11,6 +11,9 @@ pub(crate) struct Evaluation {
     pub(crate) loads: Vec<bool>,
     pub(crate) coils: Vec<bool>,
     pub(crate) motors: Vec<Motion>,
+    /// A direção do campo de cada motor de passo, em oitavos de volta, ou `None` sem bobina
+    /// energizada e nos outros motores.
+    pub(crate) fields: Vec<Option<u8>>,
 }
 
 /// Avalia uma configuração (ADR-004, passo 3), sem alterar o estado anterior das bobinas. `timed`
@@ -137,7 +140,9 @@ pub(crate) fn evaluate(
     let wiring = Wiring { circuit, roots: &roots, enabled: &enabled, resistors };
     let motors =
         circuit.motors.iter().map(|motor| motion(&wiring, motor, &mut nets, &loads)).collect();
-    Ok(Evaluation { switches, loads, coils: next, motors })
+    let fields =
+        circuit.motors.iter().map(|motor| field(&wiring, motor, &mut nets, &loads)).collect();
+    Ok(Evaluation { switches, loads, coils: next, motors, fields })
 }
 
 /// Quais cargas estão alimentadas: as de dois condutores vivos distintos do mesmo sistema.
@@ -266,6 +271,52 @@ fn drive(wiring: &Wiring<'_>, lines: [u32; 3]) -> Option<Result<Spin, Fault>> {
     Some(Ok(if inversions % 2 == 0 { Spin::Right } else { Spin::Left }))
 }
 
+/// A direção do campo de um motor de passo, em oitavos de volta, ou `None` com as bobinas
+/// desenergizadas. Cada bobina vale `-1`, `0` ou `1`, e as duas juntas dão oito direções:
+/// `A` sozinha é `0`, `A` com `B` é `1`, `B` sozinha é `2`, e assim por diante.
+///
+/// No bipolar, a bobina vale `1` com o positivo em `A+` (ou `B+`) e `-1` no contrário. No unipolar,
+/// as duas metades de uma bobina valem `1` e `-1`, e juntas se anulam.
+fn field(wiring: &Wiring<'_>, motor: &Motor, nets: &mut Nets, loads: &[bool]) -> Option<u8> {
+    let on = |index: usize| i8::from(loads[motor.coils[index]]);
+    let (a, b) = match motor.kind {
+        MotorKind::StepperBipolar => {
+            let mut sign = |coil: usize, terminal: usize| {
+                if !loads[motor.coils[coil]] {
+                    return 0;
+                }
+                let root = nets.find(motor.nets[terminal]);
+                let positive = wiring.enabled[0]
+                    && wiring.roots[0] == root
+                    && !wiring.circuit.conductors[0].earth;
+                if positive { 1 } else { -1 }
+            };
+            (sign(0, 0), sign(1, 2))
+        }
+        MotorKind::StepperUnipolar => (on(0) - on(1), on(2) - on(3)),
+        MotorKind::Single
+        | MotorKind::Three
+        | MotorKind::StarDelta
+        | MotorKind::DirectPermanent
+        | MotorKind::DirectSeparate
+        | MotorKind::TwoSpeed
+        | MotorKind::Dahlander
+        | MotorKind::WoundRotor
+        | MotorKind::ThreeAsSingle => return None,
+    };
+    match (a, b) {
+        (1, 0) => Some(0),
+        (1, 1) => Some(1),
+        (0, 1) => Some(2),
+        (-1, 1) => Some(3),
+        (-1, 0) => Some(4),
+        (-1, -1) => Some(5),
+        (0, -1) => Some(6),
+        (1, -1) => Some(7),
+        _ => None,
+    }
+}
+
 /// Como o motor está, a partir das redes depois dos contatos fechados.
 fn motion(wiring: &Wiring<'_>, motor: &Motor, nets: &mut Nets, loads: &[bool]) -> Motion {
     let mut at = |index: usize| nets.find(motor.nets[index]);
@@ -288,6 +339,8 @@ fn motion(wiring: &Wiring<'_>, motor: &Motor, nets: &mut Nets, loads: &[bool]) -
             }
             finish(stopped)
         }
+        // O motor de passo só se move quando a sessão compara a direção do campo com a anterior.
+        MotorKind::StepperBipolar | MotorKind::StepperUnipolar => stopped,
         MotorKind::DirectPermanent | MotorKind::DirectSeparate => {
             // O sentido vem da polaridade em `A1`: no positivo, gira à direita. No de excitação
             // independente, inverter o campo também inverte o sentido.

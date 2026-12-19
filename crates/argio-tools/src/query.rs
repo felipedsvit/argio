@@ -233,6 +233,10 @@ pub struct State {
     /// Contadores de pulsos e seu valor, por rótulo. Omitido se vazio.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub counts: BTreeMap<String, u32>,
+    /// Motores de passo e a posição de cada um, em meios-passos a partir da partida: positiva no
+    /// sentido de `right`. Omitido se vazio.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub positions: BTreeMap<String, i32>,
     /// Motores que giram, por rótulo, com o sentido. Omitido se vazio.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub running: BTreeMap<String, Running>,
@@ -264,7 +268,8 @@ pub struct State {
 /// Um motor que gira.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Running {
-    /// `right` ou `left`, pela ordem das fases, ou `on` em um motor monofásico.
+    /// `right` ou `left`, pela ordem das fases, ou `on` em um motor monofásico. Em um motor de
+    /// passo, o sentido do último passo, e só no estado em que ele andou.
     pub turning: &'static str,
     /// `star` ou `delta`, em um motor de seis terminais. Omitida nos demais.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -311,6 +316,10 @@ impl State {
             energized: list(&mut simulation.active().filter(is_coil)),
             latched: list(&mut simulation.latched()),
             counts: simulation.counts().map(|(id, count)| (names.of(id), count)).collect(),
+            positions: simulation
+                .motors()
+                .filter_map(|(id, motion)| Some((names.of(id), motion.steps?)))
+                .collect(),
             running: simulation
                 .motors()
                 .filter_map(|(id, motion)| {

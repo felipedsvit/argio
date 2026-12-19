@@ -62,6 +62,9 @@ pub struct Motion {
     pub connection: Option<Connection>,
     /// A velocidade, em um motor que tem mais de uma.
     pub speed: Option<Speed>,
+    /// A posição de um motor de passo, em meios-passos a partir da partida: positiva no sentido de
+    /// `Spin::Right`. Um motor de passo gira só no estado em que deu um passo, e a posição fica.
+    pub steps: Option<i32>,
     /// O defeito, se houver.
     pub fault: Option<Fault>,
 }
@@ -69,7 +72,7 @@ pub struct Motion {
 impl Motion {
     /// Parado, sem ligação nem defeito.
     pub const STOPPED: Self =
-        Self { spin: Spin::Stopped, connection: None, speed: None, fault: None };
+        Self { spin: Spin::Stopped, connection: None, speed: None, steps: None, fault: None };
 }
 
 /// Impedimento encontrado antes de iniciar a simulação.
