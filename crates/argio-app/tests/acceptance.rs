@@ -2424,3 +2424,46 @@ fn ca_78_a_stepper_should_not_mix_with_alternating_current_or_share_the_current(
     );
     assert_eq!(start_halt(&series), Some(Halt::Series(ids("h1 m1"))));
 }
+
+#[test]
+fn ca_77_each_coil_of_an_unipolar_stepper_should_use_its_own_centre_tap() {
+    // A derivação central da `A` no positivo, e a da `B` no negativo: cada metade conduz pelo seu
+    // lado, e a polaridade não muda o campo.
+    let parts = [
+        SOURCE,
+        ("a1", PUSH, ""),
+        ("a2", PUSH, ""),
+        ("b1", PUSH, ""),
+        ("b2", PUSH, ""),
+        ("m1", "motor.stepper.unipolar", ""),
+    ];
+    let wires = [
+        "v.+ m1.AC b1.1 b2.1",
+        "v.- m1.BC a1.1 a2.1",
+        "a1.2 m1.A1",
+        "a2.2 m1.A2",
+        "b1.2 m1.B1",
+        "b2.2 m1.B2",
+    ];
+    let session = Session::start(compile(&schematic(&parts, &wires)).unwrap()).unwrap();
+    let session = session.press(&held(&["a1"])).unwrap();
+    assert_eq!(stepper(&session), stepped(Spin::Stopped, 0));
+    let session = session.press(&held(&["b1"])).unwrap();
+    assert_eq!(stepper(&session), stepped(Spin::Right, 2));
+    let session = session.press(&held(&["a2"])).unwrap();
+    assert_eq!(stepper(&session), stepped(Spin::Right, 4));
+    let session = session.press(&held(&["b2"])).unwrap();
+    assert_eq!(stepper(&session), stepped(Spin::Right, 6));
+}
+
+#[test]
+fn ca_76_the_polarity_of_one_bipolar_coil_alone_should_reverse_the_sequence() {
+    // `A` positiva e `B` positiva, depois `A` invertida: anda dois meios-passos para a direita. Com
+    // `B` invertida em vez de `A`, anda dois para a esquerda.
+    let forward = bipolar().press(&held(&["a1", "b1"])).unwrap();
+    let forward = forward.press(&held(&["a2", "b1"])).unwrap();
+    assert_eq!(stepper(&forward), stepped(Spin::Right, 2));
+    let backward = bipolar().press(&held(&["a1", "b1"])).unwrap();
+    let backward = backward.press(&held(&["a1", "b2"])).unwrap();
+    assert_eq!(stepper(&backward), stepped(Spin::Left, -2));
+}
