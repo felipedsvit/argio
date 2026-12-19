@@ -4,6 +4,7 @@ mod keys;
 pub mod reader;
 
 use crate::i18n::Texts;
+use crate::layers::Layers;
 use crate::symbol::{self, Ink, RenderMode, State};
 use crate::tint;
 use crate::view::{self, Hit, Spot, View, Xy, vec};
@@ -97,6 +98,8 @@ pub struct Canvas {
     pub tool: Tool,
     /// Componentes destacados por um diagnóstico.
     pub marked: BTreeSet<ComponentId>,
+    /// O que a pessoa escondeu: só some do desenho e do mouse, e o projeto não muda.
+    pub layers: Layers,
     /// Se todo terminal mostra seu número. Um terminal renomeado mostra o número sempre.
     pub numbers: bool,
     view: View,
@@ -411,12 +414,12 @@ impl Canvas {
                 self.selection = inserted?;
             }
             Tool::Wire(None) => {
-                let (from, start) = view::anchor(document, spot);
+                let (from, start) = view::anchor(document, spot, &self.layers);
                 self.tool = Tool::Wire(Some(Draft { from, start, bends: vec![] }));
             }
             Tool::Wire(Some(draft)) => self.extend_wire(project, draft, spot)?,
             Tool::Join => {
-                let (_, (x, y)) = view::anchor(document, spot);
+                let (_, (x, y)) = view::anchor(document, spot, &self.layers);
                 self.selection = project.perform(&Action::Edit(Edit::Join(view::point((x, y)))))?;
             }
             Tool::Select => {}
@@ -427,7 +430,7 @@ impl Canvas {
     fn select(&mut self, document: &Document, at: Pos2, modifiers: Modifiers) {
         let start = self.view.to_drawing(at);
         let add = modifiers.shift || modifiers.command;
-        let hit = view::hit(document, self.view.spot(at));
+        let hit = view::hit_with(document, self.view.spot(at), &self.layers);
         let mut picked = Selection::default();
         match hit {
             Some(Hit::Terminal(end, place)) => {
@@ -488,7 +491,7 @@ impl Canvas {
             Gesture::Frame { start } => {
                 let frame = Rect::from_two_pos(start.to_pos2(), self.view.to_drawing(at).to_pos2());
                 let document = project.editor().document().document();
-                extend(&mut self.selection, inside(document, frame));
+                extend(&mut self.selection, inside(document, frame, &self.layers));
             }
             Gesture::Wire { start } => {
                 // Um clique simples deixa o fio preso ao ponteiro, e o próximo clique continua.
@@ -511,10 +514,10 @@ impl Canvas {
         spot: Spot,
     ) -> Result<(), ActionError> {
         let document = project.editor().document().document();
-        let (to, place) = view::anchor(document, spot);
+        let (to, place) = view::anchor(document, spot, &self.layers);
         let last = draft.bends.last().copied().unwrap_or(draft.start);
-        let empty =
-            matches!(to, Anchor::At(_)) && !matches!(view::hit(document, spot), Some(Hit::Wire(_)));
+        let empty = matches!(to, Anchor::At(_))
+            && !matches!(view::hit_with(document, spot, &self.layers), Some(Hit::Wire(_)));
         if place == draft.start && draft.bends.is_empty() {
             self.tool = Tool::Wire(Some(draft));
             return Ok(());
@@ -556,7 +559,7 @@ impl Canvas {
                 Some(Edit::Move { selection: self.selection.clone(), dx: *dx, dy: *dy })
             }
             (_, Tool::Wire(Some(draft))) => {
-                let (to, place) = view::anchor(document, spot);
+                let (to, place) = view::anchor(document, spot, &self.layers);
                 (place != draft.start).then(|| draft.connect(to, place))
             }
             (_, Tool::Insert(kind, rotation)) => {
@@ -693,6 +696,9 @@ impl Canvas {
         let width = (self.view.scale() * 0.1).clamp(1.0, 3.0);
         let mut degree: BTreeMap<&Endpoint, usize> = BTreeMap::new();
         for (id, wire) in document.wires() {
+            if self.layers.hides_wire(wire) {
+                continue;
+            }
             for end in wire.ends() {
                 *degree.entry(end).or_default() += 1;
             }
@@ -717,7 +723,11 @@ impl Canvas {
             }
         }
         for (id, junction) in document.junctions() {
-            let wires = degree.get(&Endpoint::Junction(id.clone())).copied().unwrap_or_default();
+            let end = Endpoint::Junction(id.clone());
+            if self.layers.hides_junction(document, id) {
+                continue;
+            }
+            let wires = degree.get(&end).copied().unwrap_or_default();
             let at = self.view.to_screen(vec((junction.at.x(), junction.at.y())));
             let selected = self.selection.junctions.contains(id);
             let color = if selected { palette.accent } else { palette.line };
@@ -743,7 +753,7 @@ impl Canvas {
         let wired: BTreeSet<_> = document.wires().values().flat_map(|wire| wire.ends()).collect();
         for (id, component) in document.components() {
             let center = self.view.to_screen(vec((component.at.x(), component.at.y())));
-            if !visible.contains(center) {
+            if !visible.contains(center) || self.layers.hides_component(component) {
                 continue;
             }
             let state = running.state(id, component);
@@ -876,13 +886,14 @@ impl Canvas {
         match &self.tool {
             Tool::Insert(..) => ui.set_cursor_icon(CursorIcon::Crosshair),
             Tool::Wire(_) | Tool::Join => {
-                ring(view::anchor(document, self.view.spot(at)).1);
+                ring(view::anchor(document, self.view.spot(at), &self.layers).1);
                 ui.set_cursor_icon(CursorIcon::Crosshair);
             }
             Tool::Select => {
                 if self.gesture.is_none()
                     && response.hovered()
-                    && let Some(Hit::Terminal(_, place)) = view::hit(document, self.view.spot(at))
+                    && let Some(Hit::Terminal(_, place)) =
+                        view::hit_with(document, self.view.spot(at), &self.layers)
                 {
                     ring(place);
                 }
@@ -1055,22 +1066,28 @@ fn extend(selection: &mut Selection, more: Selection) {
 }
 
 /// Componentes, junções e fios inteiramente dentro do retângulo.
-fn inside(document: &Document, frame: Rect) -> Selection {
+fn inside(document: &Document, frame: Rect, layers: &Layers) -> Selection {
     let within = |at: Xy| frame.contains(vec(at).to_pos2());
     let components = document.components().iter();
     let junctions = document.junctions().iter();
     let wires = document.wires().iter();
     Selection {
         components: components
-            .filter(|(_, component)| within((component.at.x(), component.at.y())))
+            .filter(|(_, component)| {
+                !layers.hides_component(component) && within((component.at.x(), component.at.y()))
+            })
             .map(|(id, _)| id.clone())
             .collect(),
         junctions: junctions
-            .filter(|(_, junction)| within((junction.at.x(), junction.at.y())))
+            .filter(|(id, junction)| {
+                !layers.hides_junction(document, id) && within((junction.at.x(), junction.at.y()))
+            })
             .map(|(id, _)| id.clone())
             .collect(),
         wires: wires
-            .filter(|(_, wire)| view::line(document, wire).into_iter().all(within))
+            .filter(|(_, wire)| {
+                !layers.hides_wire(wire) && view::line(document, wire).into_iter().all(within)
+            })
             .map(|(id, _)| id.clone())
             .collect(),
     }

@@ -1514,3 +1514,66 @@ fn ca_80_the_properties_should_swap_a_contact_for_its_variation_and_undo() {
     let role = eframe::egui::accesskit::Role::ComboBox;
     assert!(screen.harness.query_by_role_and_label(role, "Contato").is_none());
 }
+
+/// CA-81: esconder a camada de uma cor ou de um condutor tira o que é dela do desenho e do mouse,
+/// sem mudar o projeto nem a simulação, e `Mostrar todas` devolve tudo.
+#[test]
+fn ca_81_hidden_layers_should_leave_the_drawing_and_the_pointer_but_not_the_project() {
+    let mut screen = colored();
+    let before = screen.document().clone();
+    let (red, plus) = ("vermelho", "positivo");
+
+    screen.press("Preferências");
+    screen.press("Camadas");
+    screen.press(red);
+    screen.key(Modifiers::NONE, Key::Escape);
+    screen.key(Modifiers::NONE, Key::Escape);
+    assert!(screen.shows("Camadas ocultas: 1"));
+    let lamp = screen.symbol("H3");
+    screen.click(lamp);
+    assert!(screen.harness.state().canvas().selection.components.is_empty());
+    let other = screen.symbol("H2");
+    screen.click(other);
+    assert_eq!(screen.harness.state().canvas().selection.components.len(), 1);
+
+    // O fio de condutor positivo some do mouse, e o negativo continua.
+    let wire_point = |screen: &Screen, conductor: &str| {
+        let found =
+            screen.document().wires().values().find(|wire| {
+                wire.conductor.as_ref().is_some_and(|found| found.as_str() == conductor)
+            });
+        let line = crate::view::line(screen.document(), found.unwrap());
+        let (from, to) = (line[0], line[1]);
+        let step = ((to.0 - from.0).signum(), (to.1 - from.1).signum());
+        screen.at(from.0 + step.0, from.1 + step.1)
+    };
+    screen.press("Preferências");
+    screen.press("Camadas");
+    screen.press(plus);
+    screen.key(Modifiers::NONE, Key::Escape);
+    screen.key(Modifiers::NONE, Key::Escape);
+    assert!(screen.shows("Camadas ocultas: 2"));
+    let on_plus = wire_point(&screen, "plus");
+    screen.click(on_plus);
+    assert!(screen.harness.state().canvas().selection.wires.is_empty());
+    let on_minus = wire_point(&screen, "minus");
+    screen.click(on_minus);
+    assert_eq!(screen.harness.state().canvas().selection.wires.len(), 1);
+
+    // Nada mudou no projeto, e a simulação acende o que está escondido.
+    assert_eq!(screen.document(), &before);
+    assert!(!screen.pending());
+    screen.press("Simular");
+    assert_eq!(screen.active(), labels(&["H1", "H2", "H3"]));
+    screen.press("Parar");
+
+    screen.press("Preferências");
+    screen.press("Camadas");
+    screen.press("Mostrar todas");
+    screen.key(Modifiers::NONE, Key::Escape);
+    screen.key(Modifiers::NONE, Key::Escape);
+    assert!(!screen.shows("Camadas ocultas"));
+    let lamp = screen.symbol("H3");
+    screen.click(lamp);
+    assert_eq!(screen.harness.state().canvas().selection.components.len(), 1);
+}

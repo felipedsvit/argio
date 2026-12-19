@@ -39,6 +39,7 @@ Os registros abaixo propõem uma arquitetura para essa primeira versão. O repos
 | [025](#adr-025--motores-de-passo) | Motores de passo | Proposta |
 | [026](#adr-026--número-de-exibição-dos-terminais) | Número de exibição dos terminais | Proposta |
 | [027](#adr-027--variações-de-um-componente) | Variações de um componente | Proposta |
+| [028](#adr-028--camadas-por-condutor-e-por-cor) | Camadas por condutor e por cor | Proposta |
 
 Uma ADR aceita não muda de conteúdo: uma nova a substitui e as duas passam a se referenciar. Correções de texto são permitidas.
 
@@ -873,3 +874,16 @@ O formato sobe para a versão 10, com `on_ms` e `off_ms` em `params` da bobina. 
 - **Janela** — Um campo por aspecto no painel de propriedades, com o nome do aspecto e a opção atual, alcançável pelo teclado. O painel passou a rolar, e cada campo segue o foco. A paleta continua com todos os tipos: reduzi-la a uma entrada por família é uma mudança de projeto da janela, à parte.
 
 **Verificação** — [CA-80](PRD.md#cenários-de-aceite) cobre a troca que mantém fios e vínculo, a que desliga fios, a dos sensores, a recusa e o desfazer. As ferramentas ficam em `argio-tools/tests/desk.rs`, a regra de correspondência em `argio-catalog/src/variants.rs` e a janela em `argio-desktop/src/tests.rs`.
+
+## ADR-028 — Camadas por condutor e por cor
+
+**Proposta** — A janela esconde e mostra partes do desenho por camada, como em programas de CAD, mapeadas para o que o modelo já tem: uma camada por tipo de condutor (`CONDUCTORS`) e uma por cor de componente (issue #19). Nada muda no formato `.aio`, no catálogo, na simulação nem nas ferramentas.
+
+- **Estado só da janela** — `Layers` guarda o que está escondido e vale enquanto a janela estiver aberta. Não vai ao arquivo nem às preferências: uma camada escondida que voltasse na próxima abertura faria um desenho parecer incompleto. Guardar nas preferências continua possível depois, sem mudar o projeto.
+- **O que cada camada esconde** — Uma camada de condutor esconde só os fios daquele tipo, e as junções cujos fios estão todos escondidos. Uma camada de cor esconde só os componentes com aquela cor escolhida. Fios sem condutor e componentes sem cor escolhida não têm camada e aparecem sempre. Esconder uma cor não esconde os fios ligados ao componente.
+- **Esconder não é apagar** — O projeto, o histórico e a simulação ficam como estão: um componente escondido continua acendendo e girando. Fica fora do desenho, do mouse, do retângulo de seleção e do cursor ao desenhar um fio.
+- **Teclado e leitor de tela** — O que está escondido continua alcançável pelo teclado, e o leitor de tela o anuncia como oculto, no fim do nome. A barra de estado diz quantas camadas estão escondidas.
+- **Janela** — O submenu `Camadas` das Preferências tem uma caixa por condutor e por cor, e `Mostrar todas`. Os fios já têm cor e sigla pelo condutor, e nenhuma cor nova entra.
+- **Fora do modelo** — Isolar uma camada (mostrar só ela) e guardar a escolha com o projeto.
+
+**Verificação** — [CA-81](PRD.md#cenários-de-aceite) confere o desenho, o mouse, a simulação e o teclado, e `layers/tests.rs` confere o mapa das camadas com o catálogo.

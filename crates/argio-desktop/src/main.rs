@@ -5,6 +5,7 @@
 
 mod canvas;
 mod i18n;
+mod layers;
 mod log;
 mod symbol;
 #[cfg(test)]

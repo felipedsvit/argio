@@ -4,6 +4,7 @@
 use super::keys::stops;
 use super::{Canvas, Running, Tool, held, is_button, motion_text};
 use crate::i18n::Texts;
+use crate::layers::Layers;
 use crate::symbol::State;
 use crate::view::{self, Hit, Spot, Xy, vec};
 use argio_app::editor::connections;
@@ -304,7 +305,8 @@ impl Canvas {
                 node.add_action(accesskit::Action::Click);
             });
         };
-        let spoken = Spoken { document, wired: &wired, running: &running, texts };
+        let spoken =
+            Spoken { document, wired: &wired, running: &running, layers: &self.layers, texts };
         let around = |at| {
             Rect::from_center_size(self.view.to_screen(vec(at)), Vec2::splat(self.view.scale()))
         };
@@ -363,6 +365,7 @@ struct Spoken<'a> {
     document: &'a Document,
     wired: &'a Wired,
     running: &'a Running<'a>,
+    layers: &'a Layers,
     texts: Texts,
 }
 
@@ -398,6 +401,10 @@ impl Spoken<'_> {
             format!("{}, {}", component.label.as_str(), texts.kind(component.kind.as_str()));
         if let Some(color) = &component.color {
             name = format!("{name}, {}", texts.color_name(color.as_str()));
+        }
+        // O teclado alcança o que está escondido, e o leitor diz que não está na tela.
+        if self.layers.hides_component(component) {
+            name = format!("{name}, {}", texts.layer_hidden());
         }
         (name, parts.join(". "))
     }

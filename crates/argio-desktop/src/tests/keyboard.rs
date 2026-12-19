@@ -753,6 +753,7 @@ fn every_command_should_be_reachable_at_200_percent_in_every_language() {
         for (menu, item) in [
             (texts.menu_file(), texts.save_as()),
             (texts.menu_edit(), texts.undo()),
+            (texts.menu_preferences(), texts.menu_layers()),
             (texts.menu_preferences(), texts.menu_language()),
         ] {
             keys.reach(menu);
@@ -854,4 +855,31 @@ fn f8_should_let_one_second_pass_only_while_simulating() {
     assert_eq!(elapsed(&keys), Some(2000));
     keys.with(Modifiers::SHIFT, Key::F5);
     assert_eq!(elapsed(&keys), None);
+}
+
+#[test]
+fn ca_81_layers_should_be_hidden_with_the_keyboard_and_still_be_reached_and_announced() {
+    let mut keys = Keyboard::new(super::colored());
+    keys.reach("Preferências");
+    keys.key(Key::Enter);
+    keys.tab_to("Camadas");
+    keys.key(Key::Enter);
+    keys.tab_to("vermelho");
+    keys.key(Key::Enter);
+    keys.key(Key::Escape);
+    assert_eq!(keys.0.harness.state().canvas().layers.count(), 1);
+    // O que está escondido segue alcançável pelo teclado, e o leitor diz que está oculto.
+    keys.select("H3");
+    let name = keys.focused();
+    assert!(name.starts_with("H3, ") && name.ends_with(", oculto"), "{name}");
+    keys.select("H2");
+    assert!(!keys.focused().contains("oculto"), "{}", keys.focused());
+    keys.reach("Preferências");
+    keys.key(Key::Enter);
+    keys.tab_to("Camadas");
+    keys.key(Key::Enter);
+    keys.tab_to("Mostrar todas");
+    keys.key(Key::Enter);
+    keys.key(Key::Escape);
+    assert_eq!(keys.0.harness.state().canvas().layers.count(), 0);
 }

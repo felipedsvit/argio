@@ -266,6 +266,11 @@ pub(super) fn tour(
     look(&mut screen, "idiomas");
     screen.key(Modifiers::NONE, Key::Escape);
     screen.key(Modifiers::NONE, Key::Escape);
+    screen.press(texts.menu_preferences());
+    screen.press(texts.menu_layers());
+    look(&mut screen, "camadas");
+    screen.key(Modifiers::NONE, Key::Escape);
+    screen.key(Modifiers::NONE, Key::Escape);
 
     let seal = screen.path("selo.aio");
     fs::write(&seal, SEAL).unwrap();

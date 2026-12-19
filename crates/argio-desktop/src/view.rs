@@ -1,5 +1,6 @@
 //! Enquadramento do desenho e o que está em cada lugar dele.
 
+use crate::layers::Layers;
 use crate::symbol;
 use argio_app::editor::Anchor;
 use argio_app::model::{
@@ -202,15 +203,23 @@ pub enum Hit {
 }
 
 /// Procura o elemento mais próximo. Terminais e junções têm prioridade, por serem menores.
-pub fn hit(document: &Document, Spot { at, reach }: Spot) -> Option<Hit> {
+pub fn hit(document: &Document, spot: Spot) -> Option<Hit> {
+    hit_with(document, spot, &Layers::default())
+}
+
+/// Como [`hit`], sem os fios e componentes que as camadas escondem.
+pub fn hit_with(document: &Document, Spot { at, reach }: Spot, layers: &Layers) -> Option<Hit> {
     let distance = |to: Xy| (vec(to) - at).length();
-    let ends = document.components().iter().flat_map(|(id, component)| {
-        terminals(component).filter_map(move |(name, place)| {
-            let name = name.try_into().ok()?;
-            Some((Hit::Terminal(Endpoint::Terminal(id.clone(), name), place), distance(place)))
-        })
-    });
-    let joints = document.junctions().iter().map(|(id, junction)| {
+    let shown = |component: &&Component| !layers.hides_component(component);
+    let ends =
+        document.components().iter().filter(|(_, c)| shown(c)).flat_map(|(id, component)| {
+            terminals(component).filter_map(move |(name, place)| {
+                let name = name.try_into().ok()?;
+                Some((Hit::Terminal(Endpoint::Terminal(id.clone(), name), place), distance(place)))
+            })
+        });
+    let joints = document.junctions().iter().filter(|(id, _)| !layers.hides_junction(document, id));
+    let joints = joints.map(|(id, junction)| {
         let place = (junction.at.x(), junction.at.y());
         (Hit::Junction(id.clone(), place), distance(place))
     });
@@ -221,11 +230,12 @@ pub fn hit(document: &Document, Spot { at, reach }: Spot) -> Option<Hit> {
     nearest(&mut ends.chain(joints))
         .or_else(|| {
             let mut components = document.components().iter().rev();
-            let found = components.find(|(_, component)| body(component).contains(at.to_pos2()));
+            let found = components
+                .find(|(_, component)| shown(component) && body(component).contains(at.to_pos2()));
             found.map(|(id, _)| Hit::Component(id.clone()))
         })
         .or_else(|| {
-            let wires = document.wires().iter();
+            let wires = document.wires().iter().filter(|(_, wire)| !layers.hides_wire(wire));
             nearest(
                 &mut wires.map(|(id, wire)| {
                     (Hit::Wire(id.clone()), nearest_on(&line(document, wire), at).1)
@@ -235,12 +245,12 @@ pub fn hit(document: &Document, Spot { at, reach }: Spot) -> Option<Hit> {
 }
 
 /// Onde um fio termina se for solto nesta posição, e o ponto correspondente.
-pub fn anchor(document: &Document, spot: Spot) -> (Anchor, Xy) {
+pub fn anchor(document: &Document, spot: Spot, layers: &Layers) -> (Anchor, Xy) {
     let free = || {
         let at = spot.snap();
         (Anchor::At(at), (at.x(), at.y()))
     };
-    match hit(document, spot) {
+    match hit_with(document, spot, layers) {
         Some(Hit::Terminal(end, place)) => (Anchor::Existing(end), place),
         Some(Hit::Junction(id, place)) => (Anchor::Existing(Endpoint::Junction(id)), place),
         Some(Hit::Wire(id)) => {

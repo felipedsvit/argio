@@ -8,6 +8,7 @@ mod updates;
 use crate::canvas::reader::list;
 use crate::canvas::{Canvas, Tool};
 use crate::i18n::{Choice, Language, Texts};
+use crate::layers::{Layer, Layers};
 use crate::log;
 use crate::symbol::{self, Ink, RenderMode, Standard, SymbolMetadata, ValidationStatus};
 use crate::view::View;
@@ -658,8 +659,38 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         });
     }
 
+    /// Mostra ou esconde fios por tipo de condutor e componentes por cor. Só muda o desenho.
+    fn layers_menu(&mut self, ui: &mut Ui) {
+        let texts = self.texts;
+        ui.menu_button(texts.menu_layers(), |ui| {
+            let layers = Layers::all();
+            let (conductors, colors): (Vec<Layer>, Vec<Layer>) =
+                layers.into_iter().partition(|layer| matches!(layer, Layer::Conductor(_)));
+            let groups = [(texts.layers_conductors(), conductors), (texts.layers_colors(), colors)];
+            for (title, group) in groups {
+                ui.label(RichText::new(title).weak());
+                for layer in &group {
+                    let name = match layer {
+                        Layer::Conductor(key) => texts.conductor_name(key),
+                        Layer::Color(key) => texts.color_name(key),
+                    };
+                    let mut shown = !self.canvas.layers.is_hidden(*layer);
+                    if picked(&ui.checkbox(&mut shown, name)) {
+                        self.canvas.layers.toggle(*layer);
+                    }
+                }
+            }
+            ui.separator();
+            let any = self.canvas.layers.count() > 0;
+            if picked(&ui.add_enabled(any, Button::new(texts.layers_show_all()))) {
+                self.canvas.layers.show_all();
+            }
+        });
+    }
+
     fn preferences_menu(&mut self, ui: &mut Ui) {
         ui.menu_button(self.texts.menu_preferences(), |ui| {
+            self.layers_menu(ui);
             ui.menu_button(self.texts.menu_language(), |ui| {
                 let languages = Language::ALL.map(|language| (Some(language), language.name()));
                 for (manual, name) in
@@ -704,6 +735,10 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             };
             if ui.selectable_label(self.show_problems, text).clicked() {
                 self.show_problems = !self.show_problems;
+            }
+            let hidden = self.canvas.layers.count();
+            if hidden > 0 {
+                ui.label(texts.layers_hidden(&hidden.to_string()));
             }
             if running {
                 let elapsed = self.project().simulation().map_or(0, |found| found.elapsed_ms());
