@@ -889,3 +889,48 @@ fn ca_76_ca_77_stepper_positions_should_be_reported_by_the_tools() {
     assert!(rest["states"][2]["running"].is_null(), "{rest}");
     assert_eq!(rest["states"][2]["positions"], json!({ "M1": 0 }), "{rest}");
 }
+
+#[test]
+fn ca_79_terminal_numbers_should_be_set_reported_and_cleared_by_the_tools() {
+    let folder = Folder::new();
+    let mut desk = folder.desk(true);
+    edit(
+        &mut desk,
+        json!([
+            insert("source.dc2", "G1"),
+            insert("button.momentary.no", "S1"),
+            insert("coil.relay", "K1"),
+            connect("G1.+", "S1.1"),
+            connect("S1.2", "K1.A1"),
+            connect("K1.A2", "G1.-"),
+            json!({ "op": "number", "terminal": "S1.1", "number": "13" }),
+            json!({ "op": "number", "terminal": "S1.2", "number": "14" }),
+        ]),
+    );
+    let described = call(&mut desk, "describe", json!({}));
+    let numbers = |label: &str| {
+        let components = described["components"].as_array().unwrap();
+        let found = components.iter().find(|component| component["label"] == label).unwrap();
+        found["numbers"].clone()
+    };
+    assert_eq!(numbers("S1"), json!({ "1": "13", "2": "14" }), "{described}");
+    // Quem não renomeou nada não ganha o campo.
+    assert!(numbers("K1").is_null(), "{described}");
+    // `null` devolve o nome do catálogo, e um número longo ou um terminal sem esse nome é recusado.
+    edit(&mut desk, json!([json!({ "op": "number", "terminal": "S1.2", "number": null })]));
+    let described = call(&mut desk, "describe", json!({}));
+    let components = described["components"].as_array().unwrap();
+    let s1 = components.iter().find(|component| component["label"] == "S1").unwrap();
+    assert_eq!(s1["numbers"], json!({ "1": "13" }), "{described}");
+    let version = version(&mut desk);
+    let too_long = json!([{ "op": "number", "terminal": "S1.1", "number": "123456789" }]);
+    assert_eq!(
+        refusal(&mut desk, "edit", json!({ "version": version, "operations": too_long })),
+        "invalid_designation"
+    );
+    let unknown = json!([{ "op": "number", "terminal": "S1.9", "number": "1" }]);
+    assert_eq!(
+        refusal(&mut desk, "edit", json!({ "version": version, "operations": unknown })),
+        "unknown_terminal"
+    );
+}

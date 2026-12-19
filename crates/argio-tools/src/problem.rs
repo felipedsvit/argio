@@ -263,6 +263,11 @@ impl Problem {
                 "a label has 1 to 64 characters, with no control characters and no spaces at the \
                  ends",
             ),
+            DomainError::InvalidDesignation => Self::new(
+                Code::InvalidDesignation,
+                "a terminal number has 1 to 8 characters, with no control characters and no spaces \
+                 at the ends",
+            ),
             DomainError::InvalidRotation(_) => {
                 Self::new(Code::InvalidRotation, "the rotation must be 0, 90, 180 or 270")
             }

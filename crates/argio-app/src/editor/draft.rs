@@ -6,8 +6,8 @@ use super::route::{Xy, reroute, simplify, split};
 use super::{Anchor, EditError, Selection};
 use argio_catalog::{CatalogError, find, terminals};
 use argio_domain::{
-    Change, Choice, Component, ComponentId, Delays, Document, DomainError, Endpoint, Junction,
-    JunctionId, Label, Point, Replace, Wire, WireId,
+    Change, Choice, Component, ComponentId, Delays, Designation, Document, DomainError, Endpoint,
+    Junction, JunctionId, Label, Point, Replace, TerminalKey, Wire, WireId,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
@@ -161,6 +161,23 @@ impl<'a, F: FnMut() -> Uuid> Draft<'a, F> {
         color: Option<Choice>,
     ) -> Result<(), EditError> {
         self.update(id, |component| component.color = color)
+    }
+
+    /// Troca o número de exibição de um terminal. `None` o devolve ao nome do catálogo.
+    pub(super) fn number(
+        &mut self,
+        id: &ComponentId,
+        terminal: &TerminalKey,
+        number: Option<Designation>,
+    ) -> Result<(), EditError> {
+        self.update(id, |component| match number {
+            Some(number) => {
+                component.numbers.insert(terminal.clone(), number);
+            }
+            None => {
+                component.numbers.remove(terminal);
+            }
+        })
     }
 
     /// Troca os atrasos de um componente. `None` os remove.

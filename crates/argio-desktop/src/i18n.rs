@@ -197,7 +197,7 @@ messages! {
         save_package saving_package package_manual
         menu_file new_project open save save_as quit
         menu_edit undo redo rotate remove reroute arrange_selection arrange_all
-        menu_assistant menu_preferences menu_language follow_system
+        menu_assistant menu_preferences menu_language follow_system show_numbers terminals_title
         show_all simulate stop simulating
         components wire junction properties nothing_selected label coil no_coil color conductor default_color plain_wire
         unlinked energized lit locked
@@ -228,7 +228,7 @@ messages! {
         symbol_key(key) symbol_standard(name) symbol_legacy(reference) symbol_official(reference)
         unsaved_body(name)
         components_selected(count) wires_selected(count)
-        connected_to(names) and_more(count, list) cursor_at(what, x, y)
+        connected_to(names) and_more(count, list) cursor_at(what, x, y) terminal_number_of(name)
         permission_to_edit(name) permission_to_save(name) assistant_connected(name)
         elapsed(time)
         counter_value(count) steps_at(count);

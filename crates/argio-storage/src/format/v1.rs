@@ -1,12 +1,13 @@
-//! Estruturas compartilhadas do arquivo nas versões 1 a 17, separadas dos tipos do domínio.
+//! Estruturas compartilhadas do arquivo nas versões 1 a 18, separadas dos tipos do domínio.
 
 use super::{CURRENT, ReadError};
 use argio_domain::{
-    Choice, Component, ComponentId, Delays, Document, DomainError, Endpoint, Junction, JunctionId,
-    Point, Rotation, Wire, WireId,
+    Choice, Component, ComponentId, Delays, Designation, Document, DomainError, Endpoint, Junction,
+    JunctionId, Point, Rotation, TerminalKey, Wire, WireId,
 };
 use serde::{Deserialize, Deserializer, Serialize};
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -39,6 +40,9 @@ struct Params<'a> {
     on_ms: Option<u32>,
     #[serde(default, deserialize_with = "present_number", skip_serializing_if = "Option::is_none")]
     off_ms: Option<u32>,
+    /// O número de exibição de cada terminal renomeado, por nome do catálogo.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    terminals: BTreeMap<Cow<'a, str>, Cow<'a, str>>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -120,8 +124,14 @@ fn component(file: &FileComponent<'_>) -> Result<(ComponentId, Component), Domai
         coil: file.coil.as_deref().map(ComponentId::try_from).transpose()?,
         color: file.params.color.as_deref().map(Choice::try_from).transpose()?,
         delays: delays(&file.params)?,
+        numbers: numbers(&file.params)?,
     };
     Ok(((&*file.id).try_into()?, component))
+}
+
+fn numbers(params: &Params<'_>) -> Result<BTreeMap<TerminalKey, Designation>, DomainError> {
+    let terminals = params.terminals.iter();
+    terminals.map(|(key, number)| Ok(((&**key).try_into()?, (&**number).try_into()?))).collect()
 }
 
 /// Ausentes valem zero. Sem nenhum dos dois, o componente não tem atrasos.
@@ -165,6 +175,11 @@ pub(super) fn write(document: &Document) -> serde_json::Result<Vec<u8>> {
             color: c.color.as_ref().map(|color| color.as_str().into()),
             on_ms: c.delays.map(Delays::on_ms),
             off_ms: c.delays.map(Delays::off_ms),
+            terminals: c
+                .numbers
+                .iter()
+                .map(|(key, number)| (key.as_str().into(), number.as_str().into()))
+                .collect(),
         },
         coil: c.coil.as_ref().map(|coil| coil.as_str().into()),
     });

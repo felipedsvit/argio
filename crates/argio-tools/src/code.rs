@@ -87,6 +87,8 @@ codes! {
     LabelInUse = "label_in_use", "O componente que tem o rótulo";
     /// O rótulo está vazio, é longo demais ou tem caracteres não permitidos.
     InvalidLabel = "invalid_label", "";
+    /// O número de um terminal está vazio, passa de 8 caracteres ou tem caracteres não permitidos.
+    InvalidDesignation = "invalid_designation", "";
     /// A rotação não é 0, 90, 180 nem 270 graus.
     InvalidRotation = "invalid_rotation", "";
     /// A posição passa dos limites do desenho.

@@ -1462,3 +1462,24 @@ fn ca_47_unconfirmed_or_outdated_save_should_return_to_updates() {
         assert!(screen.pending() && !screen.harness.state().is_closing());
     }
 }
+
+#[test]
+fn ca_79_a_terminal_number_should_be_typed_in_the_properties_and_undone() {
+    let mut screen = Screen::seal();
+    let before = screen.document().clone();
+    let lamp = screen.symbol("H1");
+    screen.click(lamp);
+    let field = screen.harness.get_all_by_label("X1").last().unwrap();
+    field.focus();
+    screen.harness.run();
+    screen.harness.event(Event::Text("7".to_owned()));
+    screen.harness.run();
+    // Sair do campo com um clique em outro componente aplica o número.
+    let coil = screen.symbol("K1");
+    screen.click(coil);
+    let number = screen.find("H1").numbers.get(&"X1".try_into().unwrap());
+    assert_eq!(number.map(|number| number.as_str()), Some("7"));
+    assert!(screen.pending());
+    screen.key(COMMAND, Key::Z);
+    assert_eq!(screen.document(), &before);
+}

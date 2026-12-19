@@ -40,7 +40,7 @@ fn explicit_null_coil_should_be_malformed_but_absent_coil_is_accepted() {
 #[test]
 fn unknown_fields_and_parameters_should_be_malformed() {
     for text in [
-        altered(r#""version": 17"#, r#""version": 17, "extra": 0"#),
+        altered(r#""version": 18"#, r#""version": 18, "extra": 0"#),
         altered(r#""params": {}"#, r#""params": {"volts": 24}"#),
         altered(r#""terminal": "+""#, r#""terminal": "+", "junction": "x""#),
     ] {
@@ -50,19 +50,19 @@ fn unknown_fields_and_parameters_should_be_malformed() {
 
 #[test]
 fn future_version_should_not_look_like_a_corrupted_file() {
-    let future = altered(r#""version": 17"#, r#""version": 18, "novo": {}"#);
-    assert!(matches!(read(future.as_bytes()), Err(ReadError::FutureVersion(18))));
+    let future = altered(r#""version": 18"#, r#""version": 19, "novo": {}"#);
+    assert!(matches!(read(future.as_bytes()), Err(ReadError::FutureVersion(19))));
 }
 
 #[test]
-fn older_projects_should_open_and_be_written_as_version_17() {
+fn older_projects_should_open_and_be_written_as_version_18() {
     let expected = read(SEAL.as_bytes()).unwrap();
-    for version in 1..=16 {
-        let old = altered(r#""version": 17"#, &format!(r#""version": {version}"#));
+    for version in 1..=17 {
+        let old = altered(r#""version": 18"#, &format!(r#""version": {version}"#));
         let document = read(old.as_bytes()).unwrap();
         assert_eq!(document, expected);
         let bytes = write(&document).unwrap();
-        assert!(bytes.starts_with(br#"{"format":"aio","version":17,"#));
+        assert!(bytes.starts_with(br#"{"format":"aio","version":18,"#));
         assert_eq!(read(&bytes).unwrap(), document);
     }
 }
@@ -151,6 +151,11 @@ fn ca_28_largest_project_should_fit_and_read_back_equal() {
             coil: Some(coil.as_str().try_into().unwrap()),
             color: Some("c".repeat(32).as_str().try_into().unwrap()),
             delays: Some(Delays::new(MAX_DELAY_MS, MAX_DELAY_MS).unwrap()),
+            numbers: [(
+                "ABCDEFGHIJKLMNOP".try_into().unwrap(),
+                "\u{10FFFF}".repeat(8).as_str().try_into().unwrap(),
+            )]
+            .into(),
         };
         (long("c", i).as_str().try_into().unwrap(), component)
     });

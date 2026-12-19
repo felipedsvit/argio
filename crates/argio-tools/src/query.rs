@@ -98,6 +98,11 @@ pub struct Component {
     /// Atrasos do relé, em milissegundos. Ausente quando o tipo não tem atraso definido.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub delays: Option<Delays>,
+    /// Número de exibição de cada terminal renomeado, por nome do catálogo. Só muda o texto
+    /// mostrado: as ferramentas seguem citando o terminal pelo nome do catálogo. Ausente sem
+    /// nenhum.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub numbers: BTreeMap<String, String>,
     /// Posição da origem, se pedida.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub at: Option<[i32; 2]>,
@@ -159,6 +164,13 @@ pub fn describe(document: &CheckedDocument, layout: bool) -> Description {
             coil: component.coil.as_ref().map(|coil| names.of(coil)),
             color: component.color.as_ref().map(|color| color.as_str().to_owned()),
             delays: component.delays.map(|d| Delays { on_ms: d.on_ms(), off_ms: d.off_ms() }),
+            numbers: component
+                .numbers
+                .iter()
+                .map(|(terminal, number)| {
+                    (terminal.as_str().to_owned(), number.as_str().to_owned())
+                })
+                .collect(),
             at: layout.then(|| [component.at.x(), component.at.y()]),
             rotation: layout.then(|| component.rotation.degrees()),
             internal_connections: find(&component.kind)

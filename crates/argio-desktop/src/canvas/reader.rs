@@ -94,8 +94,11 @@ pub fn list<'a>(mut items: impl Iterator<Item = &'a str>, separator: &str, texts
 
 fn terminal_name(document: &Document, end: &Endpoint) -> String {
     let Endpoint::Terminal(id, terminal) = end else { return String::new() };
-    let label = document.components().get(id).map_or("", |component| component.label.as_str());
-    format!("{label}.{}", terminal.as_str())
+    let component = document.components().get(id);
+    let label = component.map_or("", |component| component.label.as_str());
+    // O leitor diz o número que a pessoa vê ao lado do terminal.
+    let shown = component.and_then(|component| component.numbers.get(terminal));
+    format!("{label}.{}", shown.map_or(terminal.as_str(), |number| number.as_str()))
 }
 
 /// O estado de um componente, em palavras. Durante a edição, só o de repouso dos contatos.

@@ -35,7 +35,15 @@ impl Text for Description {
             let color = component.color.as_ref().map(|color| format!("  color {color}"));
             let at = component.at.map(|[x, y]| format!("  at {x},{y}"));
             let rotation = component.rotation.map(|degrees| format!("  rotated {degrees}"));
-            let extra = [coil, color, at, rotation].map(Option::unwrap_or_default).concat();
+            let numbers = (!component.numbers.is_empty()).then(|| {
+                let pairs = component
+                    .numbers
+                    .iter()
+                    .map(|(terminal, number)| format!("{terminal}={number}"));
+                format!("  numbers {}", pairs.collect::<Vec<_>>().join(" "))
+            });
+            let extra =
+                [coil, color, numbers, at, rotation].map(Option::unwrap_or_default).concat();
             let internal = connections(component.internal_connections);
             line(
                 &mut out,

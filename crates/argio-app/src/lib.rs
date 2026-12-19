@@ -20,9 +20,9 @@ pub mod model {
         ThroughSymbol, Timing, body, check, definitions, find, reach, terminals,
     };
     pub use argio_domain::{
-        Change, Choice, Component, ComponentId, Delays, Document, DomainError, Endpoint, Junction,
-        JunctionId, Label, MAX_COORDINATE, MAX_DELAY_MS, Point, Replace, Rotation, TerminalKey,
-        TypeKey, Wire, WireId,
+        Change, Choice, Component, ComponentId, Delays, Designation, Document, DomainError,
+        Endpoint, Junction, JunctionId, Label, MAX_COORDINATE, MAX_DELAY_MS, Point, Replace,
+        Rotation, TerminalKey, TypeKey, Wire, WireId,
     };
 }
 

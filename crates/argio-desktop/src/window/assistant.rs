@@ -95,7 +95,9 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
     /// Se uma mudança agora atrapalharia algo que a pessoa está fazendo.
     fn is_busy(&self) -> bool {
         let typing = self.renaming.as_ref().is_some_and(|renaming| renaming.typed != renaming.from);
+        let numbering = self.numbering.as_ref().is_some_and(|number| number.typed != number.from);
         typing
+            || numbering
             || self.canvas.is_busy()
             || self.dialog.is_some()
             || self.ask.is_some()

@@ -94,6 +94,7 @@ Temporizadores, motores, proteções, eletrônica de potência, lógica program�
 | RF-37 | Mover um motor de passo bipolar pelas bobinas | O motor de passo bipolar tem duas bobinas, e a polaridade em cada uma dá o sentido do campo. A cada estado estável, o rotor acompanha a direção do campo pelo caminho mais curto, e a posição, em meios-passos, aparece no relatório, no desenho e no leitor de tela. Um campo que inverte de uma vez não move o rotor. |
 | RF-38 | Mover um motor de passo unipolar pelas metades das bobinas | No unipolar, cada metade energizada dá um sentido ao campo da sua bobina, e as duas metades juntas se anulam. O resto segue o bipolar. |
 | RF-39 | Manter o motor de passo como carga de corrente contínua | Os motores de passo não se misturam com corrente alternada, e uma bobina em série com outra carga é carga em série. |
+| RF-40 | Numerar os terminais de um componente | Cada terminal pode mostrar um número de 1 a 8 caracteres escolhido pela pessoa, editável no painel de propriedades e nas ferramentas, e visível no esquema. O número só muda o que é mostrado: fios, ferramentas e simulação seguem o nome do catálogo. |
 
 ## Linha de comando e assistentes de IA
 
@@ -275,6 +276,7 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | CA-76 | Ligar um motor de passo bipolar por dois botões comutadores em cada bobina e percorrer a sequência de passos inteiros, meios-passos, a volta, o campo que inverte de uma vez e a ausência de corrente. | A posição sobe dois por passo inteiro e um por meio-passo no sentido da sequência, e desce na volta. O primeiro campo só alinha, o campo oposto não move e a falta de corrente mantém a posição. O giro é o sentido do último passo, e parado quando não houve passo. |
 | CA-77 | Ligar um motor de passo unipolar por um botão em cada metade de bobina, percorrer a sequência em onda, apertar as duas metades de uma bobina e soltar tudo. | A posição avança dois por estado no sentido da sequência. As duas metades de uma bobina se anulam, e sem nenhuma metade o rotor fica. A volta pela sequência recua. |
 | CA-78 | Ligar um motor de passo a uma alimentação de corrente alternada e uma bobina em série com uma lâmpada. | O primeiro caso é recusado como alimentações misturadas, e o segundo para com cargas em série. |
+| CA-79 | Dar o número 13 ao terminal 1 de um botão, desfazer, refazer e devolver ao nome do catálogo. Tentar numerar um terminal que o tipo não tem, e um número de nove caracteres. | O número aparece em `describe` e no esquema, e desfazer e `null` o removem. A simulação não muda. O terminal inexistente é recusado como `unknown_terminal`, e o número longo como `invalid_designation`. |
 | CA-61 | Energizar uma bobina com atraso de 1500 ms e um contato temporizado por ela. Apertar S1, esperar, soltar antes do fim do atraso e depois do fim. Repetir com atraso só para desenergizar e com os dois, em NA e em NF. Pedir atraso num tipo que não o aceita e um atraso acima de uma hora. | O contato só muda quando o tempo decorrido alcança o atraso, e soltar antes não muda nada. O atraso de desenergização segura o contato depois de a bobina cair. Sem atraso, o contato é igual ao auxiliar. Um laço temporizado pisca e não trava; sem atraso, oscila e para. O tipo sem atraso é recusado com `delay_not_accepted`, e o atraso acima de uma hora com `invalid_delay`. |
 
 ### Rastreabilidade
@@ -320,6 +322,7 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | RF-37 | CA-76 |
 | RF-38 | CA-77 |
 | RF-39 | CA-78 |
+| RF-40 | CA-79 |
 | Acessibilidade | CA-40 |
 | Desempenho | CA-13, CA-20 |
 | Distribuição | CA-29 |

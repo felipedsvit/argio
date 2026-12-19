@@ -233,6 +233,7 @@ fn component_at_the_edge_should_come_back() {
         coil: None,
         color: None,
         delays: None,
+        numbers: std::collections::BTreeMap::new(),
     };
     let wire = Wire {
         from: Endpoint::Terminal(cid("h"), "X2".try_into().unwrap()),

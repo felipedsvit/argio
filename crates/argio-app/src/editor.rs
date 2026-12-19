@@ -10,8 +10,8 @@ mod settle;
 use crate::history::{History, Revision};
 use argio_catalog::{CatalogError, ChangeError, CheckedDocument, find};
 use argio_domain::{
-    Change, Choice, Component, ComponentId, Delays, Document, DomainError, Endpoint, JunctionId,
-    Label, Point, Replace, Rotation, TerminalKey, TypeKey, WireId,
+    Change, Choice, Component, ComponentId, Delays, Designation, Document, DomainError, Endpoint,
+    JunctionId, Label, Point, Replace, Rotation, TerminalKey, TypeKey, WireId,
 };
 use draft::Draft;
 use std::collections::{BTreeSet, HashSet};
@@ -86,6 +86,15 @@ pub enum Edit {
         id: ComponentId,
         /// Cor nova. O catálogo diz quais cada tipo admite.
         color: Option<Choice>,
+    },
+    /// Troca o número de exibição de um terminal, ou o devolve ao nome do catálogo com `None`.
+    Number {
+        /// Componente.
+        id: ComponentId,
+        /// Terminal, pelo nome do catálogo.
+        terminal: TerminalKey,
+        /// Número novo. Só muda o texto mostrado, nunca o que está ligado a quê.
+        number: Option<Designation>,
     },
     /// Troca os atrasos de uma bobina temporizadora, ou os remove com `None`.
     Delays {
@@ -379,6 +388,7 @@ fn plan<'a, F: FnMut() -> Uuid>(
                 coil: None,
                 color: None,
                 delays: None,
+                numbers: std::collections::BTreeMap::new(),
             };
             draft.insert(new)?;
         }
@@ -390,6 +400,7 @@ fn plan<'a, F: FnMut() -> Uuid>(
             draft.update(id, |component| component.label = label.clone())?;
         }
         Edit::Color { id, color } => draft.paint(id, color.clone())?,
+        Edit::Number { id, terminal, number } => draft.number(id, terminal, number.clone())?,
         Edit::Delays { id, delays } => draft.delay(id, *delays)?,
         Edit::Conduct { wire, conductor } => draft.conduct(wire, conductor.clone())?,
         Edit::Link { contact, coil } => {

@@ -1644,6 +1644,7 @@ mod tests {
                 coil: None,
                 color: None,
                 delays: None,
+                numbers: std::collections::BTreeMap::new(),
             };
             let body: BTreeSet<_> = body(&component).collect();
             for (name, at) in terminals(&component) {

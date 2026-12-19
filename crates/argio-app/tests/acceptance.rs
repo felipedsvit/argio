@@ -13,7 +13,8 @@ use argio_app::editor::{Anchor, Edit, EditError, Editor, Selection};
 use argio_app::{Action, ActionError, Origin, Project};
 use argio_catalog::{CONDUCTORS, CatalogError, ChangeError, CheckedDocument, check};
 use argio_domain::{
-    Component, ComponentId, Delays, Document, DomainError, Endpoint, Point, Rotation, Wire,
+    Component, ComponentId, Delays, Designation, Document, DomainError, Endpoint, Point, Rotation,
+    Wire,
 };
 use argio_simulation::{
     Blocker, Connection, Fault, Halt, Motion, Session, Speed, Spin, Warning, compile,
@@ -54,6 +55,7 @@ fn draft(parts: &[Part<'_>], wires: &[&str]) -> Document {
             coil: (!coil.is_empty()).then(|| cid(coil)),
             color: None,
             delays: None,
+            numbers: std::collections::BTreeMap::new(),
         };
         (cid(id), component)
     });
@@ -2466,4 +2468,54 @@ fn ca_76_the_polarity_of_one_bipolar_coil_alone_should_reverse_the_sequence() {
     let backward = bipolar().press(&held(&["a1", "b1"])).unwrap();
     let backward = backward.press(&held(&["a1", "b2"])).unwrap();
     assert_eq!(stepper(&backward), stepped(Spin::Left, -2));
+}
+
+fn designation(text: &str) -> Designation {
+    text.try_into().unwrap()
+}
+
+#[test]
+fn ca_79_a_terminal_number_should_change_only_what_is_shown() {
+    let document = schematic(
+        &[SOURCE, ("s1", PUSH, ""), ("m1", "motor.dc.pm", "")],
+        &["v.+ s1.1", "s1.2 m1.A1", "v.- m1.A2"],
+    );
+    let before = started(&document);
+    let mut editor = editor(document);
+    editor
+        .edit(&Edit::Number {
+            id: cid("s1"),
+            terminal: "1".try_into().unwrap(),
+            number: Some(designation("13")),
+        })
+        .unwrap();
+    let numbered = editor.document().as_ref().clone();
+    let shown = &numbered.document().components()[&cid("s1")].numbers;
+    assert_eq!(shown.get(&"1".try_into().unwrap()), Some(&designation("13")));
+    // O fio e a simulação seguem pelo nome do catálogo.
+    assert_eq!(started(&numbered), before);
+    let pressed = Session::start(compile(&numbered).unwrap()).unwrap();
+    let pressed = pressed.press(&held(&["s1"])).unwrap();
+    assert_eq!(motion(&pressed), spin(Spin::Right));
+    // Desfazer devolve o nome do catálogo, e `None` também.
+    editor.undo().unwrap();
+    assert!(editor.document().document().components()[&cid("s1")].numbers.is_empty());
+    editor.redo().unwrap();
+    editor
+        .edit(&Edit::Number { id: cid("s1"), terminal: "1".try_into().unwrap(), number: None })
+        .unwrap();
+    assert!(editor.document().document().components()[&cid("s1")].numbers.is_empty());
+}
+
+#[test]
+fn ca_79_a_number_for_a_terminal_the_type_does_not_have_should_be_refused() {
+    let document = schematic(&[SOURCE, ("k1", COIL, "")], &["v.+ k1.A1", "k1.A2 v.-"]);
+    let mut editor = editor(document);
+    let refused = editor.edit(&Edit::Number {
+        id: cid("k1"),
+        terminal: "X9".try_into().unwrap(),
+        number: Some(designation("1")),
+    });
+    assert!(refused.is_err());
+    assert!(editor.document().document().components()[&cid("k1")].numbers.is_empty());
 }

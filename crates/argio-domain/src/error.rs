@@ -19,6 +19,10 @@ pub enum DomainError {
     /// O rótulo está vazio, é longo demais, ou tem caracteres de controle ou espaços nas pontas.
     #[error("invalid label")]
     InvalidLabel,
+    /// O número de exibição está vazio, tem mais de 8 caracteres, ou tem caracteres de controle ou
+    /// espaços nas pontas.
+    #[error("invalid designation")]
+    InvalidDesignation,
     /// A rotação não é 0, 90, 180 ou 270 graus.
     #[error("invalid rotation: {0}")]
     InvalidRotation(u16),

@@ -10,7 +10,7 @@ use crate::view::{self, Hit, Spot, View, Xy, vec};
 use argio_app::editor::{Anchor, Edit, Selection, suggest_label};
 use argio_app::model::{
     Actuator, Change, Component, ComponentId, Document, ElectricalRole, Endpoint, Point, Rotation,
-    TypeKey, find, terminals,
+    TerminalKey, TypeKey, find, terminals,
 };
 use argio_app::workspace::ActiveProject;
 use argio_app::{
@@ -97,6 +97,8 @@ pub struct Canvas {
     pub tool: Tool,
     /// Componentes destacados por um diagnóstico.
     pub marked: BTreeSet<ComponentId>,
+    /// Se todo terminal mostra seu número. Um terminal renomeado mostra o número sempre.
+    pub numbers: bool,
     view: View,
     gesture: Option<Gesture>,
     fitted: bool,
@@ -630,8 +632,16 @@ impl Canvas {
         } else if let Edit::Insert { kind, label, at, rotation } = edit {
             let (kind, label) = (kind.clone(), label.clone());
             let (at, rotation) = (*at, *rotation);
-            let ghost =
-                Component { kind, label, at, rotation, coil: None, color: None, delays: None };
+            let ghost = Component {
+                kind,
+                label,
+                at,
+                rotation,
+                coil: None,
+                color: None,
+                delays: None,
+                numbers: BTreeMap::new(),
+            };
             symbol::draw(painter, &self.view, &ghost, RenderMode::Editor, ink);
         } else if let (Edit::Connect { points, .. }, Tool::Wire(Some(draft))) = (edit, &self.tool) {
             let line = [draft.start].into_iter().chain(points.iter().map(|at| (at.x(), at.y())));
@@ -754,6 +764,7 @@ impl Canvas {
             symbol::draw(painter, &self.view, component, mode, ink);
             let note = note(document, component, state, running.is_on(), texts);
             self.paint_label(painter, palette, component, note);
+            self.paint_numbers(painter, palette, component);
             if mode.marks_terminals() {
                 for (name, at) in terminals(component) {
                     let end = name.try_into().map(|name| Endpoint::Terminal(id.clone(), name));
@@ -764,6 +775,42 @@ impl Canvas {
                     }
                 }
             }
+        }
+    }
+
+    /// O número de cada terminal, ao lado dele e para fora do corpo: o que a pessoa escolheu, ou o
+    /// nome do catálogo. Sem a opção ligada, só aparecem os que ela renomeou.
+    fn paint_numbers(&self, painter: &Painter, palette: &Palette, component: &Component) {
+        let size = self.view.scale() * 0.55;
+        if size < 7.0 {
+            return;
+        }
+        let center = vec((component.at.x(), component.at.y()));
+        for (name, at) in terminals(component) {
+            let number =
+                TerminalKey::try_from(name).ok().and_then(|key| component.numbers.get(&key));
+            if !self.numbers && number.is_none() {
+                continue;
+            }
+            let text = number.map_or(name, |number| number.as_str());
+            let at = vec(at);
+            let (dx, dy) = (at.x - center.x, at.y - center.y);
+            // Para o lado em que o terminal está: de lado o texto fica ao lado, em cima ou embaixo
+            // fica acima ou abaixo.
+            let (offset, align) = if dx.abs() > dy.abs() {
+                if dx > 0.0 {
+                    (vec2(0.4, 0.0), Align2::LEFT_CENTER)
+                } else {
+                    (vec2(-0.4, 0.0), Align2::RIGHT_CENTER)
+                }
+            } else if dy > 0.0 {
+                (vec2(0.0, 0.45), Align2::CENTER_TOP)
+            } else {
+                (vec2(0.0, -0.45), Align2::CENTER_BOTTOM)
+            };
+            let font = FontId::proportional(size.clamp(8.0, 14.0));
+            let color = if number.is_some() { palette.line } else { palette.weak };
+            painter.text(self.view.to_screen(at + offset), align, text, font, color);
         }
     }
 

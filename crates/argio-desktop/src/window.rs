@@ -14,8 +14,9 @@ use crate::view::View;
 use argio_app::editor::{Edit, EditError, Selection};
 use argio_app::files::{Disk, EXTENSION, RealDisk, SaveError};
 use argio_app::model::{
-    CONDUCTORS, Choice as Pick, Component, ComponentId, Delays, Document, ElectricalRole, Label,
-    MAX_DELAY_MS, Point, Rotation, TypeKey, WireId, definitions, find,
+    CONDUCTORS, Choice as Pick, Component, ComponentId, Delays, Designation, Document,
+    ElectricalRole, Label, MAX_DELAY_MS, Point, Rotation, TerminalKey, TypeKey, WireId,
+    definitions, find, terminals,
 };
 use argio_app::workspace::{Abandoned, ActiveProject, Event, Workspace};
 use argio_app::{Action, ActionError, Version};
@@ -89,6 +90,16 @@ struct Renaming {
     typed: String,
 }
 
+/// Número de terminal em edição.
+struct Numbering {
+    id: ComponentId,
+    /// O terminal, pelo nome do catálogo.
+    terminal: String,
+    /// O número de que a edição partiu, vazio se o terminal mostra o nome do catálogo.
+    from: String,
+    typed: String,
+}
+
 /// Estado da janela. Os testes usam um disco que espera ou falha.
 pub struct Window<D = RealDisk> {
     workspace: Workspace<D>,
@@ -111,6 +122,7 @@ pub struct Window<D = RealDisk> {
     refused: Vec<Problem>,
     show_problems: bool,
     renaming: Option<Renaming>,
+    numbering: Option<Numbering>,
     /// O último aviso. Guarda a mensagem, e não o texto, porque o idioma pode mudar.
     status: Option<fn(Texts) -> &'static str>,
     language: Choice,
@@ -174,6 +186,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             refused: vec![],
             show_problems: false,
             renaming: None,
+            numbering: None,
             status: failure.map(|_| {
                 tracing::warn!(recovery_failed = true);
                 Texts::no_recovery as fn(Texts) -> _
@@ -247,6 +260,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
     fn changed_project(&mut self) {
         self.canvas.reset();
         (self.report, self.renaming, self.status) = (None, None, None);
+        self.numbering = None;
         self.refused.clear();
         self.show_problems = false;
         // Responder agora gravaria o projeto novo no lugar do que saiu.
@@ -654,6 +668,10 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                     }
                 }
             });
+            if picked(&ui.checkbox(&mut self.canvas.numbers, self.texts.show_numbers())) {
+                // A opção só muda o desenho: o que está na tela precisa ser redesenhado.
+                ui.ctx().request_repaint();
+            }
         });
     }
 
@@ -796,6 +814,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                             coil: None,
                             color: None,
                             delays: None,
+                            numbers: std::collections::BTreeMap::new(),
                         };
                         let line = ui.visuals().text_color();
                         let ink = Ink { line, active: line, dark: false };
@@ -880,6 +899,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 self.perform(&Action::Edit(Edit::Color { id: id.clone(), color }));
             }
         }
+        self.number_fields(ui, &id, &component);
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             if ui.button(self.texts.rotate()).clicked() {
@@ -955,8 +975,72 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         }
     }
 
+    /// Um campo por terminal: o número mostrado ao lado dele. Vazio mostra o nome do catálogo.
+    fn number_fields(&mut self, ui: &mut Ui, id: &ComponentId, component: &Component) {
+        let names: Vec<&'static str> = terminals(component).map(|(name, _)| name).collect();
+        // Um componente com um só terminal, ou nenhum, não ganha a lista.
+        if names.len() < 2 {
+            return;
+        }
+        ui.add_space(6.0);
+        ui.strong(self.texts.terminals_title());
+        for name in names {
+            let current = TerminalKey::try_from(name)
+                .ok()
+                .and_then(|key| component.numbers.get(&key))
+                .map_or("", |number| number.as_str());
+            ui.horizontal(|ui| {
+                let caption = ui.label(name);
+                let mut typed = match self.numbering.take() {
+                    Some(n) if n.id == *id && n.terminal == name && n.from == current => n.typed,
+                    Some(other) if other.id != *id || other.terminal != name => {
+                        // Outro campo ficou pela metade: o que foi digitado vale.
+                        self.numbering = Some(other);
+                        self.finish_numbering();
+                        current.to_owned()
+                    }
+                    Some(_) | None => current.to_owned(),
+                };
+                let field = TextEdit::singleline(&mut typed).hint_text(name).desired_width(70.0);
+                let response = ui.add(field).labelled_by(caption.id);
+                let response = response.on_hover_text(self.texts.terminal_number_of(name));
+                let cancelled = ui.input(|input| input.key_pressed(Key::Escape));
+                if !(response.lost_focus() && cancelled) {
+                    self.numbering = Some(Numbering {
+                        id: id.clone(),
+                        terminal: name.to_owned(),
+                        from: current.to_owned(),
+                        typed,
+                    });
+                }
+                if response.lost_focus() {
+                    self.finish_numbering();
+                }
+            });
+        }
+    }
+
+    /// Aplica o número de terminal que ainda está sendo digitado.
+    fn finish_numbering(&mut self) {
+        let Some(Numbering { id, terminal, from, typed }) = self.numbering.take() else { return };
+        if typed == from {
+            return;
+        }
+        let Ok(key) = TerminalKey::try_from(terminal.as_str()) else { return };
+        let number = if typed.is_empty() {
+            None
+        } else {
+            match Designation::try_from(typed.as_str()) {
+                Ok(number) => Some(number),
+                Err(error) => return self.after(Err(EditError::from(error).into())),
+            }
+        };
+        self.perform(&Action::Edit(Edit::Number { id, terminal: key, number }));
+    }
+
     /// Aplica o rótulo que ainda está sendo digitado.
     fn finish_renaming(&mut self) {
+        self.finish_numbering();
         let Some(Renaming { id, from, typed }) = self.renaming.take() else { return };
         let component = self.document().components().get(&id);
         if typed == from || component.is_none_or(|component| component.label.as_str() != from) {

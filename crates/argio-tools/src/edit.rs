@@ -3,7 +3,8 @@ use crate::reference::{component, terminal};
 use crate::{Code, Element, Problem};
 use argio_app::editor::{Anchor, Batch, Edit, EditError, Selection, suggest_label};
 use argio_app::model::{
-    Choice, ComponentId, Delays, Document, Endpoint, Label, Point, Rotation, TypeKey, terminals,
+    Choice, ComponentId, Delays, Designation, Document, Endpoint, Label, Point, Rotation, TypeKey,
+    terminals,
 };
 use argio_app::{ActionError, Project};
 use schemars::JsonSchema;
@@ -58,6 +59,15 @@ pub enum Operation {
         component: String,
         /// Color, as listed by the catalog for its type.
         color: Option<String>,
+    },
+    /// Change the number shown beside a terminal, such as `13` or `A1`, or null to show the
+    /// catalog name again. The terminal keeps its catalog name everywhere else: wires, tools and
+    /// the simulation do not change.
+    Number {
+        /// Terminal, by its catalog name, such as `K1.A1`.
+        terminal: String,
+        /// Number shown, 1 to 8 characters, or null.
+        number: Option<String>,
     },
     /// Change the delays of a relay coil, in milliseconds, up to one hour each. The contacts that
     /// a coil times follow these delays: `timed_on` contacts take `on_ms`, `timed_off` take
@@ -255,6 +265,19 @@ impl<F: FnMut() -> Uuid> Work<'_, '_, F> {
                 let id = self.component(component)?;
                 let color = self.color(&id, color.as_deref())?;
                 self.edit(&Edit::Color { id, color })?;
+            }
+            Operation::Number { terminal: text, number } => {
+                let Endpoint::Terminal(id, terminal) = terminal(self.document(), text)? else {
+                    return Ok(());
+                };
+                let number = number
+                    .as_deref()
+                    .map(|number| {
+                        Designation::try_from(number)
+                            .map_err(|error| Problem::domain(self.document(), &error))
+                    })
+                    .transpose()?;
+                self.edit(&Edit::Number { id, terminal, number })?;
             }
             Operation::Delay { component, on_ms, off_ms } => {
                 let id = self.component(component)?;

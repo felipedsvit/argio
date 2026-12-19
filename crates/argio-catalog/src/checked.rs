@@ -125,6 +125,14 @@ fn verify(document: &Document) -> Result<(), CatalogError> {
         {
             return Err(CatalogError::UnknownColor { id: id.clone(), color: color.clone() });
         }
+        for terminal in component.numbers.keys() {
+            if !own.terminals().any(|name| name == terminal.as_str()) {
+                return Err(CatalogError::UnknownTerminal {
+                    id: id.clone(),
+                    terminal: terminal.clone(),
+                });
+            }
+        }
         if component.delays.is_some() && !own.accepts_delays() {
             return Err(CatalogError::DelayNotAccepted(id.clone()));
         }
@@ -176,6 +184,7 @@ mod tests {
             coil: coil.map(cid),
             color: None,
             delays: None,
+            numbers: std::collections::BTreeMap::new(),
         }
     }
 
@@ -199,6 +208,18 @@ mod tests {
             check(document(&[("c", "contact.aux.no", Some("h")), ("h", "lamp.pilot", None)])),
             Err(CatalogError::NotACoil { contact: cid("c"), target: cid("h") })
         );
+    }
+
+    #[test]
+    fn check_should_refuse_a_number_for_a_terminal_the_type_does_not_have() {
+        let mut coil = component("coil.relay", None);
+        coil.numbers.insert("A1".try_into().unwrap(), "7".try_into().unwrap());
+        let ok = Document::new([(cid("k"), coil.clone())], [], []).unwrap();
+        assert!(check(ok).is_ok());
+        coil.numbers.insert("X9".try_into().unwrap(), "8".try_into().unwrap());
+        let bad = Document::new([(cid("k"), coil)], [], []).unwrap();
+        let terminal = "X9".try_into().unwrap();
+        assert_eq!(check(bad), Err(CatalogError::UnknownTerminal { id: cid("k"), terminal }));
     }
 
     #[test]

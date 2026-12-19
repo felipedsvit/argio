@@ -83,6 +83,20 @@ text_type!(
     }
 );
 
+text_type!(
+    /// Número de exibição de um terminal, como `13` ou `A1`: o texto mostrado ao lado dele.
+    ///
+    /// Tem de 1 a 8 caracteres, sem caracteres de controle e sem espaços nas pontas. Não identifica
+    /// o terminal: quem faz isso é o [`TerminalKey`] do catálogo.
+    Designation,
+    InvalidDesignation,
+    |t| {
+        (1..=8).contains(&t.chars().count())
+            && !t.chars().any(char::is_control)
+            && t.trim().len() == t.len()
+    }
+);
+
 /// Chave do tipo de um componente, como `coil.relay`.
 ///
 /// O domínio aceita qualquer texto. O catálogo decide se o tipo existe.
@@ -124,6 +138,16 @@ mod tests {
         }
         for bad in ["", " ", "K1 ", "\u{a0}K1", "K\n1", &"ã".repeat(65)] {
             assert_eq!(Label::try_from(bad), Err(DomainError::InvalidLabel), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn designation_should_be_short_and_visible() {
+        for ok in ["1", "13", "A1", "U1-2", &"ã".repeat(8)] {
+            assert!(Designation::try_from(ok).is_ok(), "{ok}");
+        }
+        for bad in ["", " ", "1 ", "\u{a0}1", "1\n", &"ã".repeat(9)] {
+            assert_eq!(Designation::try_from(bad), Err(DomainError::InvalidDesignation), "{bad:?}");
         }
     }
 
