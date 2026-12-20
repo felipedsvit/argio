@@ -11,7 +11,9 @@ pub trait Text {
 impl Text for Vec<Kind> {
     fn text(&self) -> String {
         let mut out = String::new();
-        for Kind { key, role, terminals, rest, colors, internal_connections, variations } in self {
+        for Kind { key, role, terminals, rest, colors, internal_connections, variations, .. } in
+            self
+        {
             let rest = rest.map(|rest| format!("  {rest} at rest")).unwrap_or_default();
             let colors = if colors.is_empty() {
                 String::new()
@@ -51,8 +53,14 @@ impl Text for Description {
                     .map(|(terminal, number)| format!("{terminal}={number}"));
                 format!("  numbers {}", pairs.collect::<Vec<_>>().join(" "))
             });
-            let extra =
-                [coil, color, numbers, at, rotation].map(Option::unwrap_or_default).concat();
+            let display = (!component.display.is_empty()).then(|| {
+                let pairs =
+                    component.display.iter().map(|(field, value)| format!("{field}={value:?}"));
+                format!("  values {}", pairs.collect::<Vec<_>>().join(" "))
+            });
+            let extra = [coil, color, numbers, display, at, rotation]
+                .map(Option::unwrap_or_default)
+                .concat();
             let internal = connections(component.internal_connections);
             line(
                 &mut out,

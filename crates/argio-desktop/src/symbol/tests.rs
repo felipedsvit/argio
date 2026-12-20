@@ -16,6 +16,7 @@ fn sample(key: &str, rotation: Rotation) -> Component {
         coil: None,
         color: None,
         delays: None,
+        display: Default::default(),
         numbers: std::collections::BTreeMap::new(),
     }
 }

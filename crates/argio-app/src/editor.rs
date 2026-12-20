@@ -10,8 +10,9 @@ mod settle;
 use crate::history::{History, Revision};
 use argio_catalog::{CatalogError, ChangeError, CheckedDocument, find};
 use argio_domain::{
-    Change, Choice, Component, ComponentId, Delays, Designation, Document, DomainError, Endpoint,
-    JunctionId, Label, Point, Replace, Rotation, TerminalKey, TypeKey, WireId,
+    Change, Choice, Component, ComponentId, Delays, Designation, DisplayField, Document,
+    DomainError, Endpoint, JunctionId, Label, Point, Replace, Rotation, TerminalKey, TypeKey,
+    WireId,
 };
 use draft::Draft;
 use std::collections::{BTreeSet, HashSet};
@@ -104,6 +105,15 @@ pub enum Edit {
         terminal: TerminalKey,
         /// Número novo. Só muda o texto mostrado, nunca o que está ligado a quê.
         number: Option<Designation>,
+    },
+    /// Altera uma anotação do esquema ou a remove com `None`.
+    DisplayValue {
+        /// Componente anotado.
+        id: ComponentId,
+        /// Campo a editar.
+        field: DisplayField,
+        /// Valor e unidade digitados.
+        value: Option<String>,
     },
     /// Troca os atrasos de uma bobina temporizadora, ou os remove com `None`.
     Delays {
@@ -400,6 +410,7 @@ fn plan<'a, F: FnMut() -> Uuid>(
                 coil: None,
                 color: None,
                 delays: None,
+                display: Default::default(),
                 numbers: std::collections::BTreeMap::new(),
             };
             draft.insert(new)?;
@@ -413,6 +424,11 @@ fn plan<'a, F: FnMut() -> Uuid>(
         }
         Edit::Color { id, color } => draft.paint(id, color.clone())?,
         Edit::Retype { id, kind } => draft.retype(id, kind)?,
+        Edit::DisplayValue { id, field, value } => {
+            let mut display = draft.component(id)?.display.clone();
+            display.set(*field, value.as_deref())?;
+            draft.update(id, |component| component.display = display)?;
+        }
         Edit::Number { id, terminal, number } => draft.number(id, terminal, number.clone())?,
         Edit::Delays { id, delays } => draft.delay(id, *delays)?,
         Edit::Conduct { wire, conductor } => draft.conduct(wire, conductor.clone())?,

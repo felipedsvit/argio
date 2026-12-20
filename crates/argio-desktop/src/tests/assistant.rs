@@ -369,7 +369,7 @@ fn ca_38_assistant_should_wait_while_the_person_is_in_the_middle_of_something() 
 
     assert_eq!(screen.document(), &before);
     outside.call(&mut screen, "edit", edit.clone()).unwrap();
-    screen.key(COMMAND, Key::N);
+    screen.key(COMMAND, Key::W);
     assert!(screen.shows("Salvar as alterações?"));
     let version = outside.version(&mut screen);
     let again = json!({ "version": version, "operations": operations });
@@ -651,4 +651,19 @@ fn view_should_only_follow_who_was_seeing_everything() {
     outside.edit(&mut screen, &far).unwrap();
     assert!(screen.harness.state().canvas().area().contains(screen.symbol("H2")));
     assert!(screen.harness.state().canvas().area().contains(screen.symbol("K1")));
+}
+
+#[test]
+fn ca_84_assistant_should_stay_with_the_authorized_tab() {
+    let (mut screen, mut outside) = connected(Screen::seal(), false);
+    let version = outside.version(&mut screen);
+    screen.key(COMMAND, Key::N);
+    assert!(screen.document().components().is_empty());
+    assert_eq!(outside.version(&mut screen), version);
+    outside
+        .edit(&mut screen, &json!([{ "op": "rename", "component": "H1", "label": "H9" }]))
+        .unwrap();
+    assert!(screen.document().components().is_empty());
+    screen.key(Modifiers::CTRL, Key::Tab);
+    assert_eq!(screen.find("H9").label.as_str(), "H9");
 }

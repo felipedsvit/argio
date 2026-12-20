@@ -31,6 +31,16 @@ impl<D: Send + Sync + 'static, T: Send + 'static> Worker<D, T> {
         Self { disk: Arc::new(disk), notify, running: None, pending: 0 }
     }
 
+    /// Uma fila independente com o mesmo disco e notificação.
+    pub(crate) fn sibling(&self) -> Self {
+        Self {
+            disk: Arc::clone(&self.disk),
+            notify: Arc::clone(&self.notify),
+            running: None,
+            pending: 0,
+        }
+    }
+
     /// `name` identifica o trabalho no registro local, com a duração dele.
     pub(crate) fn send(&mut self, name: &'static str, job: impl FnOnce(&D) -> T + Send + 'static) {
         let job = move |disk: &D| {

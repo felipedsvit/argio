@@ -268,6 +268,10 @@ impl Problem {
                 "a label has 1 to 64 characters, with no control characters and no spaces at the \
                  ends",
             ),
+            DomainError::InvalidDisplayValue => Self::new(
+                Code::InvalidDisplayValue,
+                "the display value or unit is invalid for this field",
+            ),
             DomainError::InvalidDesignation => Self::new(
                 Code::InvalidDesignation,
                 "a terminal number has 1 to 8 characters, with no control characters and no spaces \
@@ -324,6 +328,11 @@ impl Problem {
                     .about(document, [id])
                     .detail(color.as_str())
             }
+            CatalogError::DisplayNotAccepted(id) => Self::new(
+                Code::DisplayNotAccepted,
+                "this component type does not accept this display field",
+            )
+            .about(document, [id]),
             CatalogError::DelayNotAccepted(id) => {
                 Self::new(Code::DelayNotAccepted, "this component type does not accept delays")
                     .about(document, [id])
@@ -367,6 +376,9 @@ impl Problem {
     pub fn save(error: &SaveError) -> Self {
         const UNWRITABLE: &str = "the file could not be written and was not changed";
         match error {
+            SaveError::OpenInAnotherTab => {
+                Self::new(Code::OpenInAnotherTab, "the file is open in another tab")
+            }
             SaveError::Changed => Self::new(
                 Code::ChangedOutside,
                 "another program changed the file since it was opened; open it again or confirm \

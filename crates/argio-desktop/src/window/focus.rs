@@ -12,6 +12,8 @@ use eframe::egui::{
 pub(super) enum Region {
     Menus,
     Permission,
+    Documents,
+    Start,
     Catalog,
     Canvas,
     Properties,
@@ -87,7 +89,14 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         let focused = ui.memory(|memory| memory.focused());
         let Some(id) = focused else {
             if matches!(self.held, Held::Free) && !Popup::is_any_open(ui.ctx()) {
-                ui.memory_mut(|memory| memory.request_focus(Canvas::id()));
+                let target = if self.tabs.home {
+                    widgets(ui.ctx()).first().map(|(id, _)| *id)
+                } else {
+                    Some(Canvas::id())
+                };
+                if let Some(target) = target {
+                    ui.memory_mut(|memory| memory.request_focus(target));
+                }
             }
             return;
         };

@@ -93,7 +93,10 @@ impl Choice {
     }
 
     pub fn preferences(self) -> Preferences {
-        Preferences { language: self.manual.map(|language| language.tag().to_owned()) }
+        Preferences {
+            language: self.manual.map(|language| language.tag().to_owned()),
+            ..Preferences::default()
+        }
     }
 
     pub fn texts(self) -> Texts {
@@ -167,6 +170,9 @@ macro_rules! messages {
                     all.insert(format!("{key}[{form}]"), vec!["count"]);
                 }
             }
+            for field in argio_app::model::DisplayField::ALL {
+                all.insert(format!("display.{}", field.key()), vec![]);
+            }
             for code in Code::ALL {
                 all.insert(format!("problem.{}", code.as_str()), vec![]);
             }
@@ -219,7 +225,10 @@ messages! {
         unconnected a_junction a_wire nothing_here simulation_started simulation_stopped
         menu_bar status_bar problem_list
         group_connections group_supply group_controls group_loads group_general group_time
-        show_grid snap_always hidden_selection palette_toggle
+        show_grid snap_always hidden_selection palette_toggle display_values show_values
+        document_tabs start_page tab_limit open_in_other_tab recent_projects no_recent_projects
+        theme_menu theme_dark theme_light group_modify group_simulation
+        variation_values_removed variation_wires_and_values_removed
         ready no_problems
         hint_insert hint_wire_start hint_wire_end hint_join hint_press hint_select
         hint_insert_keys hint_wire_start_keys hint_wire_end_keys hint_join_keys hint_press_keys
@@ -244,7 +253,7 @@ messages! {
         unsaved_body(name)
         components_selected(count) wires_selected(count)
         connected_to(names) and_more(count, list) cursor_at(what, x, y) terminal_number_of(name) layers_hidden(count)
-        grid_coordinates(x, y) command_unknown(word) command_not_number(word) command_usage(usage)
+        close_document(name) active_document(name) grid_coordinates(x, y) command_unknown(word) command_not_number(word) command_usage(usage)
         permission_to_edit(name) permission_to_save(name) assistant_connected(name)
         elapsed(time)
         counter_value(count) steps_at(count);
@@ -280,6 +289,10 @@ impl Texts {
     }
 
     /// Nome de um tipo de componente.
+    pub fn display_field(self, field: argio_app::model::DisplayField) -> &'static str {
+        self.find(&format!("display.{}", field.key()))
+    }
+
     pub fn kind(self, key: &str) -> &'static str {
         self.find(&format!("kind.{key}"))
     }
@@ -419,7 +432,8 @@ mod tests {
             ("", Language::Portuguese),
             ("../en", Language::Portuguese),
         ] {
-            let preferences = Preferences { language: Some(saved.to_owned()) };
+            let preferences =
+                Preferences { language: Some(saved.to_owned()), ..Preferences::default() };
             let choice = Choice::new(Some("pt-PT"), &preferences);
             assert_eq!(choice.texts().language, expected, "{saved}");
         }

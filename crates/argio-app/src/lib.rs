@@ -21,9 +21,9 @@ pub mod model {
         definitions, find, palette_types, reach, terminals, variations,
     };
     pub use argio_domain::{
-        Change, Choice, Component, ComponentId, Delays, Designation, Document, DomainError,
-        Endpoint, Junction, JunctionId, Label, MAX_COORDINATE, MAX_DELAY_MS, Point, Replace,
-        Rotation, TerminalKey, TypeKey, Wire, WireId,
+        Change, Choice, Component, ComponentId, Delays, Designation, DisplayField, DisplayValues,
+        Document, DomainError, Endpoint, Junction, JunctionId, Label, MAX_COORDINATE, MAX_DELAY_MS,
+        Point, Replace, Rotation, TerminalKey, TypeKey, Wire, WireId,
     };
 }
 

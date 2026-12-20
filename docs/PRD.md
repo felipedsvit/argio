@@ -99,6 +99,8 @@ Temporizadores, motores, proteções, eletrônica de potência, lógica program�
 | RF-42 | Esconder o desenho por camada | A janela esconde e mostra, por camada, os fios de cada tipo de condutor e os componentes de cada cor, sem mudar o projeto nem a simulação. O que está escondido não responde ao mouse, segue alcançável pelo teclado e é anunciado como oculto, e a barra de estado diz quantas camadas estão escondidas. |
 | RF-43 | Detector com saídas complementares | Detectores NPN e PNP de quatro fios comutam as saídas NA e NF juntas. |
 | RF-44 | Faixa de comandos | As abas dão acesso às ações e às famílias do catálogo. A janela agrupa propriedades, aceita edições pela linha de comando e mostra coordenadas e grade. |
+| RF-45 | Abas de projeto | Editar, salvar, recuperar e simular projetos independentes na mesma janela. |
+| RF-46 | Valores de exibição | Guardar e editar valores e observações do esquema sem alterar o comportamento elétrico. |
 
 ## Linha de comando e assistentes de IA
 
@@ -285,6 +287,8 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | CA-81 | Em um esquema com sinalizadores de cores diferentes e fios positivo e negativo, esconder a cor vermelha e o condutor positivo pelo menu de Preferências. Clicar onde estavam, simular, depois mostrar tudo. Repetir só com o teclado. | Os escondidos saem do desenho e não respondem ao mouse, a barra de estado diz `Camadas ocultas: 2`, o projeto continua igual e sem alterações pendentes, e a simulação acende o sinalizador escondido. Pelo teclado, o componente escondido é alcançado e anunciado como oculto. `Mostrar todas` devolve tudo. |
 | CA-82 | Simular as duas saídas dos oito detectores de quatro fios com uma carga em cada saída. Interromper WH e, em outro ensaio, ligar BK ao polo oposto ao comutado. | Só a carga de WH acende em repouso. A detecção acende só a de BK. Soltar restaura o repouso. O fio interrompido é diagnosticado antes de simular e o curto aparece ao detectar. |
 | CA-83 | Inserir, ligar, mover, girar e remover pela linha de comando. Tentar comando inválido, desfazer e alternar a grade pelo teclado. Percorrer a faixa, o catálogo e os grupos de propriedades nos três idiomas. | Cada edição bem-sucedida ocupa uma etapa no histórico. A recusa é anunciada e mantém o texto. A grade pode sumir, e as coordenadas continuam inteiras. Os controles têm foco visível e nomes acessíveis. |
+| CA-84 | Abrir dois projetos, iniciar uma simulação e trocar de aba enquanto a primeira grava. | A gravação, o histórico e o tempo continuam pertencendo ao projeto de origem. |
+| CA-85 | Anotar uma fonte e um sensor, desfazer a edição e salvar em formato v20. | O valor com unidade pode ser descrito, reaberto e desfeito. A simulação tem o mesmo resultado. |
 | CA-61 | Energizar uma bobina com atraso de 1500 ms e um contato temporizado por ela. Apertar S1, esperar, soltar antes do fim do atraso e depois do fim. Repetir com atraso só para desenergizar e com os dois, em NA e em NF. Pedir atraso num tipo que não o aceita e um atraso acima de uma hora. | O contato só muda quando o tempo decorrido alcança o atraso, e soltar antes não muda nada. O atraso de desenergização segura o contato depois de a bobina cair. Sem atraso, o contato é igual ao auxiliar. Um laço temporizado pisca e não trava; sem atraso, oscila e para. O tipo sem atraso é recusado com `delay_not_accepted`, e o atraso acima de uma hora com `invalid_delay`. |
 
 ### Rastreabilidade
@@ -335,6 +339,8 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | RF-42 | CA-81 |
 | RF-43 | CA-82 |
 | RF-44 | CA-83 |
+| RF-45 | CA-84 |
+| RF-46 | CA-85 |
 | Acessibilidade | CA-40 |
 | Desempenho | CA-13, CA-20 |
 | Distribuição | CA-29 |

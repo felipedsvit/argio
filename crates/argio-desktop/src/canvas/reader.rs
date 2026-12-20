@@ -396,6 +396,12 @@ impl Spoken<'_> {
             let Endpoint::Terminal(_, terminal) = &end else { continue };
             parts.push(format!("{}: {}", terminal.as_str(), self.stop(id, Some(&end)).1));
         }
+        parts.extend(
+            component
+                .display
+                .iter()
+                .map(|(field, value)| format!("{}: {value}", texts.display_field(field))),
+        );
         parts.retain(|part| !part.is_empty());
         let mut name =
             format!("{}, {}", component.label.as_str(), texts.kind(component.kind.as_str()));

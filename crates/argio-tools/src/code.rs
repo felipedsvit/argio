@@ -89,6 +89,12 @@ codes! {
     NotAVariation = "not_a_variation", "";
     /// O rótulo está vazio, é longo demais ou tem caracteres não permitidos.
     InvalidLabel = "invalid_label", "";
+    /// O destino já está aberto em outra aba.
+    OpenInAnotherTab = "open_in_another_tab", "";
+    /// O valor de exibição ou sua unidade é inválido.
+    InvalidDisplayValue = "invalid_display_value", "";
+    /// O tipo do componente não admite o campo de exibição.
+    DisplayNotAccepted = "display_not_accepted", "O componente citado";
     /// O número de um terminal está vazio, passa de 8 caracteres ou tem caracteres não permitidos.
     InvalidDesignation = "invalid_designation", "";
     /// A rotação não é 0, 90, 180 nem 270 graus.

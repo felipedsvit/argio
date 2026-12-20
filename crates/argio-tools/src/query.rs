@@ -36,6 +36,8 @@ pub struct Kind {
     /// `poles`. Ausente se o tipo não tem variações.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub variations: BTreeMap<&'static str, Vec<&'static str>>,
+    /// Campos de exibição permitidos e suas unidades.
+    pub display_fields: BTreeMap<&'static str, &'static [&'static str]>,
 }
 
 fn slice_is_empty<T>(slice: &&[T]) -> bool {
@@ -94,6 +96,11 @@ pub fn catalog() -> Vec<Kind> {
                 colors,
                 internal_connections,
                 variations,
+                display_fields: argio_app::model::DisplayField::ALL
+                    .into_iter()
+                    .filter(|field| definition.accepts_display(*field))
+                    .map(|field| (field.key(), field.units()))
+                    .collect(),
             }
         })
         .collect()
@@ -123,6 +130,9 @@ pub struct Component {
     /// nenhum.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub numbers: BTreeMap<String, String>,
+    /// Metadados de exibição.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub display: BTreeMap<&'static str, String>,
     /// Posição da origem, se pedida.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub at: Option<[i32; 2]>,
@@ -184,6 +194,11 @@ pub fn describe(document: &CheckedDocument, layout: bool) -> Description {
             coil: component.coil.as_ref().map(|coil| names.of(coil)),
             color: component.color.as_ref().map(|color| color.as_str().to_owned()),
             delays: component.delays.map(|d| Delays { on_ms: d.on_ms(), off_ms: d.off_ms() }),
+            display: component
+                .display
+                .iter()
+                .map(|(field, value)| (field.key(), value.to_owned()))
+                .collect(),
             numbers: component
                 .numbers
                 .iter()

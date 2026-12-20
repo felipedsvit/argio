@@ -102,6 +102,7 @@ pub struct Canvas {
     pub layers: Layers,
     /// Se todo terminal mostra seu número. Um terminal renomeado mostra o número sempre.
     pub numbers: bool,
+    pub show_values: bool,
     /// Esconde apenas as linhas da grade.
     pub hide_grid: bool,
     view: View,
@@ -227,6 +228,7 @@ impl Canvas {
             layers: std::mem::take(&mut self.layers),
             hide_grid: self.hide_grid,
             numbers: self.numbers,
+            show_values: self.show_values,
             ..Self::default()
         };
     }
@@ -242,6 +244,15 @@ impl Canvas {
         }
         let point = self.view.spot(pointer).snap();
         Some((point.x(), point.y()))
+    }
+
+    /// Cancela o gesto que não pode continuar depois de trocar de aba.
+    pub fn leave_tab(&mut self) {
+        self.gesture = None;
+        self.preview = None;
+        if matches!(self.tool, Tool::Wire(Some(_))) {
+            self.tool = Tool::Wire(None);
+        }
     }
 
     /// Mostra o desenho inteiro no próximo quadro.
@@ -666,6 +677,7 @@ impl Canvas {
                 coil: None,
                 color: None,
                 delays: None,
+                display: Default::default(),
                 numbers: BTreeMap::new(),
             };
             symbol::draw(painter, &self.view, &ghost, RenderMode::Editor, ink);
@@ -683,16 +695,27 @@ impl Canvas {
             self.view.to_drawing(self.view.area().min),
             self.view.to_drawing(self.view.area().max),
         );
-        let stroke = Stroke::new(1.0, palette.grid);
+        let stroke = |line: f32| {
+            let major = line.rem_euclid(5.0) == 0.0;
+            Stroke::new(1.0, palette.grid.gamma_multiply(if major { 1.0 } else { 0.42 }))
+        };
         let lines = |from: f32, to: f32| {
             (view::round(from).div_euclid(step)..=view::round(to).div_euclid(step))
                 .map(move |line| (line * step) as f32)
         };
         for x in lines(from.x, to.x) {
-            painter.vline(self.view.to_screen(vec2(x, 0.0)).x, self.view.area().y_range(), stroke);
+            painter.vline(
+                self.view.to_screen(vec2(x, 0.0)).x,
+                self.view.area().y_range(),
+                stroke(x),
+            );
         }
         for y in lines(from.y, to.y) {
-            painter.hline(self.view.area().x_range(), self.view.to_screen(vec2(0.0, y)).y, stroke);
+            painter.hline(
+                self.view.area().x_range(),
+                self.view.to_screen(vec2(0.0, y)).y,
+                stroke(y),
+            );
         }
     }
 
@@ -795,7 +818,21 @@ impl Canvas {
             let mode =
                 if running.is_on() { RenderMode::Simulation(state) } else { RenderMode::Editor };
             symbol::draw(painter, &self.view, component, mode, ink);
-            let note = note(document, component, state, running.is_on(), texts);
+            let mut note = note(document, component, state, running.is_on(), texts);
+            if self.show_values {
+                let values = component
+                    .display
+                    .iter()
+                    .filter(|(field, _)| *field != argio_app::model::DisplayField::Note)
+                    .map(|(_, value)| value);
+                for value in values {
+                    let (text, _) = note.get_or_insert_with(|| (String::new(), false));
+                    if !text.is_empty() {
+                        text.push_str(" · ");
+                    }
+                    text.push_str(value);
+                }
+            }
             self.paint_label(painter, palette, component, note);
             self.paint_numbers(painter, palette, component);
             if mode.marks_terminals() {

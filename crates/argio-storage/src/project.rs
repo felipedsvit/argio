@@ -24,6 +24,9 @@ pub enum OpenError {
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum SaveError {
+    /// Outro projeto da janela já usa o destino.
+    #[error("the file is open in another tab")]
+    OpenInAnotherTab,
     /// O documento não pôde ser convertido.
     #[error(transparent)]
     Encode(#[from] WriteError),

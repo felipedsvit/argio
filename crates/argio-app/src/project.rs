@@ -76,6 +76,12 @@ impl<F: FnMut() -> Uuid> Project<F> {
         self.file.as_ref()
     }
 
+    /// Desvincula o caminho de uma cópia recuperada para exigir Salvar como.
+    pub fn detach_file(&mut self) {
+        self.file = None;
+        self.saved = None;
+    }
+
     /// Se o estado atual ainda não está no arquivo.
     pub fn has_unsaved_changes(&self) -> bool {
         self.saved != Some(self.editor.revision())

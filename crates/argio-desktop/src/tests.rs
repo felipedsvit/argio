@@ -68,6 +68,8 @@ fn window_in(
     };
     let mut harness = Harness::builder()
         .with_size(Vec2::new(1100.0, 720.0))
+        // A resposta da gravação pode reabrir um diálogo durante a transição de janela.
+        .with_max_steps(8)
         .build_ui_state(show, Window::new(workspace, None, None, language, Some(preferences)));
     crate::theme::apply(&harness.ctx);
     harness.run();
@@ -1250,12 +1252,17 @@ fn repeated_key_should_lock_the_button_once() {
 }
 
 #[test]
-fn new_project_should_discard_only_when_asked() {
+fn ca_84_new_project_should_keep_the_changed_tab_and_close_only_when_asked() {
     let mut screen = exercise();
+    let changed = screen.document().clone();
     screen.key(COMMAND, Key::N);
+    assert_eq!(screen.document(), &Document::default());
+    screen.key(Modifiers::CTRL, Key::Tab);
+    assert_eq!(screen.document(), &changed);
+    screen.key(COMMAND, Key::W);
     screen.key(Modifiers::NONE, Key::Escape);
-    assert_eq!(screen.document().components().len(), 5);
-    screen.key(COMMAND, Key::N);
+    assert_eq!(screen.document(), &changed);
+    screen.key(COMMAND, Key::W);
     screen.press("Não salvar");
     assert_eq!(screen.document(), &Document::default());
     assert!(!screen.pending());
@@ -1267,7 +1274,7 @@ fn dialog_should_keep_the_drawing_out_of_reach() {
     let before = screen.document().clone();
     let coil = screen.symbol("K1");
     screen.click(coil);
-    screen.key(COMMAND, Key::N);
+    screen.key(COMMAND, Key::W);
     screen.key(Modifiers::NONE, Key::Delete);
     screen.key(COMMAND, Key::Z);
     let corner = pos2(250.0, 130.0);
@@ -1382,13 +1389,14 @@ fn late_failure_should_not_offer_to_replace_the_file_with_another_project() {
     screen.disk.hold();
     screen.key(COMMAND, Key::S);
     screen.key(COMMAND, Key::N);
-    screen.press("Não salvar");
     assert!(screen.document().components().is_empty());
     screen.disk.release();
     screen.settle();
     assert!(!screen.shows("Substituir o arquivo?"));
     assert!(screen.shows("selo.aio"), "a falha continua sendo contada");
-    screen.press("Fechar");
+    screen.key(Modifiers::CTRL, Key::Tab);
+    assert!(screen.shows("Substituir o arquivo?"));
+    screen.press("Cancelar");
     assert_eq!(fs::read_to_string(&path).unwrap(), external);
 }
 
@@ -1423,10 +1431,11 @@ fn change_made_while_choosing_a_file_should_not_be_lost() {
     screen.click(lamp);
     screen.key(Modifiers::NONE, Key::ArrowRight);
     screen.open(other.clone());
-    assert!(screen.shows("Salvar as alterações?"));
-    screen.press("Não salvar");
+    assert!(!screen.shows("Salvar as alterações?"));
     screen.settle();
     assert_eq!(screen.harness.state().project().file().unwrap().path, other);
+    screen.key(Modifiers::CTRL, Key::Tab);
+    assert!(screen.pending());
 }
 
 #[test]
@@ -1588,4 +1597,46 @@ fn ca_81_hidden_layers_should_leave_the_drawing_and_the_pointer_but_not_the_proj
     let lamp = screen.symbol("H3");
     screen.click(lamp);
     assert_eq!(screen.harness.state().canvas().selection.components.len(), 1);
+}
+
+#[test]
+fn ca_84_each_tab_should_keep_its_project_simulation_and_history() {
+    let mut screen = Screen::seal();
+    let seal = screen.document().clone();
+    screen.key(Modifiers::NONE, Key::F5);
+    screen.key(Modifiers::NONE, Key::F8);
+    let second = screen.path("saidas.aio");
+    fs::write(&second, include_str!("../../../fuzz/seeds/aio-v20-values.aio")).unwrap();
+    screen.open(second);
+    screen.key(Modifiers::NONE, Key::F5);
+    assert_eq!(screen.active(), labels(&["H2"]));
+    let next = Modifiers::CTRL;
+    screen.key(next, Key::Tab);
+    assert_eq!(screen.document(), &seal);
+    assert_eq!(screen.harness.state().project().simulation().unwrap().elapsed_ms(), 1000);
+    screen.key(next, Key::Tab);
+    assert_eq!(screen.active(), labels(&["H2"]));
+    assert_eq!(screen.harness.state().project().simulation().unwrap().elapsed_ms(), 0);
+
+    let same = screen.path("selo.aio");
+    screen.open(same);
+    assert_eq!(screen.document(), &seal);
+    assert_eq!(screen.harness.get_all_by_label("selo.aio").count(), 1);
+}
+
+#[test]
+fn ca_85_display_value_should_be_editable_in_properties_and_undoable() {
+    let mut screen = Screen::seal();
+    screen.click(screen.symbol("G1"));
+    let field = screen.harness.get_by_label("Tensão");
+    field.focus();
+    screen.harness.run();
+    screen.harness.event(Event::Text("24 V".to_owned()));
+    screen.harness.run();
+    screen.key(Modifiers::NONE, Key::Enter);
+    let voltage = argio_app::model::DisplayField::Voltage;
+    assert_eq!(screen.find("G1").display.get(voltage), Some("24 V"));
+    screen.focus_drawing();
+    screen.key(COMMAND, Key::Z);
+    assert_eq!(screen.find("G1").display.get(voltage), None);
 }

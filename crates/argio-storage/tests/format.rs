@@ -40,7 +40,7 @@ fn explicit_null_coil_should_be_malformed_but_absent_coil_is_accepted() {
 #[test]
 fn unknown_fields_and_parameters_should_be_malformed() {
     for text in [
-        altered(r#""version": 19"#, r#""version": 19, "extra": 0"#),
+        altered(r#""version": 20"#, r#""version": 20, "extra": 0"#),
         altered(r#""params": {}"#, r#""params": {"volts": 24}"#),
         altered(r#""terminal": "+""#, r#""terminal": "+", "junction": "x""#),
     ] {
@@ -50,25 +50,25 @@ fn unknown_fields_and_parameters_should_be_malformed() {
 
 #[test]
 fn future_version_should_not_look_like_a_corrupted_file() {
-    let future = altered(r#""version": 19"#, r#""version": 20, "novo": {}"#);
-    assert!(matches!(read(future.as_bytes()), Err(ReadError::FutureVersion(20))));
+    let future = altered(r#""version": 20"#, r#""version": 21, "novo": {}"#);
+    assert!(matches!(read(future.as_bytes()), Err(ReadError::FutureVersion(21))));
 }
 
 #[test]
-fn older_projects_should_open_and_be_written_as_version_19() {
+fn older_projects_should_open_and_be_written_as_version_20() {
     let expected = read(SEAL.as_bytes()).unwrap();
-    for version in 1..=18 {
-        let old = altered(r#""version": 19"#, &format!(r#""version": {version}"#));
+    for version in 1..=19 {
+        let old = altered(r#""version": 20"#, &format!(r#""version": {version}"#));
         let document = read(old.as_bytes()).unwrap();
         assert_eq!(document, expected);
         let bytes = write(&document).unwrap();
-        assert!(bytes.starts_with(br#"{"format":"aio","version":19,"#));
+        assert!(bytes.starts_with(br#"{"format":"aio","version":20,"#));
         assert_eq!(read(&bytes).unwrap(), document);
     }
 }
 
 #[test]
-fn ca_82_detector_project_should_round_trip_in_version_19() {
+fn ca_82_detector_project_should_round_trip_in_version_20() {
     let seed = include_bytes!("../../../fuzz/seeds/aio-v19-detector.aio");
     let project = read(seed).unwrap();
     assert!(
@@ -78,7 +78,7 @@ fn ca_82_detector_project_should_round_trip_in_version_19() {
             .any(|part| part.kind == "detector.inductive.npn.no_nc".into())
     );
     let saved = write(&project).unwrap();
-    assert!(saved.starts_with(br#"{"format":"aio","version":19,"#));
+    assert!(saved.starts_with(br#"{"format":"aio","version":20,"#));
     assert_eq!(read(&saved).unwrap(), project);
 }
 
@@ -166,6 +166,7 @@ fn ca_28_largest_project_should_fit_and_read_back_equal() {
             coil: Some(coil.as_str().try_into().unwrap()),
             color: Some("c".repeat(32).as_str().try_into().unwrap()),
             delays: Some(Delays::new(MAX_DELAY_MS, MAX_DELAY_MS).unwrap()),
+            display: Default::default(),
             numbers: [(
                 "ABCDEFGHIJKLMNOP".try_into().unwrap(),
                 "\u{10FFFF}".repeat(8).as_str().try_into().unwrap(),

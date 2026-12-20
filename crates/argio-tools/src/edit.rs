@@ -70,6 +70,15 @@ pub enum Operation {
         /// Catalog type to use, such as `contact.aux.nc`.
         to: String,
     },
+    /// Set display metadata, such as a motor's voltage, or clear a field with null.
+    DisplayValue {
+        /// Component label.
+        component: String,
+        /// Field key, as listed by catalog.
+        field: String,
+        /// Value and unit, such as "220 V", or null to clear.
+        value: Option<String>,
+    },
     /// Change the number shown beside a terminal, such as `13` or `A1`, or null to show the
     /// catalog name again. The terminal keeps its catalog name everywhere else: wires, tools and
     /// the simulation do not change.
@@ -279,6 +288,13 @@ impl<F: FnMut() -> Uuid> Work<'_, '_, F> {
             Operation::Retype { component, to } => {
                 let id = self.component(component)?;
                 self.edit(&Edit::Retype { id, kind: TypeKey::from(to.as_str()) })?;
+            }
+            Operation::DisplayValue { component, field, value } => {
+                let id = self.component(component)?;
+                let field = argio_app::model::DisplayField::from_key(field).ok_or_else(|| {
+                    Problem::new(Code::InvalidDisplayValue, "unknown display field")
+                })?;
+                self.edit(&Edit::DisplayValue { id, field, value: value.clone() })?;
             }
             Operation::Number { terminal: text, number } => {
                 let Endpoint::Terminal(id, terminal) = terminal(self.document(), text)? else {

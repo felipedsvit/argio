@@ -23,6 +23,9 @@ pub enum DomainError {
     /// espaços nas pontas.
     #[error("invalid designation")]
     InvalidDesignation,
+    /// O valor de exibição não segue a sintaxe do campo.
+    #[error("invalid display value")]
+    InvalidDisplayValue,
     /// A rotação não é 0, 90, 180 ou 270 graus.
     #[error("invalid rotation: {0}")]
     InvalidRotation(u16),

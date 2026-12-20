@@ -1,9 +1,9 @@
-//! Estruturas compartilhadas do arquivo nas versões 1 a 18, separadas dos tipos do domínio.
+//! Estruturas compartilhadas do arquivo nas versões 1 a 20, separadas dos tipos do domínio.
 
 use super::{CURRENT, ReadError};
 use argio_domain::{
-    Choice, Component, ComponentId, Delays, Designation, Document, DomainError, Endpoint, Junction,
-    JunctionId, Point, Rotation, TerminalKey, Wire, WireId,
+    Choice, Component, ComponentId, Delays, Designation, DisplayField, DisplayValues, Document,
+    DomainError, Endpoint, Junction, JunctionId, Point, Rotation, TerminalKey, Wire, WireId,
 };
 use serde::{Deserialize, Deserializer, Serialize};
 use std::borrow::Cow;
@@ -40,6 +40,8 @@ struct Params<'a> {
     on_ms: Option<u32>,
     #[serde(default, deserialize_with = "present_number", skip_serializing_if = "Option::is_none")]
     off_ms: Option<u32>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    display: BTreeMap<Cow<'a, str>, Cow<'a, str>>,
     /// O número de exibição de cada terminal renomeado, por nome do catálogo.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     terminals: BTreeMap<Cow<'a, str>, Cow<'a, str>>,
@@ -116,6 +118,11 @@ pub(super) fn read(bytes: &[u8]) -> Result<Document, ReadError> {
 }
 
 fn component(file: &FileComponent<'_>) -> Result<(ComponentId, Component), DomainError> {
+    let mut display = DisplayValues::default();
+    for (field, value) in &file.params.display {
+        let field = DisplayField::from_key(field).ok_or(DomainError::InvalidDisplayValue)?;
+        display.set(field, Some(value))?;
+    }
     let component = Component {
         kind: (&*file.kind).into(),
         label: (&*file.label).try_into()?,
@@ -124,6 +131,7 @@ fn component(file: &FileComponent<'_>) -> Result<(ComponentId, Component), Domai
         coil: file.coil.as_deref().map(ComponentId::try_from).transpose()?,
         color: file.params.color.as_deref().map(Choice::try_from).transpose()?,
         delays: delays(&file.params)?,
+        display,
         numbers: numbers(&file.params)?,
     };
     Ok(((&*file.id).try_into()?, component))
@@ -175,6 +183,11 @@ pub(super) fn write(document: &Document) -> serde_json::Result<Vec<u8>> {
             color: c.color.as_ref().map(|color| color.as_str().into()),
             on_ms: c.delays.map(Delays::on_ms),
             off_ms: c.delays.map(Delays::off_ms),
+            display: c
+                .display
+                .iter()
+                .map(|(field, text)| (field.key().into(), text.into()))
+                .collect(),
             terminals: c
                 .numbers
                 .iter()

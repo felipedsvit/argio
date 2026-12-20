@@ -1,4 +1,4 @@
-use argio_domain::{Component, TypeKey};
+use argio_domain::{Component, DisplayField, TypeKey};
 
 /// Posição de um contato sem acionamento.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -579,6 +579,52 @@ pub struct Definition {
     pub key: &'static str,
     /// Papel elétrico.
     pub role: ElectricalRole,
+}
+
+impl Definition {
+    /// Diz se o tipo aceita um campo de exibição. O valor não participa da simulação.
+    #[must_use]
+    pub fn accepts_display(&self, field: DisplayField) -> bool {
+        use DisplayField as Field;
+        let motor = matches!(self.role, ElectricalRole::Motor { .. });
+        let ac = matches!(self.role, ElectricalRole::Mains { .. })
+            && !matches!(self.key, "source.ac.n" | "source.ac.pe");
+        let protection = matches!(
+            self.role,
+            ElectricalRole::Button {
+                actuator: Actuator::Breaker
+                    | Actuator::Fuse
+                    | Actuator::FuseDisconnector
+                    | Actuator::Overload
+                    | Actuator::Residual,
+                ..
+            }
+        );
+        match field {
+            Field::Note => true,
+            Field::Voltage => ac || motor || matches!(self.role, ElectricalRole::Source { .. }),
+            Field::Frequency => ac,
+            Field::Power | Field::Poles => motor,
+            Field::Current => motor || protection,
+            Field::Curve => protection,
+            Field::Adjustment => {
+                self.key.starts_with("protection.motor_breaker.")
+                    || matches!(
+                        self.role,
+                        ElectricalRole::Button { actuator: Actuator::Overload, .. }
+                    )
+            }
+            Field::Distance => matches!(
+                self.role,
+                ElectricalRole::Button {
+                    actuator: Actuator::Detector(
+                        Detects::Magnet | Detects::Material | Detects::Metal | Detects::Beam
+                    ),
+                    ..
+                }
+            ),
+        }
+    }
 }
 
 use Actuator::{
@@ -1716,6 +1762,7 @@ mod tests {
                 coil: None,
                 color: None,
                 delays: None,
+                display: Default::default(),
                 numbers: std::collections::BTreeMap::new(),
             };
             let body: BTreeSet<_> = body(&component).collect();

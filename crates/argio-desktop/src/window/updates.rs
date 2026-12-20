@@ -32,7 +32,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         }
         match self.updates.state() {
             UpdateState::Ready(_) => {
-                if self.workspace.is_idle() {
+                if self.tabs_idle() {
                     self.updates.install(wake(context));
                 }
             }

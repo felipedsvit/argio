@@ -6,9 +6,10 @@ use crate::worker::{Lost, Notify, Worker};
 use argio_catalog::{CatalogError, CheckedDocument, check};
 pub use argio_storage::{Abandoned, RecoveryError};
 use argio_storage::{Origin, RecoverySession, SessionId, abandoned};
+use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 use uuid::Uuid;
 
@@ -54,6 +55,7 @@ pub enum RecoverError {
 }
 
 enum Done {
+    SessionStarted(Result<Arc<RecoverySession>, RecoveryError>),
     Opened(u64, PathBuf, Result<(CheckedDocument, ProjectFile), OpenError>),
     Saved(PathBuf, Version, Result<Saved, SaveError>),
     Copied(Version, Result<(), RecoveryError>),
@@ -67,6 +69,9 @@ enum Done {
 /// Nenhuma função espera o disco. Os resultados chegam por [`poll`](Self::poll).
 pub struct Workspace<D = RealDisk> {
     project: ActiveProject,
+    owner: Uuid,
+    claims: Arc<Mutex<BTreeMap<PathBuf, Uuid>>>,
+    recovery_folder: Option<PathBuf>,
     worker: Worker<D, Done>,
     recovery: Option<Arc<RecoverySession>>,
     recoverable: Vec<Abandoned>,
@@ -111,6 +116,9 @@ impl<D: Disk + Send + Sync + 'static> Workspace<D> {
         };
         let workspace = Self {
             project: Project::new(CheckedDocument::default(), Uuid::new_v4),
+            recovery_folder: folder.map(Path::to_owned),
+            owner: Uuid::new_v4(),
+            claims: Arc::default(),
             worker,
             recovery,
             recoverable: Vec::new(),
@@ -124,6 +132,49 @@ impl<D: Disk + Send + Sync + 'static> Workspace<D> {
             next_save: None,
         };
         (workspace, error)
+    }
+
+    /// Abre outra sessão com fila e cópia independentes. A busca de cópias fica na sessão original.
+    pub fn sibling(&self, now: Instant) -> (Self, Option<io::Error>) {
+        let mut worker = self.worker.sibling();
+        if let Some(folder) = self.recovery_folder.clone() {
+            worker.send("start_recovery", move |_| {
+                let started = SessionId::try_from(Uuid::new_v4().to_string().as_str())
+                    .map_err(io::Error::other)
+                    .map_err(RecoveryError::from)
+                    .and_then(|id| {
+                        RecoverySession::start(&folder, id)
+                            .map(Arc::new)
+                            .map_err(RecoveryError::from)
+                    });
+                Done::SessionStarted(started)
+            });
+        }
+        (
+            Self {
+                project: Project::new(CheckedDocument::default(), Uuid::new_v4),
+                recovery_folder: self.recovery_folder.clone(),
+                owner: Uuid::new_v4(),
+                claims: Arc::clone(&self.claims),
+                worker,
+                recovery: None,
+                recoverable: Vec::new(),
+                adopted: None,
+                copied: None,
+                copying: false,
+                next_copy: now + COPY_INTERVAL,
+                opening: None,
+                openings: 0,
+                saving: false,
+                next_save: None,
+            },
+            None,
+        )
+    }
+
+    /// Reúne as cópias descobertas na sessão que apresenta o diálogo de recuperação.
+    pub fn take_recoverable_from(&mut self, other: &mut Self) {
+        self.recoverable.append(&mut other.recoverable);
     }
 
     /// O projeto ativo.
@@ -163,7 +214,10 @@ impl<D: Disk + Send + Sync + 'static> Workspace<D> {
         let number = self.openings;
         self.opening = Some((number, self.project.version()));
         self.worker.send("open", move |disk| {
-            let result = files::open_on(disk, &path);
+            let result = files::open_on(disk, &path).map(|(document, mut file)| {
+                file.path = files::file_identity(&path);
+                (document, file)
+            });
             Done::Opened(number, path, result)
         });
     }
@@ -179,9 +233,20 @@ impl<D: Disk + Send + Sync + 'static> Workspace<D> {
         let expected = self.project.expected(&path, replace);
         let document = Arc::clone(self.project.editor().document());
         let version = self.project.version();
+        let claims = Arc::clone(&self.claims);
+        let owner = self.owner;
         self.worker.send("save", move |disk| {
-            let result = files::save_on(disk, &path, &document, expected);
-            Done::Saved(path, version, result)
+            let identity = files::file_identity(&path);
+            let accepted = {
+                let mut claims = claims.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                *claims.entry(identity.clone()).or_insert(owner) == owner
+            };
+            let result = if accepted {
+                files::save_on(disk, &path, &document, expected)
+            } else {
+                Err(SaveError::OpenInAnotherTab)
+            };
+            Done::Saved(identity, version, result)
         });
     }
 
@@ -233,6 +298,15 @@ impl<D: Disk + Send + Sync + 'static> Workspace<D> {
     /// alterações, e então esperar [`is_idle`](Self::is_idle).
     pub fn close(&mut self) {
         self.discard_adopted();
+        let claims = Arc::clone(&self.claims);
+        let owner = self.owner;
+        self.worker.send("release_file", move |_| {
+            claims
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .retain(|_, id| *id != owner);
+            Done::Cleared(Ok(()))
+        });
         if let Some(session) = self.recovery.take() {
             self.worker.send("finish", move |_| {
                 // Os pedidos anteriores já terminaram, e esta é a última referência.
@@ -267,6 +341,11 @@ impl<D: Disk + Send + Sync + 'static> Workspace<D> {
 
     fn receive(&mut self, done: Done) -> Option<Event> {
         match done {
+            Done::SessionStarted(Ok(session)) => {
+                self.recovery = Some(session);
+                None
+            }
+            Done::SessionStarted(Err(error)) => Some(Event::RecoveryFailed(error)),
             Done::Opened(number, path, result) => {
                 if number != self.openings {
                     return None;
@@ -298,6 +377,7 @@ impl<D: Disk + Send + Sync + 'static> Workspace<D> {
                         Event::SaveFailed(path, error, self.project.owns(version))
                     }
                 };
+                self.sync_claim();
                 if let Some((path, replace)) = self.next_save.take() {
                     self.save(path, replace);
                 }
@@ -329,7 +409,23 @@ impl<D: Disk + Send + Sync + 'static> Workspace<D> {
     fn replace(&mut self, project: ActiveProject) {
         self.discard_adopted();
         self.project = project;
+        self.sync_claim();
         (self.opening, self.next_save) = (None, None);
+    }
+
+    fn sync_claim(&self) {
+        let path = self.project.file().map(|file| &file.path);
+        let mut claims = self.claims.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        claims.retain(|file, owner| *owner != self.owner || path == Some(file));
+        if let Some(file) = path {
+            claims.entry(file.clone()).or_insert(self.owner);
+        }
+    }
+
+    /// Recupera como cópia sem nome quando outra aba já abriu o original.
+    pub fn detach_file(&mut self) {
+        self.project.detach_file();
+        self.sync_claim();
     }
 
     fn discard_adopted(&mut self) {

@@ -991,3 +991,41 @@ fn ca_80_the_tools_should_swap_a_variation_and_refuse_what_is_not_one() {
     let coil = kinds.iter().find(|kind| kind["type"] == "coil.relay").unwrap();
     assert!(coil.get("variations").is_none());
 }
+
+#[test]
+fn ca_85_display_metadata_should_be_validated_undone_and_ignored_by_simulation() {
+    let folder = Folder::new();
+    fs::write(
+        folder.0.join("dentro/valores.aio"),
+        include_str!("../../../fuzz/seeds/aio-v20-values.aio"),
+    )
+    .unwrap();
+    let mut desk = folder.desk(true);
+    call(&mut desk, "open", json!({ "path": "valores.aio" }));
+    let events = json!({ "events": [["B1"], []] });
+    let before = call(&mut desk, "simulate", events.clone());
+    let original = call(&mut desk, "describe", json!({}));
+    let catalog = call(&mut desk, "catalog", json!({}));
+    let source = catalog["types"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["type"] == "source.dc2")
+        .unwrap();
+    assert_eq!(source["display_fields"]["voltage"], json!(["V"]));
+    edit(
+        &mut desk,
+        json!([{ "op": "display_value", "component": "G1", "field": "voltage", "value": "12,50 V" }]),
+    );
+    let described = call(&mut desk, "describe", json!({}));
+    let components = described["components"].as_array().unwrap();
+    let source = components.iter().find(|part| part["label"] == "G1").unwrap();
+    assert_eq!(source["display"]["voltage"], "12.5 V");
+    assert_eq!(call(&mut desk, "simulate", events), before);
+    let at = version(&mut desk);
+    let invalid = |field, value| json!({"version": at, "operations": [{ "op": "display_value", "component": "G1", "field": field, "value": value }]});
+    assert_eq!(refusal(&mut desk, "edit", invalid("voltage", "12 A")), "invalid_display_value");
+    assert_eq!(refusal(&mut desk, "edit", invalid("frequency", "60 Hz")), "display_not_accepted");
+    call(&mut desk, "undo", json!({ "version": at }));
+    assert_eq!(call(&mut desk, "describe", json!({}))["components"], original["components"]);
+}

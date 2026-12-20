@@ -19,7 +19,16 @@ fn is_fixed(name: &str, value: &str, texts: &BTreeSet<String>) -> bool {
 /// As linhas do registro, sem a hora, depois de conferir que só têm valores fixos.
 fn lines(folder: &Path) -> Vec<String> {
     let codes = Code::ALL.iter().map(|code| code.as_str());
-    let operations = ["open", "save", "save_copy", "clear_copy", "find_copies", "finish"];
+    let operations = [
+        "open",
+        "save",
+        "start_recovery",
+        "release_file",
+        "save_copy",
+        "clear_copy",
+        "find_copies",
+        "finish",
+    ];
     let others = ["save_preferences", "discard_copy"];
     let texts: BTreeSet<_> =
         codes.chain(operations).chain(others).map(|text| format!("\"{text}\"")).collect();

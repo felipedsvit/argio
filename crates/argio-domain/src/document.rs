@@ -183,6 +183,7 @@ mod tests {
             coil: coil.map(cid),
             color: None,
             delays: None,
+            display: Default::default(),
             numbers: std::collections::BTreeMap::new(),
         }
     }

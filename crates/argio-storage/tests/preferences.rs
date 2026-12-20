@@ -7,7 +7,7 @@ use common::{FaultyDisk, Folder};
 use std::fs;
 
 fn preferring(language: &str) -> Preferences {
-    Preferences { language: Some(language.to_owned()) }
+    Preferences { language: Some(language.to_owned()), ..Preferences::default() }
 }
 
 #[test]
@@ -35,7 +35,7 @@ fn anything_out_of_the_format_should_be_refused() {
         "{}",
         r#"{"format":"argio-preferences"}"#,
         r#"{"format":"argio-preferences","version":1,"language":7}"#,
-        r#"{"format":"argio-preferences","version":1,"language":"es","theme":"dark"}"#,
+        r#"{"format":"argio-preferences","version":1,"language":"es","unexpected":"dark"}"#,
         r#"{"format":"argio-preferences","version":1,"language":"es","language":"en"}"#,
         r#"{"format":"argio-preferences","version":1} {}"#,
     ] {
@@ -43,7 +43,7 @@ fn anything_out_of_the_format_should_be_refused() {
         assert!(matches!(error, PreferencesError::Malformed(_)), "{bad}: {error}");
     }
     assert!(Preferences::parse(b"{\"format\":\"\xff\"}").is_err());
-    for other in [good.replace("argio-preferences", "outro"), good.replace(":1", ":2")] {
+    for other in [good.replace("argio-preferences", "outro"), good.replace(":1", ":3")] {
         let error = Preferences::parse(other.as_bytes()).unwrap_err();
         assert!(matches!(error, PreferencesError::Unknown), "{other}");
     }
@@ -54,9 +54,9 @@ fn size_should_be_limited() {
     let folder = Folder::new();
     let path = folder.join("preferencias.json");
     let good = r#"{"format":"argio-preferences","version":1}"#;
-    fs::write(&path, format!("{good:<4096}")).unwrap();
+    fs::write(&path, good.to_owned() + &" ".repeat(64 * 1024 - good.len())).unwrap();
     assert_eq!(Preferences::read(&RealDisk, &path).unwrap(), Preferences::default());
-    fs::write(&path, format!("{good:<4097}")).unwrap();
+    fs::write(&path, good.to_owned() + &" ".repeat(64 * 1024 + 1 - good.len())).unwrap();
     assert!(matches!(Preferences::read(&RealDisk, &path), Err(PreferencesError::TooLarge)));
     // Um arquivo enorme não é lido inteiro.
     fs::File::create(&path).unwrap().set_len(1 << 32).unwrap();

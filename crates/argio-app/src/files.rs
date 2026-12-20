@@ -62,6 +62,19 @@ pub struct ProjectFile {
     pub fingerprint: Fingerprint,
 }
 
+/// Identidade de caminho para evitar duas abas para o mesmo arquivo. Chamar na fila de E/S.
+pub(crate) fn file_identity(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| {
+        path.parent()
+            .and_then(|parent| {
+                let parent = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
+                parent.canonicalize().ok()
+            })
+            .zip(path.file_name())
+            .map_or_else(|| path.to_owned(), |(parent, leaf)| parent.join(leaf))
+    })
+}
+
 /// Lê um projeto e o verifica.
 ///
 /// # Errors

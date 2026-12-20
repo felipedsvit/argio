@@ -35,6 +35,9 @@ ARGIO_ATUALIZAR=1 cargo test --locked -p argio-tools --lib code
 | `label_in_use` | Outro componente já tem o rótulo. | O componente que tem o rótulo |
 | `not_a_variation` | O tipo pedido não é uma variação do componente, como o contato NF no lugar de um botão. | — |
 | `invalid_label` | O rótulo está vazio, é longo demais ou tem caracteres não permitidos. | — |
+| `open_in_another_tab` | O destino já está aberto em outra aba. | — |
+| `invalid_display_value` | O valor de exibição ou sua unidade é inválido. | — |
+| `display_not_accepted` | O tipo do componente não admite o campo de exibição. | O componente citado |
 | `invalid_designation` | O número de um terminal está vazio, passa de 8 caracteres ou tem caracteres não permitidos. | — |
 | `invalid_rotation` | A rotação não é 0, 90, 180 nem 270 graus. | — |
 | `out_of_range` | A posição passa dos limites do desenho. | — |

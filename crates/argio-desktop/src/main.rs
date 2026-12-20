@@ -43,7 +43,7 @@ struct App {
 }
 
 impl App {
-    fn new(context: &Context, file: Option<PathBuf>, started: Instant) -> Self {
+    fn new(context: &Context, files: Vec<PathBuf>, started: Instant) -> Self {
         theme::apply(context);
         let notify: Notify = {
             let context = context.clone();
@@ -57,11 +57,13 @@ impl App {
         let preferences = data.map(|folder| folder.join(PREFERENCES));
         // Antes do primeiro quadro, para que tudo já apareça no idioma certo.
         let saved = preferences.as_deref().map(files::preferences).unwrap_or_default();
+        theme::choose(context, saved.theme.as_deref());
         let language = Choice::new(sys_locale::get_locale().as_deref(), &saved);
         let (workspace, failure) =
             Workspace::new(RealDisk, folder.as_deref(), Instant::now(), notify);
         let mut window = Window::new(workspace, host, failure, language, preferences);
-        if let Some(file) = file {
+        window.configure(saved);
+        for file in files {
             window.request(Next::OpenFile(file));
         }
         let (sender, picked) = channel();
@@ -131,17 +133,17 @@ fn main() -> eframe::Result {
         log.watch_panics();
     }
     tracing::info!(version = VERSION, system = std::env::consts::OS);
-    let file = std::env::args_os().nth(1).map(PathBuf::from);
+    let files = std::env::args_os().skip(1).map(PathBuf::from).collect();
     let icon = from_png_bytes(include_bytes!("../../../packaging/argio.png")).unwrap_or_default();
     let viewport = ViewportBuilder::default()
         .with_app_id("argio")
         .with_icon(icon)
-        .with_inner_size([1100.0, 720.0])
+        .with_inner_size([1222.0, 800.0])
         .with_min_inner_size([720.0, 480.0]);
     let result = eframe::run_native(
         "ArgIO",
         eframe::NativeOptions { viewport, ..Default::default() },
-        Box::new(|creation| Ok(Box::new(App::new(&creation.egui_ctx, file, started)))),
+        Box::new(|creation| Ok(Box::new(App::new(&creation.egui_ctx, files, started)))),
     );
     if let Some(log) = &log {
         log.flush();

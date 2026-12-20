@@ -10,6 +10,7 @@ fn component(color: Option<&str>) -> Component {
         coil: None,
         color: color.map(|color| Choice::try_from(color).unwrap()),
         delays: None,
+        display: Default::default(),
         numbers: std::collections::BTreeMap::new(),
     }
 }

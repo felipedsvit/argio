@@ -26,3 +26,14 @@ pub fn apply(context: &Context) {
         });
     }
 }
+
+/// Carrega a opção local de tema.
+pub fn choose(context: &Context, theme: Option<&str>) {
+    use eframe::egui::ThemePreference;
+    let preference = match theme {
+        Some("light") => ThemePreference::Light,
+        Some("system") => ThemePreference::System,
+        _ => ThemePreference::Dark,
+    };
+    context.set_theme(preference);
+}

@@ -1,5 +1,6 @@
 use crate::{
-    Choice, ComponentId, Delays, Designation, Label, Point, Rotation, TerminalKey, TypeKey,
+    Choice, ComponentId, Delays, Designation, DisplayValues, Label, Point, Rotation, TerminalKey,
+    TypeKey,
 };
 use std::collections::BTreeMap;
 
@@ -20,7 +21,8 @@ pub struct Component {
     pub color: Option<Choice>,
     /// Atrasos do relé, para os tipos que os aceitam. `None` equivale a zero nos dois.
     pub delays: Option<Delays>,
-    /// Número de exibição de cada terminal que a pessoa renomeou. Sem entrada, o terminal mostra o
-    /// nome do catálogo. O domínio não confere os nomes: o catálogo diz quais terminais existem.
+    /// Anotações que não participam da simulação.
+    pub display: DisplayValues,
+    /// Números de exibição que substituem os nomes de catálogo no desenho.
     pub numbers: BTreeMap<TerminalKey, Designation>,
 }

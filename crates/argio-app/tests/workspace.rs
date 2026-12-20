@@ -479,7 +479,10 @@ fn preferences_should_be_saved_without_touching_the_project() {
     let mut window = Window::new(RealDisk, &folder);
     window.open(folder.seal());
     let version = window.workspace.project().version();
-    let chosen = |language: &str| Preferences { language: Some(language.to_owned()) };
+    let chosen = |language: &str| Preferences {
+        language: Some(language.to_owned()),
+        ..Preferences::default()
+    };
     window.workspace.save_preferences(path.clone(), chosen("es"));
     window.workspace.save_preferences(path.clone(), chosen("en"));
     let events = window.settle();
@@ -494,4 +497,44 @@ fn preferences_should_be_saved_without_touching_the_project() {
     let events = window.settle();
     assert!(matches!(events[..], [Event::PreferencesFailed(_)]), "{events:?}");
     assert_eq!(files::preferences(&path), Preferences::default());
+}
+
+#[test]
+fn ca_84_parallel_projects_should_have_distinct_recovery_and_reserve_their_files() {
+    let folder = Folder::new();
+    let mut window = Window::new(RealDisk, &folder);
+    window.open(folder.seal());
+    let other_path = folder.0.join("outro.aio");
+    fs::write(&other_path, SEAL).unwrap();
+    let (mut other, failure) = window.workspace.sibling(window.now);
+    assert!(failure.is_none());
+    other.open(other_path);
+    let settle = |workspace: &mut Workspace, now| {
+        let mut events = workspace.poll(now);
+        while !workspace.is_idle() {
+            window.notices.recv_timeout(LIMIT).unwrap();
+            events.extend(workspace.poll(now));
+        }
+        events
+    };
+    assert!(matches!(settle(&mut other, window.now)[..], [Event::Opened]));
+    let change = |label: &str| {
+        Action::Edit(Edit::Rename {
+            id: "k1".try_into().unwrap(),
+            label: label.try_into().unwrap(),
+        })
+    };
+    window.workspace.project_mut().perform(&change("K10")).unwrap();
+    other.project_mut().perform(&change("K20")).unwrap();
+    let then = window.now + COPY_INTERVAL;
+    settle(&mut window.workspace, then);
+    settle(&mut other, then);
+    assert_eq!(folder.copies(), 2);
+
+    other.save(folder.seal(), true);
+    assert!(matches!(
+        settle(&mut other, then)[..],
+        [Event::SaveFailed(_, SaveError::OpenInAnotherTab, _)]
+    ));
+    assert_eq!(fs::read_to_string(folder.seal()).unwrap(), SEAL);
 }

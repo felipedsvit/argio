@@ -565,7 +565,7 @@ fn ca_40_refusals_should_be_heard_every_time() {
 fn ca_40_requests_behind_a_dialog_should_have_no_effect() {
     let mut screen = exercise();
     let before = screen.harness.state().canvas().terminal().cloned();
-    screen.key(COMMAND, Key::N);
+    screen.key(COMMAND, Key::W);
     let dialog = nodes(&screen).into_iter().find(|node| node.role == Role::Dialog);
     assert_eq!(dialog.unwrap().name, "Salvar as alterações?");
     for action in [Action::Click, Action::Focus] {
@@ -586,8 +586,14 @@ fn panels_should_have_names() {
         nodes(&screen).into_iter().filter(|node| node.role == Role::Pane).collect();
     let mut names: Vec<_> = panels.iter().map(|panel| panel.name.as_str()).collect();
     names.sort_unstable();
-    let expected =
-        ["Barra de estado", "Faixa de comandos", "Linha de comando", "Pendências", "Propriedades"];
+    let expected = [
+        "Abas de projeto",
+        "Barra de estado",
+        "Faixa de comandos",
+        "Linha de comando",
+        "Pendências",
+        "Propriedades",
+    ];
     assert_eq!(names, expected);
     let window = screen.harness.root().accesskit_node().label();
     assert_eq!(window.as_deref(), Some("selo.aio — ArgIO"));

@@ -7,7 +7,7 @@ use serde::Deserialize;
 pub const MAX_BYTES: usize = 16 * 1024 * 1024;
 
 /// Versão de formato que este aplicativo grava.
-const CURRENT: u64 = 19;
+const CURRENT: u64 = 20;
 
 /// Motivo pelo qual um arquivo foi recusado.
 #[derive(Debug, thiserror::Error)]
@@ -57,7 +57,7 @@ pub fn read(bytes: &[u8]) -> Result<Document, ReadError> {
     }
     match header.version {
         0 => Err(ReadError::NotAProject),
-        // As versões 2 a 19 só acrescentaram tipos e parâmetros, que este crate lê com o mesmo DTO.
+        // As versões 2 a 20 só acrescentaram tipos e parâmetros, que este crate lê com o mesmo DTO.
         1..=CURRENT => v1::read(bytes),
         newer => Err(ReadError::FutureVersion(newer)),
     }

@@ -296,7 +296,7 @@ pub(super) fn tour(
     screen.key(Modifiers::NONE, Key::Delete);
     screen.key(Modifiers::NONE, Key::F5);
     look(&mut screen, "pendências");
-    screen.key(COMMAND, Key::N);
+    screen.key(COMMAND, Key::W);
     look(&mut screen, "não salvas");
     screen.press(texts.cancel());
     fs::write(&seal, "{}").unwrap();
@@ -306,8 +306,9 @@ pub(super) fn tour(
     screen.press(texts.replace());
     screen.settle();
     look(&mut screen, "salvo");
-    fs::write(&seal, "{").unwrap();
-    screen.open(seal);
+    let damaged = screen.path("danificado.aio");
+    fs::write(&damaged, "{").unwrap();
+    screen.open(damaged);
     look(&mut screen, "falha");
     screen.press(texts.close());
 
@@ -432,6 +433,7 @@ fn untranslated(source: &str) -> Vec<String> {
         let call = before.rsplit('(').next().unwrap_or_default().trim();
         identifiers.iter().any(|end| before.ends_with(end))
             || panels.iter().any(|end| before.ends_with(end))
+            || before.ends_with(".id_salt(")
             || (call.starts_with("Code::") && call.ends_with(','))
     };
     // Identificadores do catálogo usados para agrupar e desenhar amostras da faixa.
@@ -455,6 +457,9 @@ fn untranslated(source: &str) -> Vec<String> {
         "source.dc2",
         "contact.aux.no",
         "coil.relay",
+        "dark",
+        "light",
+        "system",
         "WH",
         "BU",
     ];
@@ -466,6 +471,7 @@ fn untranslated(source: &str) -> Vec<String> {
     found.retain(|(before, text)| {
         !internal(before)
             && !names.contains(&text.as_str())
+            && !argio_app::model::definitions().iter().any(|definition| definition.key == text)
             && outside(text).contains(char::is_alphabetic)
     });
     found.into_iter().map(|(_, text)| text).collect()
@@ -498,4 +504,19 @@ fn every_visible_text_should_come_from_the_catalog() {
         }
     }
     assert!(read >= 6, "{read}");
+}
+
+#[test]
+fn ca_83_wide_electrical_ribbon_should_be_readable_in_each_language() {
+    for language in Language::ALL {
+        let mut screen = Screen::seal();
+        choose(&mut screen, language.name());
+        screen.harness.set_size(vec2(1222.0, 800.0));
+        screen.harness.run();
+        let texts = screen.harness.state().texts();
+        screen.press(texts.menu_edit());
+        assert!(screen.shows(texts.kind("coil.relay")));
+        assert!(screen.shows(texts.kind("source.battery")));
+        assert_readable(&mut screen, language.name());
+    }
 }

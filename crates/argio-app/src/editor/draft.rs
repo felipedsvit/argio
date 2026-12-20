@@ -188,6 +188,7 @@ impl<'a, F: FnMut() -> Uuid> Draft<'a, F> {
         let colors = find(kind).map_or(&[][..], |definition| definition.role.colors());
         self.update(id, |component| {
             component.kind = kind.clone();
+            component.display.retain(|field| find(kind).is_some_and(|d| d.accepts_display(field)));
             // O que o tipo novo não admite volta ao padrão.
             if component.color.as_ref().is_some_and(|color| !colors.contains(&color.as_str())) {
                 component.color = None;

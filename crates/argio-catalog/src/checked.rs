@@ -46,6 +46,9 @@ pub enum CatalogError {
     /// O componente informa atrasos, mas o tipo não os aceita.
     #[error("component {0} does not accept delays")]
     DelayNotAccepted(ComponentId),
+    /// O componente não aceita o campo de exibição.
+    #[error("display field is not accepted by {0}")]
+    DisplayNotAccepted(ComponentId),
     /// O contato aponta para algo que não é bobina.
     #[error("contact {contact} is linked to {target}, which is not a coil")]
     NotACoil {
@@ -117,9 +120,13 @@ fn verify(document: &Document) -> Result<(), CatalogError> {
         document.components().get(id).and_then(|c| find(&c.kind)).map(|d| d.role)
     };
     for (id, component) in document.components() {
-        let Some(own) = role(id) else {
+        let Some(definition) = find(&component.kind) else {
             return Err(CatalogError::UnknownType { id: id.clone(), kind: component.kind.clone() });
         };
+        let own = definition.role;
+        if component.display.iter().any(|(field, _)| !definition.accepts_display(field)) {
+            return Err(CatalogError::DisplayNotAccepted(id.clone()));
+        }
         if let Some(color) = &component.color
             && !own.colors().contains(&color.as_str())
         {
@@ -184,6 +191,7 @@ mod tests {
             coil: coil.map(cid),
             color: None,
             delays: None,
+            display: Default::default(),
             numbers: std::collections::BTreeMap::new(),
         }
     }

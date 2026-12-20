@@ -55,6 +55,7 @@ fn draft(parts: &[Part<'_>], wires: &[&str]) -> Document {
             coil: (!coil.is_empty()).then(|| cid(coil)),
             color: None,
             delays: None,
+            display: Default::default(),
             numbers: std::collections::BTreeMap::new(),
         };
         (cid(id), component)

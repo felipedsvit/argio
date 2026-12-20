@@ -100,7 +100,7 @@ cargo fuzz run -s none update -- -seed_inputs=fuzz/seeds/update.json -max_len=13
 - Uma falha encerra o comando com erro e grava a entrada em `fuzz/artifacts/<alvo>/`. `cargo fuzz tmin -s none <alvo> <arquivo>` a reduz.
 - Cada falha vira um teste comum antes da correção.
 - Para testar a versão 9 com os tipos novos, usar também `fuzz/seeds/aio-v9.aio` em `-seed_inputs`. Para os atrasos da versão 10, `fuzz/seeds/aio-v10-timed.aio`. Para o contador e a biestável da versão 11, `fuzz/seeds/aio-v11-counter.aio`. Para a corrente alternada, a tomada e o limitador da versão 12, `fuzz/seeds/aio-v12-mains.aio`. Para os motores da versão 13, `fuzz/seeds/aio-v13-motors.aio`. Para o transformador e o resistor trifásico da versão 14, `fuzz/seeds/aio-v14-transformers.aio`. Para os motores de corrente contínua e o freio da versão 15, `fuzz/seeds/aio-v15-dc-motors.aio`. Para as duas velocidades, o Dahlander, o rotor bobinado e o trifásico como monofásico da versão 16, `fuzz/seeds/aio-v16-speeds.aio`. Para os motores de passo da versão 17, `fuzz/seeds/aio-v17-steppers.aio`. Para o número de exibição dos terminais da versão 18, `fuzz/seeds/aio-v18-numbers.aio`.
-- Para os detectores NA+NF de quatro fios da versão 19, usar `fuzz/seeds/aio-v19-detector.aio`. As entradas descobertas ficam em `fuzz/corpus/`, fora do Git, e aceleram a execução seguinte.
+- Para os detectores NA+NF de quatro fios da versão 19, usar `fuzz/seeds/aio-v19-detector.aio`. Para os valores de exibição da versão 20, usar `fuzz/seeds/aio-v20-values.aio`. As entradas descobertas ficam em `fuzz/corpus/`, fora do Git, e aceleram a execução seguinte.
 
 **`cargo audit bin`** reexamina os executáveis das versões mantidas. Encontra avisos publicados depois da entrega.
 

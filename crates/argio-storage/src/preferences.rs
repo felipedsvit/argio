@@ -8,16 +8,20 @@ use std::io;
 use std::path::Path;
 
 const KIND: &str = "argio-preferences";
-const CURRENT: u64 = 1;
+const CURRENT: u64 = 2;
 
 /// Maior arquivo aceito.
-const MAX_BYTES: usize = 4 * 1024;
+const MAX_BYTES: usize = 64 * 1024;
 
 /// O que a pessoa escolheu. O padrão é não ter escolhido nada.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Preferences {
     /// Idioma da interface, como `pt-BR`. `None` segue o sistema. Quem usa decide se o conhece.
     pub language: Option<String>,
+    /// Tema escolhido, com escuro como padrão.
+    pub theme: Option<String>,
+    /// Caminhos locais abertos mais recentemente.
+    pub recent: Vec<String>,
 }
 
 /// As preferências não puderam ser lidas.
@@ -45,6 +49,10 @@ struct Dto {
     version: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     language: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    theme: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    recent: Vec<String>,
 }
 
 impl Preferences {
@@ -57,11 +65,13 @@ impl Preferences {
         if bytes.len() > MAX_BYTES {
             return Err(PreferencesError::TooLarge);
         }
-        let Dto { format, version, language } = serde_json::from_slice(bytes)?;
-        if format != KIND || version != CURRENT {
+        let Dto { format, version, language, theme, mut recent } = serde_json::from_slice(bytes)?;
+        if format != KIND || !(1..=CURRENT).contains(&version) {
             return Err(PreferencesError::Unknown);
         }
-        Ok(Self { language })
+        recent.retain(|path| !path.is_empty() && path.len() <= 4096);
+        recent.truncate(10);
+        Ok(Self { language, theme, recent })
     }
 
     /// Lê o arquivo.
@@ -83,9 +93,17 @@ impl Preferences {
         if let Some(folder) = path.parent() {
             fs::create_dir_all(folder)?;
         }
-        let dto =
-            Dto { format: KIND.to_owned(), version: CURRENT, language: self.language.clone() };
+        let dto = Dto {
+            format: KIND.to_owned(),
+            version: CURRENT,
+            language: self.language.clone(),
+            theme: self.theme.clone(),
+            recent: self.recent.clone(),
+        };
         let bytes = serde_json::to_vec(&dto)?;
+        if bytes.len() > MAX_BYTES {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "preferences too large"));
+        }
         let target = disk.resolve(path)?;
         replace(disk, &target, &bytes)?.map_or(Ok(()), Err)
     }

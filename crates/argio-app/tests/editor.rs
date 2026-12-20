@@ -233,6 +233,7 @@ fn component_at_the_edge_should_come_back() {
         coil: None,
         color: None,
         delays: None,
+        display: Default::default(),
         numbers: std::collections::BTreeMap::new(),
     };
     let wire = Wire {

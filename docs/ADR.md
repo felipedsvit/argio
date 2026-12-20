@@ -907,3 +907,23 @@ O formato sobe para a versão 10, com `on_ms` e `off_ms` em `params` da bobina. 
 - O formato v19 acrescenta as chaves ao esquema JSON e usa a mesma estrutura. O [circuito de referência](../fuzz/seeds/aio-v19-detector.aio) liga duas lâmpadas a um detector NPN. Com `argio simulate` e os eventos `B1 -`, devem acender H2, H1 e H2, nessa ordem. No PNP, a carga retorna ao negativo.
 
 **Verificação** — [CA-82](PRD.md#cenários-de-aceite) percorre as oito variantes, o retorno ao repouso, a saída interrompida e o curto durante a detecção.
+
+## ADR-031 — Abas de esquemas na janela
+
+**Proposta** — Início reúne arquivos recentes e cada aba retém seu projeto, histórico,
+vista, simulação e tempo. Até 12 projetos podem ficar abertos. Cada projeto tem sua
+fila de E/S e sua sessão de recuperação. Uma autorização do assistente, com o
+nome do projeto na janela, fica vinculada à aba autorizada até o fechamento.
+As preferências v2 guardam até dez caminhos recentes e o tema escolhido. A
+janela começa no tema escuro, com opções Claro e Sistema.
+
+## ADR-032 — Valores de exibição
+
+**Proposta** — `params.display` no formato v20 guarda anotações opcionais.
+O catálogo anuncia os campos e as unidades permitidos por tipo. A operação
+`display_value` aplica um campo ao histórico e aceita `null` para removê-lo.
+Por exemplo, `{"op":"display_value","component":"G1","field":"voltage","value":"24 V"}`.
+As quantidades usam texto decimal canônico com unidade, como `0.75 kW`, a faixa
+usa `4..6 A` e a observação admite até 512 caracteres. Os valores ficam no
+painel e no leitor de tela. Mostrar valores desenha os dados técnicos perto
+do rótulo. O documento continua elétrico e o motor ignora esses dados.

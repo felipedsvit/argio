@@ -78,14 +78,17 @@ impl Keyboard {
 
     fn ribbon(&mut self, name: &str) {
         let first = self.0.harness.state().texts().menu_file();
-        for _ in 0..8 {
-            if self.focused() == first {
+        let mut visited = Vec::new();
+        for _ in 0..12 {
+            let at = self.focused();
+            if at == first {
                 self.tab_to(name);
                 return;
             }
+            visited.push(at);
             self.key(Key::F6);
         }
-        panic!("a faixa de comandos não é alcançável");
+        panic!("a faixa de comandos não é alcançável: {visited:?}");
     }
 
     fn on_canvas(&self) -> bool {
@@ -466,7 +469,7 @@ fn f6_and_tab_should_reach_everything_and_come_back() {
         }
     };
     let forward = around(Modifiers::NONE);
-    assert_eq!(forward, ["Rótulo", "Comando:", "Mostrar grade", "Arquivo", "Fonte CC"]);
+    assert_eq!(forward, ["Rótulo", "Comando:", "Mostrar grade", "Arquivo", "Início", "Fonte CC"]);
     let mut back = around(Modifiers::SHIFT);
     back.reverse();
     assert_eq!(back, forward);
@@ -531,7 +534,7 @@ fn dialog_should_give_the_focus_back_to_where_it_was() {
     // Fora do desenho, uma letra não é um comando.
     keys.key(Key::A);
     assert_eq!(keys.focused(), "Ver tudo");
-    keys.with(COMMAND, Key::N);
+    keys.with(COMMAND, Key::W);
     assert_eq!(keys.focused(), "Salvar");
     keys.key(Key::Escape);
     assert_eq!(keys.focused(), "Ver tudo");
@@ -546,7 +549,7 @@ fn every_dialog_should_be_answered_with_the_keyboard() {
     assert!(keys.0.pending());
 
     // O diálogo recebe o foco, `Tab` não sai dele, e as teclas não chegam ao desenho.
-    keys.with(COMMAND, Key::N);
+    keys.with(COMMAND, Key::W);
     let mut seen = vec![];
     for _ in 0..4 {
         seen.push(keys.focused());
@@ -704,7 +707,7 @@ fn buttons_should_be_chosen_with_the_keyboard_during_the_simulation() {
         seen.push(keys.focused());
         assert!(seen.len() < 12, "{seen:?}");
     }
-    assert_eq!(seen, ["Comando:", "Mostrar grade", "Arquivo"]);
+    assert_eq!(seen, ["Comando:", "Mostrar grade", "Arquivo", "Início"]);
     // O `A` de antes não ficou guardado para quando a simulação terminasse.
     keys.with(Modifiers::SHIFT, Key::F5);
     assert!(keys.on_canvas() && keys.0.active().is_none());

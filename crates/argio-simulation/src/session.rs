@@ -382,6 +382,7 @@ mod tests {
                 coil: None,
                 color: None,
                 delays: None,
+                display: Default::default(),
                 numbers: std::collections::BTreeMap::new(),
             };
             (id(label), component)

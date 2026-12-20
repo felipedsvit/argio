@@ -3,6 +3,8 @@
 mod assistant;
 mod focus;
 mod reader;
+mod ribbon;
+mod tabs;
 mod updates;
 
 use crate::canvas::reader::list;
@@ -16,9 +18,9 @@ use crate::view::View;
 use argio_app::editor::{Edit, EditError, Selection};
 use argio_app::files::{Disk, EXTENSION, RealDisk, SaveError};
 use argio_app::model::{
-    CONDUCTORS, Choice as Pick, Component, ComponentId, Delays, Designation, Document,
-    ElectricalRole, Endpoint, Label, MAX_DELAY_MS, Point, Rotation, TerminalKey, TypeKey, WireId,
-    correspondence, find, palette_types, terminals, variations,
+    CONDUCTORS, Choice as Pick, Component, ComponentId, Delays, Designation, DisplayField,
+    Document, ElectricalRole, Endpoint, Label, MAX_DELAY_MS, Point, Rotation, TerminalKey, TypeKey,
+    WireId, correspondence, find, palette_types, terminals, variations,
 };
 use argio_app::workspace::{Abandoned, ActiveProject, Event, Workspace};
 use argio_app::{Action, ActionError, Version};
@@ -84,6 +86,8 @@ pub enum Next {
     Recover(usize),
     Install(Version),
     Close,
+    /// Fechar a aba selecionada.
+    CloseTab,
 }
 
 /// Arquivo que o usuário precisa escolher em um diálogo do sistema.
@@ -148,6 +152,7 @@ enum Reply {
 /// Estado da janela. Os testes usam um disco que espera ou falha.
 pub struct Window<D = RealDisk> {
     workspace: Workspace<D>,
+    tabs: tabs::Tabs<D>,
     /// `None` se não for possível esperar por assistentes.
     live: Option<Live>,
     canvas: Canvas,
@@ -158,9 +163,7 @@ pub struct Window<D = RealDisk> {
     /// Se o diálogo do sistema está aberto.
     choosing: bool,
     /// O que fazer quando o salvamento terminar.
-    after_save: Option<Next>,
-    /// A versão que pode ser descartada quando o usuário escolher o arquivo a abrir.
-    discardable: Option<Version>,
+    after_save: Option<(u64, Next)>,
     /// A verificação da versão atual do desenho.
     report: Option<(Version, Report)>,
     /// O que encerrou a simulação ou recusou a última ação.
@@ -189,6 +192,7 @@ pub struct Window<D = RealDisk> {
     enter_catalog: bool,
     tab: Tab,
     catalog_open: bool,
+    properties_open: bool,
     catalog_group: Option<FamilyGroup>,
     voice: Voice,
     updates: Updater,
@@ -225,6 +229,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
     ) -> Self {
         Self {
             workspace,
+            tabs: tabs::Tabs::default(),
             live: host.map(Live::new),
             canvas: Canvas::default(),
             dialog: None,
@@ -232,7 +237,6 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             package_destination: None,
             choosing: false,
             after_save: None,
-            discardable: None,
             report: None,
             refused: vec![],
             show_problems: false,
@@ -257,6 +261,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             enter_catalog: false,
             tab: Tab::Edit,
             catalog_open: false,
+            properties_open: true,
             catalog_group: None,
             voice: Voice::default(),
         }
@@ -276,11 +281,16 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
 
     /// Pede algo que substitui o projeto atual, com confirmação se houver alterações pendentes.
     pub fn request(&mut self, next: Next) {
-        if matches!(self.after_save, Some(Next::Install(_))) && !matches!(next, Next::Install(_)) {
+        if matches!(self.after_save, Some((_, Next::Install(_))))
+            && !matches!(next, Next::Install(_))
+        {
             self.after_save = None;
         }
         self.finish_renaming();
-        if self.project().has_unsaved_changes() {
+        if matches!(next, Next::Close | Next::Install(_)) && self.review_close(&next) {
+            return;
+        }
+        if matches!(next, Next::CloseTab) && self.project().has_unsaved_changes() {
             self.dialog = Some(Dialog::Unsaved(next));
         } else {
             self.proceed(next);
@@ -290,26 +300,32 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
     fn proceed(&mut self, next: Next) {
         match next {
             Next::New => {
-                self.workspace.new_project();
-                self.changed_project();
+                self.add_tab();
             }
             Next::Open => {
-                self.discardable = Some(self.project().version());
                 self.ask = Some(Ask::Open);
             }
-            Next::OpenFile(path) => self.workspace.open(path),
-            Next::Recover(index) => match self.workspace.recover(index) {
-                Ok(()) => self.changed_project(),
-                Err(_) => self.dialog = Some(Dialog::DamagedCopy),
-            },
-            Next::Install(version) => {
-                self.dialog = Some(Dialog::Launching(version));
+            Next::OpenFile(path) => self.open_tab(path),
+            Next::Recover(index) => {
+                if self.add_tab() {
+                    match self.workspace.recover(index) {
+                        Ok(()) => {
+                            self.changed_project();
+                            self.check_recovered_path();
+                        }
+                        Err(_) => self.dialog = Some(Dialog::DamagedCopy),
+                    }
+                }
+            }
+            Next::Install(_) => {
+                self.dialog = Some(Dialog::Launching(self.project().version()));
             }
             Next::Close => {
                 self.updates.cancel();
-                self.workspace.close();
+                self.close_all_tabs();
                 self.closing = true;
             }
+            Next::CloseTab => self.close_tab(),
         }
     }
 
@@ -335,7 +351,11 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
     }
 
     fn save_as(&mut self) {
+        if self.choosing {
+            return;
+        }
         self.finish_renaming();
+        self.tabs.save_target = Some(self.tabs.active);
         self.ask = Some(Ask::Save(self.name()));
     }
 
@@ -349,7 +369,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         match self.project().file() {
             Some(file) => {
                 let path = file.path.clone();
-                self.workspace.save(path, false);
+                self.save_tab(self.tabs.active, path, false);
             }
             None => self.save_as(),
         }
@@ -369,15 +389,12 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         let Some(path) = path else {
             if !matches!(ask, Ask::SavePackage(_)) {
                 self.after_save = None;
+                self.tabs.discard.clear();
             }
             return;
         };
         match ask {
-            // O projeto pode ter mudado enquanto o diálogo estava aberto.
-            Ask::Open if self.discardable == Some(self.project().version()) => {
-                self.workspace.open(path);
-            }
-            Ask::Open => self.request(Next::OpenFile(path)),
+            Ask::Open => self.open_tab(path),
             Ask::Save(_) => {
                 // Nem todo sistema acrescenta a extensão. O nome mudado não foi confirmado.
                 let complete = path.extension().is_some_and(|extension| extension == EXTENSION);
@@ -386,7 +403,8 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                     name.push(".");
                     name.push(EXTENSION);
                 }
-                self.workspace.save(name.into(), complete);
+                let target = self.tabs.save_target.take().unwrap_or(self.tabs.active);
+                self.save_tab(target, name.into(), complete);
             }
             Ask::SavePackage(_) => self.package_destination = Some(path),
         }
@@ -440,6 +458,16 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
     fn command_line(&mut self, ui: &mut Ui) {
         let texts = self.texts;
         entitle(ui, texts.command_line());
+        if ui.available_height() >= 54.0 && !self.tabs.history.is_empty() {
+            ScrollArea::vertical().id_salt("retorno").max_height(42.0).stick_to_bottom(true).show(
+                ui,
+                |ui| {
+                    for line in &self.tabs.history {
+                        ui.label(RichText::new(line).monospace().small());
+                    }
+                },
+            );
+        }
         ui.horizontal(|ui| {
             let label = ui.label(texts.command_label());
             let field = TextEdit::singleline(&mut self.command)
@@ -472,6 +500,12 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
     /// Executa o que está na linha de comando. Em uma etapa do histórico, ou em nenhuma.
     fn run_command(&mut self) {
         let text = std::mem::take(&mut self.command);
+        if !text.trim().is_empty() {
+            if self.tabs.history.len() == 32 {
+                self.tabs.history.pop_front();
+            }
+            self.tabs.history.push_back(format!("› {text}"));
+        }
         match command::parse(&text, self.texts) {
             Err(mistake) => {
                 // O que não foi entendido fica na linha, para a pessoa corrigir.
@@ -496,24 +530,34 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
 
     /// Trata o que chegou da thread de entrada e saída.
     fn poll(&mut self) {
-        for event in self.workspace.poll(Instant::now()) {
+        self.poll_tabs();
+        let pending = self.tabs.pending.remove(&self.tabs.active).unwrap_or_default();
+        for event in pending.into_iter().chain(self.workspace.poll(Instant::now())) {
             match event {
-                Event::Opened => self.changed_project(),
+                Event::Opened => {
+                    self.changed_project();
+                    self.opened_tab();
+                }
                 Event::OpenFailed(path, error) => {
+                    self.failed_tab_open();
                     let reason = Problem::open(&error).code;
                     log::problem(reason);
                     self.dialog = Some(Dialog::Failure(reason, Some(path)));
                 }
-                Event::OpenCancelled => self.status = Some(Texts::open_cancelled),
+                Event::OpenCancelled => {
+                    self.failed_tab_open();
+                    self.status = Some(Texts::open_cancelled);
+                }
                 Event::Saved(confirmed) => {
-                    self.report_save(Ok(confirmed));
+                    self.report_save(self.tabs.active, Ok(confirmed));
+                    self.remember_active();
                     self.status =
                         Some(if confirmed { Texts::saved } else { Texts::saved_unconfirmed });
-                    if let Some(next) = self.after_save.take() {
-                        if let Next::Install(version) = next
-                            && (!confirmed
-                                || self.project().has_unsaved_changes()
-                                || version != self.project().version())
+                    if let Some((_, next)) =
+                        self.after_save.take_if(|(tab, _)| *tab == self.tabs.active)
+                    {
+                        if matches!(next, Next::Install(_))
+                            && (!confirmed || self.project().has_unsaved_changes())
                         {
                             self.dialog = Some(Dialog::Updates);
                         } else {
@@ -522,8 +566,9 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                     }
                 }
                 Event::SaveFailed(path, error, current) => {
-                    self.report_save(Err(Some(&error)));
-                    self.after_save = None;
+                    self.report_save(self.tabs.active, Err(Some(&error)));
+                    self.after_save.take_if(|(tab, _)| *tab == self.tabs.active);
+                    self.tabs.discard.clear();
                     let reason = Problem::save(&error).code;
                     log::problem(reason);
                     let replaceable = current
@@ -538,7 +583,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                     });
                 }
                 Event::Interrupted => {
-                    self.report_save(Err(None));
+                    self.report_save(self.tabs.active, Err(None));
                     self.after_save = None;
                     log::problem(Code::SaveInterrupted);
                     self.dialog = Some(Dialog::Failure(Code::SaveInterrupted, None));
@@ -560,12 +605,8 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
     fn choose_language(&mut self, manual: Option<Language>) {
         self.language.manual = manual;
         self.texts = self.language.texts();
-        match &self.preferences {
-            Some(path) => {
-                self.workspace.save_preferences(path.clone(), self.language.preferences());
-            }
-            None => self.status = Some(Texts::preferences_not_saved),
-        }
+        self.tabs.settings.language = self.language.preferences().language;
+        self.save_settings();
     }
 
     /// Trata o que chegou de outras threads. Precisa ser chamada antes de cada quadro e também com a
@@ -573,7 +614,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
     pub fn advance(&mut self, context: &Context) {
         self.poll();
         self.advance_updates(context);
-        if let Some(wait) = self.workspace.next_copy_in(Instant::now()) {
+        if let Some(wait) = self.next_tab_copy() {
             context.request_repaint_after(wait);
         }
         self.attend(context);
@@ -596,8 +637,30 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         let menus = Panel::top("faixa").show(ui, |ui| self.ribbon(ui)).response;
         self.region(Region::Menus, &menus);
         self.permission(ui);
+        self.draw_tabs(ui);
+        if self.tabs.home && !self.closing {
+            let home = CentralPanel::default().show(ui, |ui| self.draw_home(ui)).response;
+            self.region(Region::Start, &home);
+            self.dialogs(ui);
+            self.show_focus(ui);
+            self.speak_up(ui);
+            let title = format!("{} — ArgIO", self.texts.start_page());
+            if self.shown_title != title {
+                self.shown_title.clone_from(&title);
+                ui.send_viewport_cmd(ViewportCommand::Title(title));
+            }
+            return;
+        }
         let status = Panel::bottom("estado").show(ui, |ui| self.status_bar(ui)).response;
         self.region(Region::Status, &status);
+        if self.properties_open {
+            let width = if ui.available_width() >= 1000.0 { 248.0 } else { 210.0 };
+            let properties = Panel::right("propriedades").resizable(false).exact_size(width);
+            let properties = properties
+                .show(ui, |ui| ScrollArea::vertical().show(ui, |ui| self.properties(ui)))
+                .response;
+            self.region(Region::Properties, &properties);
+        }
         let command = Panel::bottom("comando").show(ui, |ui| self.command_line(ui)).response;
         self.region(Region::Command, &command);
         if self.show_problems {
@@ -614,18 +677,22 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 catalog.show(ui, |ui| ScrollArea::vertical().show(ui, |ui| self.catalog(ui)));
             self.region(Region::Catalog, &catalog.response);
         }
-        let properties = Panel::right("propriedades").resizable(false).exact_size(210.0);
-        let properties = properties
-            .show(ui, |ui| ScrollArea::vertical().show(ui, |ui| self.properties(ui)))
-            .response;
-        self.region(Region::Properties, &properties);
         let canvas = CentralPanel::no_frame().show(ui, |ui| {
             let simulating = self.project().simulation().map(|found| found.number());
+            let version = self.project().version();
+            let selection =
+                ui.input(|input| !input.events.is_empty()).then(|| self.canvas.selection.clone());
             let result = self.canvas.show(ui, self.workspace.project_mut(), self.texts);
             if let Some(error) = result {
                 self.after(Err(error));
             } else if simulating.is_none() && self.report_is_old() {
                 self.refused.clear();
+            }
+            if selection.is_some_and(|before| before != self.canvas.selection)
+                || version != self.project().version()
+                || simulating != self.project().simulation().map(|found| found.number())
+            {
+                ui.request_repaint();
             }
         });
         self.region(Region::Canvas, &canvas.response);
@@ -641,7 +708,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
 
     fn close_if_asked(&mut self, ui: &Ui) {
         let asked = ui.input(|input| input.viewport().close_requested());
-        if self.closing && self.workspace.is_idle() && !self.updates.saving() {
+        if self.closing && self.tabs_idle() && !self.updates.saving() {
             if !asked && !self.closed {
                 self.closed = true;
                 ui.send_viewport_cmd(ViewportCommand::Close);
@@ -658,6 +725,17 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
     fn shortcuts(&mut self, ui: &Ui) {
         // O atalho mais específico vem primeiro: `consume_shortcut` aceita um `Shift` a mais.
         let pressed = |shortcut| ui.input_mut(|input| input.consume_shortcut(&shortcut));
+        if self.tab_shortcuts(ui) {
+            return;
+        }
+        if self.tabs.home {
+            if pressed(NEW) {
+                self.request(Next::New);
+            } else if pressed(OPEN) {
+                self.request(Next::Open);
+            }
+            return;
+        }
         if pressed(SAVE_AS) {
             self.save_as();
         } else if pressed(SAVE) {
@@ -712,6 +790,10 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         let some = !running && self.canvas.selection != Selection::default();
         let texts = self.texts;
         entitle(ui, texts.menu_bar());
+        let wide = ui.available_width() >= 1120.0;
+        if wide {
+            self.quick_access(ui);
+        }
         ui.horizontal_wrapped(|ui| {
             for (tab, title) in [
                 (Tab::File, texts.menu_file()),
@@ -729,7 +811,11 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             }
             let (action, shortcut) =
                 if running { (texts.stop(), STOP) } else { (texts.simulate(), START) };
-            if ui.button(action).on_hover_text(keys(ui, shortcut)).clicked() {
+            if ui
+                .add_enabled(!self.tabs.home, Button::new(action))
+                .on_hover_text(keys(ui, shortcut))
+                .clicked()
+            {
                 if running {
                     self.perform(&Action::Stop);
                 } else {
@@ -738,76 +824,87 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             }
         });
         ui.separator();
-        ui.horizontal_wrapped(|ui| {
-            let item = |ui: &mut Ui, enabled, text: &str, shortcut: Option<KeyboardShortcut>| {
-                let hint = shortcut.map(|shortcut| keys(ui, shortcut));
-                let button = Button::new(text);
-                // Um atalho vazio deixaria um espaço no fim do nome lido pelo leitor de tela.
-                let button = match hint {
-                    Some(hint) => button.shortcut_text(hint),
-                    None => button,
-                };
-                picked(&ui.add_enabled(enabled, button))
-            };
-            match self.tab {
-                Tab::File => {
-                    if item(ui, true, texts.new_project(), Some(NEW)) {
-                        self.request(Next::New);
+        if self.tab != Tab::Edit || !wide {
+            ui.horizontal_wrapped(|ui| {
+                let item =
+                    |ui: &mut Ui, enabled, text: &str, shortcut: Option<KeyboardShortcut>| {
+                        let hint = shortcut.map(|shortcut| keys(ui, shortcut));
+                        let button = Button::new(text);
+                        // Um atalho vazio deixaria um espaço no fim do nome lido pelo leitor de tela.
+                        let button = match hint {
+                            Some(hint) => button.shortcut_text(hint),
+                            None => button,
+                        };
+                        picked(&ui.add_enabled(enabled, button))
+                    };
+                match self.tab {
+                    Tab::File => {
+                        if item(ui, true, texts.new_project(), Some(NEW)) {
+                            self.request(Next::New);
+                        }
+                        if item(ui, true, texts.open(), Some(OPEN)) {
+                            self.request(Next::Open);
+                        }
+                        if item(ui, !self.tabs.home, texts.save(), Some(SAVE)) {
+                            self.save();
+                        }
+                        if item(ui, !self.tabs.home, texts.save_as(), Some(SAVE_AS)) {
+                            self.save_as();
+                        }
+                        if item(ui, true, texts.quit(), None) {
+                            self.request(Next::Close);
+                        }
                     }
-                    if item(ui, true, texts.open(), Some(OPEN)) {
-                        self.request(Next::Open);
+                    Tab::Edit if !wide => {
+                        if item(ui, can_undo, texts.undo(), Some(UNDO)) {
+                            self.perform(&Action::Undo);
+                        }
+                        if item(ui, can_redo, texts.redo(), Some(REDO)) {
+                            self.perform(&Action::Redo);
+                        }
+                        if item(ui, some, texts.rotate(), Some(shortcut(Modifiers::NONE, Key::R))) {
+                            let result = self.canvas.rotate(self.workspace.project_mut());
+                            self.after(result);
+                        }
+                        if item(
+                            ui,
+                            some,
+                            texts.remove(),
+                            Some(shortcut(Modifiers::NONE, Key::Delete)),
+                        ) {
+                            let result = self.canvas.remove(self.workspace.project_mut());
+                            self.after(result);
+                        }
+                        if item(ui, !running, texts.reroute(), None) {
+                            let wires = self.document().wires().keys().cloned().collect();
+                            let all = Selection { wires, ..Selection::default() };
+                            self.perform(&Action::Edit(Edit::Arrange(all)));
+                        }
+                        let arrange =
+                            if some { texts.arrange_selection() } else { texts.arrange_all() };
+                        if item(ui, !running, arrange, None) {
+                            self.arrange();
+                        }
                     }
-                    if item(ui, true, texts.save(), Some(SAVE)) {
-                        self.save();
-                    }
-                    if item(ui, true, texts.save_as(), Some(SAVE_AS)) {
-                        self.save_as();
-                    }
-                    if item(ui, true, texts.quit(), None) {
-                        self.request(Next::Close);
+                    Tab::Edit => {}
+                    Tab::Assistant => self.assistant_controls(ui),
+                    Tab::Preferences => self.preferences_controls(ui),
+                    Tab::Help => {
+                        if item(ui, true, texts.about(), None) {
+                            self.dialog = Some(Dialog::About);
+                        }
+                        if item(ui, true, texts.menu_update(), None) {
+                            self.updates.check(updates::wake(ui.ctx()));
+                            self.dialog = Some(Dialog::Updates);
+                        }
                     }
                 }
-                Tab::Edit => {
-                    if item(ui, can_undo, texts.undo(), Some(UNDO)) {
-                        self.perform(&Action::Undo);
-                    }
-                    if item(ui, can_redo, texts.redo(), Some(REDO)) {
-                        self.perform(&Action::Redo);
-                    }
-                    if item(ui, some, texts.rotate(), Some(shortcut(Modifiers::NONE, Key::R))) {
-                        let result = self.canvas.rotate(self.workspace.project_mut());
-                        self.after(result);
-                    }
-                    if item(ui, some, texts.remove(), Some(shortcut(Modifiers::NONE, Key::Delete)))
-                    {
-                        let result = self.canvas.remove(self.workspace.project_mut());
-                        self.after(result);
-                    }
-                    if item(ui, !running, texts.reroute(), None) {
-                        let wires = self.document().wires().keys().cloned().collect();
-                        let all = Selection { wires, ..Selection::default() };
-                        self.perform(&Action::Edit(Edit::Arrange(all)));
-                    }
-                    let arrange =
-                        if some { texts.arrange_selection() } else { texts.arrange_all() };
-                    if item(ui, !running, arrange, None) {
-                        self.arrange();
-                    }
-                }
-                Tab::Assistant => self.assistant_controls(ui),
-                Tab::Preferences => self.preferences_controls(ui),
-                Tab::Help => {
-                    if item(ui, true, texts.about(), None) {
-                        self.dialog = Some(Dialog::About);
-                    }
-                    if item(ui, true, texts.menu_update(), None) {
-                        self.updates.check(updates::wake(ui.ctx()));
-                        self.dialog = Some(Dialog::Updates);
-                    }
-                }
-            }
-        });
-        if self.tab == Tab::Edit {
+            });
+        }
+        if self.tab == Tab::Edit && wide {
+            self.electrical_ribbon(ui);
+        }
+        if self.tab == Tab::Edit && !wide {
             ui.horizontal_wrapped(|ui| {
                 let wiring = matches!(self.canvas.tool, Tool::Wire(_));
                 let joining = self.canvas.tool == Tool::Join;
@@ -897,6 +994,22 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
 
     fn preferences_controls(&mut self, ui: &mut Ui) {
         self.layers_menu(ui);
+        ui.menu_button(self.texts.theme_menu(), |ui| {
+            let current = self.tabs.settings.theme.as_deref().unwrap_or("dark");
+            for (key, title) in [
+                ("dark", self.texts.theme_dark()),
+                ("light", self.texts.theme_light()),
+                ("system", self.texts.follow_system()),
+            ] {
+                if picked(&ui.radio(current == key, title)) {
+                    self.tabs.settings.theme = Some(key.to_owned());
+                    crate::theme::choose(ui.ctx(), Some(key));
+                    self.save_settings();
+                    break;
+                }
+            }
+        });
+        ui.checkbox(&mut self.canvas.show_values, self.texts.show_values());
         ui.menu_button(self.texts.menu_language(), |ui| {
             let languages = Language::ALL.map(|language| (Some(language), language.name()));
             for (manual, name) in [(None, self.texts.follow_system())].into_iter().chain(languages)
@@ -1073,6 +1186,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 coil: None,
                 color: None,
                 delays: None,
+                display: Default::default(),
                 numbers: std::collections::BTreeMap::new(),
             };
             let line = ui.visuals().text_color();
@@ -1125,7 +1239,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         if self.project().simulation().is_some() {
             ui.disable();
         }
-        ui.strong(self.texts.group_general());
+        property_section(ui, self.texts.group_general());
         ui.label(self.texts.kind(component.kind.as_str()));
         ui.add_space(6.0);
         ui.horizontal(|ui| {
@@ -1140,7 +1254,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         let colors = role.map_or(&[][..], |role| role.colors());
         if !colors.is_empty() {
             ui.add_space(6.0);
-            ui.strong(self.texts.color());
+            property_section(ui, self.texts.color());
             let current = component.color.as_ref().map(Pick::as_str);
             let texts = self.texts;
             let list = ChoiceList {
@@ -1156,9 +1270,10 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         }
         if role.is_some_and(|role| role.accepts_delays()) {
             ui.add_space(6.0);
-            ui.strong(self.texts.group_time());
+            property_section(ui, self.texts.group_time());
             self.delay_fields(ui, &id, component.delays);
         }
+        self.display_fields(ui, &id, &component);
         self.number_fields(ui, &id, &component);
         ui.add_space(6.0);
         ui.horizontal(|ui| {
@@ -1177,6 +1292,53 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         });
         if let Some(found) = symbol::metadata(&component.kind) {
             self.symbol_notes(ui, component.kind.as_str(), found);
+        }
+    }
+
+    /// Edita uma anotação por vez, no mesmo histórico das demais propriedades.
+    fn display_fields(&mut self, ui: &mut Ui, id: &ComponentId, component: &Component) {
+        let Some(definition) = find(&component.kind) else { return };
+        ui.add_space(6.0);
+        property_section(ui, self.texts.display_values());
+        for field in
+            DisplayField::ALL.into_iter().filter(|field| definition.accepts_display(*field))
+        {
+            let value = component.display.get(field).unwrap_or_default();
+            let input = ui.make_persistent_id((self.tabs.active, id.as_str(), field.key()));
+            let mut typed = ui
+                .data_mut(|data| data.get_temp::<String>(input))
+                .unwrap_or_else(|| value.to_owned());
+            ui.horizontal(|ui| {
+                let label = ui.add_sized(
+                    vec2(ui.available_width() * 0.41, 18.0),
+                    eframe::egui::Label::new(self.texts.display_field(field)).wrap(),
+                );
+                let editor = if field == DisplayField::Note {
+                    TextEdit::multiline(&mut typed).desired_rows(2).char_limit(512)
+                } else {
+                    TextEdit::singleline(&mut typed)
+                        .hint_text(field.units().join(" / "))
+                        .char_limit(96)
+                };
+                let response =
+                    ui.add(editor.desired_width(ui.available_width())).labelled_by(label.id);
+                follow_focus(&response);
+                if response.has_focus() {
+                    ui.data_mut(|data| data.insert_temp(input, typed.clone()));
+                } else {
+                    ui.data_mut(|data| data.remove::<String>(input));
+                }
+                if response.lost_focus()
+                    && typed != value
+                    && !ui.input(|input| input.key_pressed(Key::Escape))
+                {
+                    self.perform(&Action::Edit(Edit::DisplayValue {
+                        id: id.clone(),
+                        field,
+                        value: (!typed.trim().is_empty()).then_some(typed),
+                    }));
+                }
+            });
         }
     }
 
@@ -1286,9 +1448,17 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             }
             Endpoint::Junction(_) => false,
         });
+        let lost_values = find(&kind).is_some_and(|definition| {
+            component.display.iter().any(|(field, _)| !definition.accepts_display(field))
+        });
         self.perform(&Action::Edit(Edit::Retype { id: id.clone(), kind }));
-        if lost && self.refused.is_empty() {
-            self.status = Some(Texts::variation_wires_removed);
+        if self.refused.is_empty() {
+            self.status = match (lost, lost_values) {
+                (true, true) => Some(Texts::variation_wires_and_values_removed),
+                (true, false) => Some(Texts::variation_wires_removed),
+                (false, true) => Some(Texts::variation_values_removed),
+                (false, false) => self.status,
+            };
         }
     }
 
@@ -1300,7 +1470,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             return;
         }
         ui.add_space(6.0);
-        ui.strong(self.texts.terminals_title());
+        property_section(ui, self.texts.terminals_title());
         for name in names {
             let current = TerminalKey::try_from(name)
                 .ok()
@@ -1468,13 +1638,13 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
 
     fn dialogs(&mut self, ui: &Ui) {
         let open = if self.closing {
-            !self.workspace.is_idle() || self.updates.saving()
+            !self.tabs_idle() || self.updates.saving()
         } else {
             self.dialog.is_some() || !self.workspace.recoverable().is_empty()
         };
         self.hold_focus(ui, open);
         if self.closing {
-            if !self.workspace.is_idle() || self.updates.saving() {
+            if !self.tabs_idle() || self.updates.saving() {
                 self.finishing(ui);
             }
             return;
@@ -1507,11 +1677,17 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                     buttons(ui, &[texts.save(), texts.dont_save(), texts.cancel()], 0).map(
                         |choice| match choice {
                             0 => {
-                                self.after_save = Some(next.clone());
+                                self.after_save = Some((self.tabs.active, next.clone()));
                                 self.save();
                             }
+                            1 if matches!(next, Next::Close | Next::Install(_)) => {
+                                self.tabs
+                                    .discard
+                                    .insert(self.tabs.active, self.project().version());
+                                self.request(next.clone());
+                            }
                             1 => self.proceed(next.clone()),
-                            _ => {}
+                            _ => self.tabs.discard.clear(),
                         },
                     )
                 }
@@ -1632,7 +1808,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
     }
 
     pub fn is_idle(&self) -> bool {
-        self.workspace.is_idle() && !self.updates.saving()
+        self.tabs_idle() && !self.updates.saving()
     }
 
     pub fn is_closing(&self) -> bool {
@@ -1659,6 +1835,14 @@ fn describe_copy(copy: &Abandoned, texts: Texts) -> (String, bool) {
         }
         Err(_) => (texts.damaged_copy().to_owned(), false),
     }
+}
+
+/// Cabeçalho de uma seção do inspetor.
+fn property_section(ui: &mut Ui, title: &str) {
+    Frame::new().fill(ui.visuals().widgets.inactive.weak_bg_fill).inner_margin(3).show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        ui.strong(title);
+    });
 }
 
 /// Rola a lista até o que acabou de receber o foco.
