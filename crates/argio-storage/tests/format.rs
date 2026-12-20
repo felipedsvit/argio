@@ -40,7 +40,7 @@ fn explicit_null_coil_should_be_malformed_but_absent_coil_is_accepted() {
 #[test]
 fn unknown_fields_and_parameters_should_be_malformed() {
     for text in [
-        altered(r#""version": 18"#, r#""version": 18, "extra": 0"#),
+        altered(r#""version": 19"#, r#""version": 19, "extra": 0"#),
         altered(r#""params": {}"#, r#""params": {"volts": 24}"#),
         altered(r#""terminal": "+""#, r#""terminal": "+", "junction": "x""#),
     ] {
@@ -50,21 +50,36 @@ fn unknown_fields_and_parameters_should_be_malformed() {
 
 #[test]
 fn future_version_should_not_look_like_a_corrupted_file() {
-    let future = altered(r#""version": 18"#, r#""version": 19, "novo": {}"#);
-    assert!(matches!(read(future.as_bytes()), Err(ReadError::FutureVersion(19))));
+    let future = altered(r#""version": 19"#, r#""version": 20, "novo": {}"#);
+    assert!(matches!(read(future.as_bytes()), Err(ReadError::FutureVersion(20))));
 }
 
 #[test]
-fn older_projects_should_open_and_be_written_as_version_18() {
+fn older_projects_should_open_and_be_written_as_version_19() {
     let expected = read(SEAL.as_bytes()).unwrap();
-    for version in 1..=17 {
-        let old = altered(r#""version": 18"#, &format!(r#""version": {version}"#));
+    for version in 1..=18 {
+        let old = altered(r#""version": 19"#, &format!(r#""version": {version}"#));
         let document = read(old.as_bytes()).unwrap();
         assert_eq!(document, expected);
         let bytes = write(&document).unwrap();
-        assert!(bytes.starts_with(br#"{"format":"aio","version":18,"#));
+        assert!(bytes.starts_with(br#"{"format":"aio","version":19,"#));
         assert_eq!(read(&bytes).unwrap(), document);
     }
+}
+
+#[test]
+fn ca_82_detector_project_should_round_trip_in_version_19() {
+    let seed = include_bytes!("../../../fuzz/seeds/aio-v19-detector.aio");
+    let project = read(seed).unwrap();
+    assert!(
+        project
+            .components()
+            .values()
+            .any(|part| part.kind == "detector.inductive.npn.no_nc".into())
+    );
+    let saved = write(&project).unwrap();
+    assert!(saved.starts_with(br#"{"format":"aio","version":19,"#));
+    assert_eq!(read(&saved).unwrap(), project);
 }
 
 #[test]

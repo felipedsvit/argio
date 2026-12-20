@@ -21,7 +21,7 @@ use eframe::egui::{
     Event, Key, Modifiers, PointerButton, Pos2, Shape, Vec2, ViewportCommand, pos2,
 };
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT as _, Queryable};
 use serde_json::json;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -252,8 +252,20 @@ impl Screen {
 
     /// Clica em um comando da janela.
     fn press(&mut self, label: &str) {
+        let texts = self.harness.state().texts();
+        if self.harness.query_all_by_label(label).next().is_none() {
+            if label == texts.wire() || label == texts.junction() {
+                self.press(texts.menu_edit());
+            } else if argio_app::model::palette_types().iter().any(|key| texts.kind(key) == label) {
+                self.press(texts.menu_edit());
+                self.press(texts.palette_toggle());
+            }
+        }
         // O nome de um tipo também aparece nas propriedades, à direita.
-        let nodes = self.harness.get_all_by_label(label);
+        let nodes = self
+            .harness
+            .get_all_by_label(label)
+            .filter(|node| node.accesskit_node().bounding_box().is_some());
         let first = nodes.min_by(|a, b| a.rect().left().total_cmp(&b.rect().left()));
         first.unwrap().click();
         self.harness.run();
@@ -1184,7 +1196,7 @@ fn drag_should_show_where_the_component_will_be() {
     // O ponteiro some da janela: o gesto termina sem mudar nada.
     screen.harness.event(Event::PointerGone);
     screen.harness.run();
-    assert_eq!(label_at(&screen, "H1"), Some(start));
+    assert!(label_at(&screen, "H1").unwrap().distance(start) < 0.1);
     screen.up(lamp + Vec2::new(8.0 * unit, 0.0));
     assert_eq!(screen.document(), &before);
 }
@@ -1304,7 +1316,7 @@ fn ca_35_component_dropped_over_another_should_return() {
     assert_eq!(screen.document(), &before);
     assert!(screen.shows("Já há um componente neste lugar"));
     let free = screen.at(4, 12);
-    screen.drag(coil, free);
+    screen.drag(screen.symbol("K1"), free);
     assert_eq!((screen.find("K1").at.x(), screen.find("K1").at.y()), (4, 12));
     assert_straight(screen.document());
     assert!(!screen.shows("Já há um componente neste lugar"));

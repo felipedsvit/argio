@@ -1,4 +1,4 @@
-//! Detectores de três fios. Desenho provisório, sem conferência com a base oficial da IEC 60617:
+//! Detectores de três e quatro fios. Desenho provisório, sem conferência com a base oficial da IEC 60617:
 //! uma caixa com a grandeza percebida e um contato de saída, ligado ao negativo (NPN) ou ao
 //! positivo (PNP).
 
@@ -39,5 +39,25 @@ pub(super) fn sensor(
     }
     if rest == ContactState::Closed {
         output_pen.line(&[(0.0, -CONTACT_Y), (0.7, -CONTACT_Y)]);
+    }
+}
+
+/// As duas lâminas saem do mesmo polo e mostram separadamente o estado de cada saída.
+pub(super) fn dual_sensor(pen: &Pen<'_>, detects: Detects, negative: bool, closed: [bool; 2]) {
+    pen.line(&[(-1.25, -1.5), (1.45, -1.5), (1.45, 1.5), (-1.25, 1.5), (-1.25, -1.5)]);
+    pen.line(&[(-1.0, -TERMINAL_Y), (-1.0, -1.0)]);
+    pen.line(&[(-1.0, TERMINAL_Y), (-1.0, 1.0)]);
+    detector(pen, 0.1, detects);
+    let rail = if negative { 1.0 } else { -1.0 };
+    pen.line(&[(-1.0, rail), (-0.65, rail), (-0.65, -rail)]);
+    for (y, is_closed) in [-1.0, 1.0].into_iter().zip(closed) {
+        pen.line(&[(-0.65, y), (-0.4, y)]);
+        pen.line(&[(0.65, y), (2.0, y)]);
+        let tip = if is_closed { (0.65, y) } else { (0.55, y - 0.33) };
+        if is_closed {
+            pen.thick(&[(-0.4, y), tip]);
+        } else {
+            pen.line(&[(-0.4, y), tip]);
+        }
     }
 }

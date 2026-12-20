@@ -110,6 +110,31 @@ pub fn variations(kind: &TypeKey) -> Vec<Variation> {
     found
 }
 
+/// Primeiro tipo de cada família de variações, na ordem do catálogo.
+///
+/// Tipos sem variações também aparecem. A família inclui trocas em mais de um aspecto.
+#[must_use]
+pub fn palette_types() -> Vec<&'static str> {
+    let mut visited = BTreeSet::new();
+    let mut result = Vec::new();
+    for definition in crate::definitions::definitions() {
+        if visited.contains(definition.key) {
+            continue;
+        }
+        result.push(definition.key);
+        let mut pending = vec![definition.key];
+        while let Some(key) = pending.pop() {
+            if !visited.insert(key) {
+                continue;
+            }
+            for variation in variations(&TypeKey::from(key)) {
+                pending.extend(variation.options.into_iter().map(|choice| choice.kind));
+            }
+        }
+    }
+    result
+}
+
 /// Para onde vai cada terminal de `from` quando o componente passa a ser `to`. `None` se `to` não
 /// é uma variação de `from`. Terminal que não aparece não tem correspondente, e seus fios são
 /// desligados.
@@ -126,12 +151,24 @@ pub fn correspondence(from: &TypeKey, to: &TypeKey) -> Option<Vec<(&'static str,
         (variation.current, variation.options.iter().find(|c| c.kind == target.key)?.option);
     let names = |role: &crate::ElectricalRole| role.terminals().collect::<Vec<_>>();
     let (before, after) = (names(&source.role), names(&target.role));
+    let shared =
+        || before.iter().filter(|name| after.contains(name)).map(|&name| (name, name)).collect();
     let pairs: Vec<(&'static str, &'static str)> = match variation.axis {
         // Mesmos terminais, como um sensor aberto e um fechado: cada um segue o seu.
-        Axis::Contact if before == after => before.iter().map(|&name| (name, name)).collect(),
+        Axis::Contact if before == after => shared(),
+        Axis::Contact if before.contains(&"WH") || after.contains(&"WH") => {
+            let single_output = |contact| if contact == "nc" { "WH" } else { "BK" };
+            let output = if before.contains(&"WH") {
+                (single_output(new), "BK")
+            } else {
+                ("BK", single_output(old))
+            };
+            vec![("BN", "BN"), ("BU", "BU"), output]
+        }
         Axis::Contact => contacts(old, new),
+        Axis::Output if before == after => shared(),
         Axis::Output => outputs(old, new),
-        Axis::Poles => before.iter().filter(|name| after.contains(name)).map(|&n| (n, n)).collect(),
+        Axis::Poles => shared(),
     };
     // O catálogo é a fonte da verdade: um terminal que um dos tipos não tem não corresponde a nada.
     Some(
@@ -232,13 +269,36 @@ mod tests {
         assert_eq!(choices("contact.aux.no", Axis::Contact), ["no", "nc", "no_nc", "co"]);
         assert_eq!(choices("detector.thermostat.no", Axis::Contact), ["no", "nc"]);
         assert_eq!(choices("detector.inductive.pnp.nc", Axis::Output), ["2w", "npn", "pnp"]);
-        assert_eq!(choices("detector.inductive.pnp.nc", Axis::Contact), ["no", "nc"]);
+        assert_eq!(choices("detector.inductive.pnp.nc", Axis::Contact), ["no", "nc", "no_nc"]);
         assert_eq!(choices("protection.mcb.iii", Axis::Poles), ["i", "ii", "iii", "in", "iiin"]);
         assert_eq!(choices("switch.manual.ii", Axis::Poles), ["i", "ii", "iii", "iiii"]);
         // Sem variação: a bobina, a lâmpada e o emissor da barreira.
         for alone in ["coil.relay", "detector.photo.emitter", "source.dc2"] {
             assert!(variations(&kind(alone)).is_empty(), "{alone}");
         }
+    }
+
+    #[test]
+    fn palette_should_have_one_reachable_default_per_family() {
+        let palette = palette_types();
+        assert!(palette.contains(&"detector.inductive.2w.no"));
+        assert!(!palette.contains(&"detector.inductive.pnp.nc"));
+        assert!(palette.contains(&"coil.relay"));
+        let defaults: BTreeSet<_> = palette.iter().copied().collect();
+        let mut reached = BTreeSet::new();
+        for &default in &palette {
+            let mut pending = vec![default];
+            while let Some(key) = pending.pop() {
+                if !reached.insert(key) {
+                    continue;
+                }
+                assert!(key == default || !defaults.contains(key), "{key}");
+                for variation in variations(&kind(key)) {
+                    pending.extend(variation.options.into_iter().map(|choice| choice.kind));
+                }
+            }
+        }
+        assert_eq!(reached.len(), definitions().len());
     }
 
     #[test]
@@ -295,12 +355,25 @@ mod tests {
                 }
             }
         }
-        assert_eq!(swaps, 302, "trocas oferecidas pelo catálogo");
+        assert_eq!(swaps, 342, "trocas oferecidas pelo catálogo");
     }
 
     #[test]
     fn a_swap_should_keep_what_means_the_same() {
         let map = |from: &str, to: &str| correspondence(&kind(from), &kind(to)).unwrap();
+        let dual = "detector.inductive.npn.no_nc";
+        assert_eq!(
+            map("detector.inductive.npn.nc", dual),
+            [("BN", "BN"), ("BU", "BU"), ("BK", "WH")]
+        );
+        assert_eq!(
+            map(dual, "detector.inductive.npn.no"),
+            [("BN", "BN"), ("BU", "BU"), ("BK", "BK")]
+        );
+        assert_eq!(
+            map(dual, "detector.inductive.pnp.no_nc"),
+            [("BN", "BN"), ("BK", "BK"), ("WH", "WH"), ("BU", "BU")]
+        );
         // Aberto e fechado têm os mesmos terminais.
         assert_eq!(map("contact.aux.no", "contact.aux.nc"), [("1", "1"), ("2", "2")]);
         // O contato aberto de um par vira o aberto do outro, e o fechado o fechado.

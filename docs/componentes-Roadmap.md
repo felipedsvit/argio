@@ -8,9 +8,9 @@ Nas linhas `Implementado` e `Parcial`, chave e terminais são os do código ([de
 
 ## Visão geral
 
-**79 componentes e 200 variações** acompanhados, nas categorias 1 a 11 e 19. As ferramentas de desenho ficam fora.
+**79 componentes e 208 variações** acompanhados, nas categorias 1 a 11 e 19. As ferramentas de desenho ficam fora.
 
-Situação das variações: **136** `Implementado`, **24** `Parcial`, **0** `Proposto`, **0** `A definir`, **28** `Adiado`. O programa tem **159 tipos**, com de um a dez terminais. Além deles, fios e junções.
+Situação das variações: **148** `Implementado`, **32** `Parcial`, **0** `Proposto`, **0** `A definir`, **28** `Adiado`. O programa tem **167 tipos**, com de um a dez terminais. Além deles, fios e junções.
 
 **Adiadas** — As categorias 12 a 18 não são acompanhadas por enquanto: 12 Lógica, 13 Ladder, 14 GRAFCET, 15 Entrada/Saída e 16 Atuadores pneumáticos (39 componentes e 55 variações no catálogo), e 17 e 18, Símbolos 2D e 3D, que são formas de representar.
 
@@ -26,16 +26,16 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 | 6 | Potência | 8 | 14 | 2 | 1 | 11 |
 | 7 | Contatos | 4 | 16 | 16 | 0 | 0 |
 | 8 | Acionamentos | 5 | 20 | 20 | 0 | 0 |
-| 9 | Detectores | 7 | 31 | 8 | 23 | 0 |
+| 9 | Detectores | 7 | 39 | 8 | 31 | 0 |
 | 10 | Bobinas, Sinalizações | 8 | 10 | 9 | 0 | 1 |
 | 11 | Relés eletrônicos | 11 | 11 | 0 | 0 | 11 |
 | 19 | Cabos e Conexões | 6 | 28 | 28 | 0 | 0 |
-| | **Total** | **79** | **200** | **107** | **24** | **28** |
+| | **Total** | **79** | **208** | **148** | **32** | **28** |
 
 ### Regra de contagem e pontos a confirmar
 
 - **Componente** é um nome do catálogo. **Variação** é cada combinação que se pode escolher (polos, NA/NF, entradas, cor).
-- **Detectores** — O catálogo lista "NA/NF, 2 fios, 3 fios NPN/PNP" sem dizer como se combinam. Termostato, vacuostato e pressostato foram contados como NA e NF; magnético, capacitivo, indutivo e o receptor da barreira, nas seis combinações.
+- **Detectores** — O catálogo lista "NA/NF, 2 fios, 3 fios NPN/PNP" sem dizer como se combinam. Termostato, vacuostato e pressostato foram contados como NA e NF; magnético, capacitivo, indutivo e o receptor da barreira, nas seis combinações originais. A issue 18 acrescenta duas saídas complementares por família.
 - **Dispositivo diferencial** — A lista termina em reticências. Foram contados IN e IIIN.
 - **Possíveis duplicados** — Contato auxiliar (categorias 7 e 8), controlador de motor de passo (6 e 11), e bobina de contator/relé com a monoestável. Estão contados como o catálogo lista. A bobina de contator/relé usa o mesmo tipo da monoestável, `coil.relay`.
 
@@ -65,7 +65,7 @@ Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam
 | Tipo de condutor | `Wire::conductor` | não | cor do traço e sigla sobre o fio |
 | Rótulo, posição, rotação | `Component` | não | sim |
 
-Não há parâmetro elétrico (tensão, corrente). `params`, no [formato v18](formato/aio-v18.schema.json), tem a cor e, na bobina temporizadora, os atrasos `on_ms` e `off_ms`; o fio tem o tipo de condutor. Os dois só marcam o desenho.
+Não há parâmetro elétrico (tensão, corrente). `params`, no [formato v19](formato/aio-v19.schema.json), tem a cor e, na bobina temporizadora, os atrasos `on_ms` e `off_ms`; o fio tem o tipo de condutor. Os dois só marcam o desenho.
 
 ### Perfis
 
@@ -331,6 +331,14 @@ Perfil: DETECTOR.
 | C09-29 | Barreira fotoelétrica | Receptor 3 fios NPN NF | `detector.photo.npn.nc` | BN, BK, BU | detecta interrupção do feixe; saída comuta o negativo; a alimentação do detector não é simulada | símbolo com princípio de detecção; cores dos fios | — | Parcial |
 | C09-30 | Barreira fotoelétrica | Receptor 3 fios PNP NA | `detector.photo.pnp.no` | BN, BK, BU | detecta interrupção do feixe; saída comuta o positivo; a alimentação do detector não é simulada | símbolo com princípio de detecção; cores dos fios | — | Parcial |
 | C09-31 | Barreira fotoelétrica | Receptor 3 fios PNP NF | `detector.photo.pnp.nc` | BN, BK, BU | detecta interrupção do feixe; saída comuta o positivo; a alimentação do detector não é simulada | símbolo com princípio de detecção; cores dos fios | — | Parcial |
+| C09-32 | Detector magnético | 4 fios NPN NA+NF | `detector.magnetic.npn.no_nc` | BN, BK, WH, BU | duas saídas complementares comutam o negativo; alimentação simbólica | símbolo com duas saídas | — | Parcial |
+| C09-33 | Detector magnético | 4 fios PNP NA+NF | `detector.magnetic.pnp.no_nc` | BN, BK, WH, BU | duas saídas complementares comutam o positivo; alimentação simbólica | símbolo com duas saídas | — | Parcial |
+| C09-34 | Detector capacitivo | 4 fios NPN NA+NF | `detector.capacitive.npn.no_nc` | BN, BK, WH, BU | duas saídas complementares comutam o negativo; alimentação simbólica | símbolo com duas saídas | — | Parcial |
+| C09-35 | Detector capacitivo | 4 fios PNP NA+NF | `detector.capacitive.pnp.no_nc` | BN, BK, WH, BU | duas saídas complementares comutam o positivo; alimentação simbólica | símbolo com duas saídas | — | Parcial |
+| C09-36 | Detector indutivo | 4 fios NPN NA+NF | `detector.inductive.npn.no_nc` | BN, BK, WH, BU | duas saídas complementares comutam o negativo; alimentação simbólica | símbolo com duas saídas | — | Parcial |
+| C09-37 | Detector indutivo | 4 fios PNP NA+NF | `detector.inductive.pnp.no_nc` | BN, BK, WH, BU | duas saídas complementares comutam o positivo; alimentação simbólica | símbolo com duas saídas | — | Parcial |
+| C09-38 | Receptor fotoelétrico | 4 fios NPN NA+NF | `detector.photo.npn.no_nc` | BN, BK, WH, BU | duas saídas complementares comutam o negativo; alimentação simbólica | símbolo com duas saídas | — | Parcial |
+| C09-39 | Receptor fotoelétrico | 4 fios PNP NA+NF | `detector.photo.pnp.no_nc` | BN, BK, WH, BU | duas saídas complementares comutam o positivo; alimentação simbólica | símbolo com duas saídas | — | Parcial |
 
 ### 10. Bobinas, Sinalizações
 

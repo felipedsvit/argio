@@ -9,8 +9,19 @@ pub fn apply(context: &Context) {
         context.style_mut_of(theme, |style| {
             style.visuals.weak_text_color = Some(style.visuals.text_color());
             if theme == Theme::Light {
+                style.visuals.panel_fill = Color32::from_rgb(231, 238, 246);
+                style.visuals.window_fill = Color32::from_rgb(244, 248, 252);
+                style.visuals.extreme_bg_color = Color32::from_rgb(248, 250, 254);
                 style.visuals.hyperlink_color = Color32::from_rgb(0, 78, 155);
                 style.visuals.error_fg_color = Color32::from_rgb(200, 0, 0);
+            } else {
+                let text = Color32::from_rgb(180, 191, 204);
+                style.visuals.weak_text_color = Some(text);
+                style.visuals.widgets.noninteractive.fg_stroke.color = text;
+                style.visuals.error_fg_color = Color32::from_rgb(255, 95, 95);
+                style.visuals.panel_fill = Color32::from_rgb(40, 51, 65);
+                style.visuals.window_fill = Color32::from_rgb(34, 44, 58);
+                style.visuals.extreme_bg_color = Color32::from_rgb(22, 30, 40);
             }
         });
     }

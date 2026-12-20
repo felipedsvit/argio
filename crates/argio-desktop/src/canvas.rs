@@ -102,6 +102,8 @@ pub struct Canvas {
     pub layers: Layers,
     /// Se todo terminal mostra seu número. Um terminal renomeado mostra o número sempre.
     pub numbers: bool,
+    /// Esconde apenas as linhas da grade.
+    pub hide_grid: bool,
     view: View,
     gesture: Option<Gesture>,
     fitted: bool,
@@ -220,7 +222,26 @@ impl Canvas {
 
     /// Esquece o que se refere ao projeto anterior.
     pub fn reset(&mut self) {
-        *self = Self { view: self.view, ..Self::default() };
+        *self = Self {
+            view: self.view,
+            layers: std::mem::take(&mut self.layers),
+            hide_grid: self.hide_grid,
+            numbers: self.numbers,
+            ..Self::default()
+        };
+    }
+
+    /// Coordenadas inteiras sob o ponteiro ou no cursor de teclado.
+    pub fn coordinates(&self, ui: &Ui, document: &Document) -> Option<Xy> {
+        if self.keyed {
+            return self.place(document);
+        }
+        let pointer = ui.input(|input| input.pointer.latest_pos())?;
+        if !self.view.area().contains(pointer) {
+            return None;
+        }
+        let point = self.view.spot(pointer).snap();
+        Some((point.x(), point.y()))
     }
 
     /// Mostra o desenho inteiro no próximo quadro.
@@ -575,7 +596,9 @@ impl Canvas {
         let painter = ui.painter_at(self.view.area());
         let palette = Palette::new(ui.visuals());
         painter.rect_filled(self.view.area(), 0, ui.visuals().extreme_bg_color);
-        self.paint_grid(&painter, &palette);
+        if !self.hide_grid {
+            self.paint_grid(&painter, &palette);
+        }
         if project.simulation().is_some() {
             let document = project.editor().document().document();
             self.paint_wires(&painter, &palette, document, texts);

@@ -936,6 +936,24 @@ fn ca_79_terminal_numbers_should_be_set_reported_and_cleared_by_the_tools() {
 }
 
 #[test]
+fn ca_82_dual_detector_should_be_listed_and_simulated_by_the_tools() {
+    let folder = Folder::new();
+    let seed = include_str!("../../../fuzz/seeds/aio-v19-detector.aio");
+    fs::write(folder.0.join("dentro/detector.aio"), seed).unwrap();
+    let mut desk = folder.desk(false);
+    let catalog = call(&mut desk, "catalog", json!({}));
+    let types = catalog["types"].as_array().unwrap();
+    let sensor = types.iter().find(|row| row["type"] == "detector.inductive.npn.no_nc").unwrap();
+    assert_eq!(sensor["terminals"], json!(["BN", "BK", "WH", "BU"]));
+    call(&mut desk, "open", json!({ "path": "detector.aio" }));
+    let result = call(&mut desk, "simulate", json!({ "events": [["B1"], []] }));
+    let states = result["states"].as_array().unwrap();
+    assert_eq!(states[0]["lit"], json!(["H2"]));
+    assert_eq!(states[1]["lit"], json!(["H1"]));
+    assert_eq!(states[2]["lit"], json!(["H2"]));
+}
+
+#[test]
 fn ca_80_the_tools_should_swap_a_variation_and_refuse_what_is_not_one() {
     let folder = Folder::new();
     let mut desk = folder.desk(true);

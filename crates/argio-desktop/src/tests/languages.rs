@@ -70,7 +70,7 @@ fn assert_readable(screen: &mut Screen, context: &str) {
                 }
             }
             scroll(screen, clip.center(), 2000.0);
-            assert!(seen, "{context}: “{text}” inalcançável");
+            assert!(seen, "{context}: “{text}” inalcançável: {place:?} em {limit:?}");
             continue;
         }
         assert!(limit.contains_rect(*place), "{context}: “{text}” cortado: {place:?} em {limit:?}");
@@ -280,6 +280,7 @@ pub(super) fn tour(
         look(&mut screen, tool);
         screen.press(tool);
     }
+    screen.press(texts.palette_toggle());
     let contact = screen.symbol("K1.1");
     screen.click(contact);
     look(&mut screen, "contato");
@@ -433,7 +434,30 @@ fn untranslated(source: &str) -> Vec<String> {
             || panels.iter().any(|end| before.ends_with(end))
             || (call.starts_with("Code::") && call.ends_with(','))
     };
-    let names = ["argio", "recuperacao", "component", "X"];
+    // Identificadores do catálogo usados para agrupar e desenhar amostras da faixa.
+    let names = [
+        "argio",
+        "recuperacao",
+        "component",
+        "X",
+        "terminal_block",
+        "cable",
+        "connector",
+        "source",
+        "supply",
+        "protection",
+        "button",
+        "contact",
+        "contactor",
+        "detector",
+        "switch",
+        "terminal_block.round.2",
+        "source.dc2",
+        "contact.aux.no",
+        "coil.relay",
+        "WH",
+        "BU",
+    ];
     let outside = |text: &str| {
         let parts = text.split('{').map(|part| part.split_once('}').map_or(part, |(_, rest)| rest));
         parts.collect::<String>().replace("ArgIO", "")

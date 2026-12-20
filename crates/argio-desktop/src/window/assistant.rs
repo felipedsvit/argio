@@ -7,7 +7,7 @@ use crate::i18n::Texts;
 use argio_app::files::{Disk, SaveError};
 use argio_tools::live::{Host, Visitor};
 use argio_tools::{Assistant, Code, Problem, Request, Save, saved};
-use eframe::egui::{Align, Button, Context, Frame, Label, Layout, Panel, RichText, Ui};
+use eframe::egui::{Button, Context, Frame, Panel, RichText, Ui};
 use std::time::Duration;
 
 /// Espera antes de aceitar a resposta ao pedido de permissão. Ele aparece sem aviso, e um clique
@@ -94,7 +94,8 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
 
     /// Se uma mudança agora atrapalharia algo que a pessoa está fazendo.
     fn is_busy(&self) -> bool {
-        let typing = self.renaming.as_ref().is_some_and(|renaming| renaming.typed != renaming.from);
+        let typing = !self.command.is_empty()
+            || self.renaming.as_ref().is_some_and(|renaming| renaming.typed != renaming.from);
         let numbering = self.numbering.as_ref().is_some_and(|number| number.typed != number.from);
         typing
             || numbering
@@ -152,31 +153,28 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         }
     }
 
-    pub(super) fn assistant_menu(&self, ui: &mut Ui) {
+    pub(super) fn assistant_controls(&self, ui: &mut Ui) {
         let texts = self.texts;
-        ui.menu_button(texts.menu_assistant(), |ui| {
-            let Some(live) = &self.live else {
-                ui.label(texts.assistants_unavailable());
-                return;
-            };
-            let mut accepting = live.host.is_accepting();
-            if picked(&ui.checkbox(&mut accepting, texts.accept_assistants())) {
-                live.host.set_accepting(accepting);
-            }
-            ui.label(texts.assistants_need_permission());
-        });
+        let Some(live) = &self.live else {
+            ui.label(texts.assistants_unavailable());
+            return;
+        };
+        let mut accepting = live.host.is_accepting();
+        if picked(&ui.checkbox(&mut accepting, texts.accept_assistants())) {
+            live.host.set_accepting(accepting);
+        }
+        ui.label(texts.assistants_need_permission());
     }
 
-    /// Mostra, no canto, quem está conectado.
+    /// Mostra quem está conectado e a ação para desconectar.
     pub(super) fn connected(&self, ui: &mut Ui) {
         let Some(visitor) = self.visitor().filter(|visitor| visitor.allowed) else { return };
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui.button(self.texts.disconnect()).clicked() {
                 self.set_accepting(false);
             }
-            // Se não couber, o nome inteiro aparece ao passar o ponteiro.
             let text = RichText::new(self.texts.assistant_connected(&visitor.name)).strong();
-            ui.add(Label::new(text).truncate());
+            ui.label(text);
         });
     }
 

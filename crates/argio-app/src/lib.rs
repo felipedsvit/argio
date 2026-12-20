@@ -18,7 +18,7 @@ pub mod model {
         Actuator, Axis, BATTERY, CONDUCTORS, CatalogError, ChangeError, CheckedDocument,
         ContactState, Definition, Detects, EARTH, ElectricalRole, MotorKind, NEUTRAL, Path, Pin,
         Polarity, SIREN, ThroughSymbol, Timing, Variant, Variation, body, check, correspondence,
-        definitions, find, reach, terminals, variations,
+        definitions, find, palette_types, reach, terminals, variations,
     };
     pub use argio_domain::{
         Change, Choice, Component, ComponentId, Delays, Designation, Document, DomainError,

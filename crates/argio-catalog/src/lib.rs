@@ -10,4 +10,4 @@ pub use definitions::{
     MotorKind, NEUTRAL, Path, Pin, Polarity, SIREN, ThroughSymbol, Timing, body, definitions, find,
     reach, terminals,
 };
-pub use variants::{Axis, Choice as Variant, Variation, correspondence, variations};
+pub use variants::{Axis, Choice as Variant, Variation, correspondence, palette_types, variations};

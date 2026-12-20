@@ -42,7 +42,7 @@ use loads::{brake, emitter, resistor};
 use motors::motor;
 use pen::Pen;
 use protection::{Column, Mark, breaker, fuse, overload, poles, surge};
-use sensors::sensor;
+use sensors::{dual_sensor, sensor};
 use sources::{battery, mains, single_pole, source};
 use transformers::{autotransformer, resistors, transformer};
 
@@ -138,6 +138,13 @@ fn button(pen: &Pen<'_>, definition: &Definition, actuator: Actuator, state: Sta
         head(&pen.shifted(first), actuator, state.pressed || state.locked, link - first);
     };
     match actuator {
+        Actuator::Detector(detects)
+            if let [open, closed] = &columns[..]
+                && role.pins().any(|pin| pin.name == "WH") =>
+        {
+            let negative = role.paths()[0].ends.contains(&"BU");
+            dual_sensor(pen, detects, negative, [open.closed, closed.closed]);
+        }
         Actuator::Detector(detects) if role.pins().count() == 3 => {
             // A saída fica à direita: em cima, o detector comuta o negativo.
             let negative = role.pins().any(|pin| pin.at.0 > 1 && pin.at.1 < 0);

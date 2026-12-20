@@ -613,6 +613,31 @@ fn ca_57_three_wire_detector_should_switch_its_output_to_the_chosen_pole() {
     }
 }
 
+#[test]
+fn ca_82_dual_detectors_should_switch_both_outputs_and_expose_wiring_faults() {
+    for family in ["inductive", "capacitive", "magnetic", "photo"] {
+        for (mode, opposite) in [("npn", "v.+"), ("pnp", "v.-")] {
+            let kind = format!("detector.{family}.{mode}.no_nc");
+            let parts = [SOURCE, ("b1", kind.as_str(), ""), ("h1", LAMP, ""), ("h2", LAMP, "")];
+            let common = format!("{opposite} h1.X1 h2.X1");
+            let base = ["v.+ b1.BN", "v.- b1.BU", &common, "b1.BK h1.X2"];
+            let intact = schematic(&parts, &[&base[..], &["b1.WH h2.X2"]].concat());
+            assert_eq!(run(&intact, &[]), active("h2"), "{kind}");
+            assert_eq!(run(&intact, &["b1"]), active("h1"), "{kind}");
+            assert_eq!(run(&intact, &["b1", ""]), active("h2"), "{kind}");
+
+            let broken = schematic(&parts, &base);
+            let blockers = compile(&broken).err().unwrap();
+            assert!(blockers.contains(&Blocker::LooseTerminal(cid("b1"), "WH")), "{kind}");
+
+            let misplaced = format!("b1.BK {opposite}");
+            let shorted = schematic(&parts, &[&base[..], &["b1.WH h2.X2", &misplaced]].concat());
+            assert_eq!(run(&shorted, &[]), active("h2"), "{kind}");
+            assert_eq!(run(&shorted, &["b1"]), Err(Halt::Short(ids("b1"))), "{kind}");
+        }
+    }
+}
+
 /// `Hold` define, em um único evento, o que está acionado e o que está disparado.
 #[test]
 fn ca_56_hold_should_set_pressed_and_tripped_in_one_event() {

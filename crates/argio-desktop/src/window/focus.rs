@@ -16,6 +16,7 @@ pub(super) enum Region {
     Canvas,
     Properties,
     Problems,
+    Command,
     Status,
 }
 
@@ -121,6 +122,6 @@ fn widgets(context: &Context) -> Vec<(Id, Rect)> {
         let usable = usable.filter(|widget| widget.enabled && widget.sense.is_focusable());
         // O que rolou para fora não conta: a posição dele pode cair sobre outro painel.
         let usable = usable.filter(|widget| widget.interact_rect.is_positive());
-        usable.map(|widget| (widget.id, widget.rect)).collect()
+        usable.map(|widget| (widget.id, widget.interact_rect)).collect()
     })
 }

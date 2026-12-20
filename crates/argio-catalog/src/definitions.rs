@@ -700,6 +700,9 @@ const PAIR_CO: &[Pin] = &[column!("11", 0, 2), column!("12", -1, -2), column!("1
 const SENSOR_NPN: &[Pin] = &[column!("BN", -1, -2), column!("BK", 2, -1), column!("BU", -1, 2)];
 /// Detector de três fios que comuta o positivo: a saída fica embaixo, à direita.
 const SENSOR_PNP: &[Pin] = &[column!("BN", -1, -2), column!("BK", 2, 1), column!("BU", -1, 2)];
+/// As duas saídas são independentes e ficam à direita da alimentação.
+const SENSOR_DUAL: &[Pin] =
+    &[column!("BN", -1, -2), column!("BK", 2, -1), column!("WH", 2, 1), column!("BU", -1, 2)];
 const ROUND_2: &[Pin] = P1;
 const ROUND_3: &[Pin] = &[column!("1", 0, -2), column!("2", 0, 2), column!("3", 2, 0)];
 const ROUND_4: &[Pin] =
@@ -733,6 +736,11 @@ const SENSOR_NPN_NO: &[Path] = paths!(Open; ("BK", "BU"));
 const SENSOR_NPN_NC: &[Path] = paths!(Closed; ("BK", "BU"));
 const SENSOR_PNP_NO: &[Path] = paths!(Open; ("BN", "BK"));
 const SENSOR_PNP_NC: &[Path] = paths!(Closed; ("BN", "BK"));
+
+const SENSOR_NPN_DUAL: &[Path] =
+    &[Path { ends: ["BK", "BU"], rest: Open }, Path { ends: ["WH", "BU"], rest: Closed }];
+const SENSOR_PNP_DUAL: &[Path] =
+    &[Path { ends: ["BN", "BK"], rest: Open }, Path { ends: ["BN", "WH"], rest: Closed }];
 
 /// O condutor de proteção. Não alimenta carga e não pode tocar outro condutor.
 pub const EARTH: &str = "PE";
@@ -854,7 +862,7 @@ pub const BATTERY: &str = "source.battery";
 /// Chave da sirene, que tem símbolo diferente do da cigarra.
 pub const SIREN: &str = "signal.siren";
 
-static DEFINITIONS: [Definition; 159] = [
+static DEFINITIONS: [Definition; 167] = [
     Definition { key: "source.dc2", role: ElectricalRole::Source { positive: "+", negative: "-" } },
     Definition {
         key: "contact.aux.no",
@@ -1259,6 +1267,14 @@ static DEFINITIONS: [Definition; 159] = [
         },
     },
     Definition {
+        key: "detector.magnetic.npn.no_nc",
+        role: ElectricalRole::Button {
+            pins: SENSOR_DUAL,
+            paths: SENSOR_NPN_DUAL,
+            actuator: Detector(Detects::Magnet),
+        },
+    },
+    Definition {
         key: "detector.magnetic.pnp.no",
         role: ElectricalRole::Button {
             pins: SENSOR_PNP,
@@ -1271,6 +1287,14 @@ static DEFINITIONS: [Definition; 159] = [
         role: ElectricalRole::Button {
             pins: SENSOR_PNP,
             paths: SENSOR_PNP_NC,
+            actuator: Detector(Detects::Magnet),
+        },
+    },
+    Definition {
+        key: "detector.magnetic.pnp.no_nc",
+        role: ElectricalRole::Button {
+            pins: SENSOR_DUAL,
+            paths: SENSOR_PNP_DUAL,
             actuator: Detector(Detects::Magnet),
         },
     },
@@ -1291,6 +1315,14 @@ static DEFINITIONS: [Definition; 159] = [
         },
     },
     Definition {
+        key: "detector.capacitive.npn.no_nc",
+        role: ElectricalRole::Button {
+            pins: SENSOR_DUAL,
+            paths: SENSOR_NPN_DUAL,
+            actuator: Detector(Detects::Material),
+        },
+    },
+    Definition {
         key: "detector.capacitive.pnp.no",
         role: ElectricalRole::Button {
             pins: SENSOR_PNP,
@@ -1303,6 +1335,14 @@ static DEFINITIONS: [Definition; 159] = [
         role: ElectricalRole::Button {
             pins: SENSOR_PNP,
             paths: SENSOR_PNP_NC,
+            actuator: Detector(Detects::Material),
+        },
+    },
+    Definition {
+        key: "detector.capacitive.pnp.no_nc",
+        role: ElectricalRole::Button {
+            pins: SENSOR_DUAL,
+            paths: SENSOR_PNP_DUAL,
             actuator: Detector(Detects::Material),
         },
     },
@@ -1323,6 +1363,14 @@ static DEFINITIONS: [Definition; 159] = [
         },
     },
     Definition {
+        key: "detector.inductive.npn.no_nc",
+        role: ElectricalRole::Button {
+            pins: SENSOR_DUAL,
+            paths: SENSOR_NPN_DUAL,
+            actuator: Detector(Detects::Metal),
+        },
+    },
+    Definition {
         key: "detector.inductive.pnp.no",
         role: ElectricalRole::Button {
             pins: SENSOR_PNP,
@@ -1335,6 +1383,14 @@ static DEFINITIONS: [Definition; 159] = [
         role: ElectricalRole::Button {
             pins: SENSOR_PNP,
             paths: SENSOR_PNP_NC,
+            actuator: Detector(Detects::Metal),
+        },
+    },
+    Definition {
+        key: "detector.inductive.pnp.no_nc",
+        role: ElectricalRole::Button {
+            pins: SENSOR_DUAL,
+            paths: SENSOR_PNP_DUAL,
             actuator: Detector(Detects::Metal),
         },
     },
@@ -1355,6 +1411,14 @@ static DEFINITIONS: [Definition; 159] = [
         },
     },
     Definition {
+        key: "detector.photo.npn.no_nc",
+        role: ElectricalRole::Button {
+            pins: SENSOR_DUAL,
+            paths: SENSOR_NPN_DUAL,
+            actuator: Detector(Detects::Beam),
+        },
+    },
+    Definition {
         key: "detector.photo.pnp.no",
         role: ElectricalRole::Button {
             pins: SENSOR_PNP,
@@ -1367,6 +1431,14 @@ static DEFINITIONS: [Definition; 159] = [
         role: ElectricalRole::Button {
             pins: SENSOR_PNP,
             paths: SENSOR_PNP_NC,
+            actuator: Detector(Detects::Beam),
+        },
+    },
+    Definition {
+        key: "detector.photo.pnp.no_nc",
+        role: ElectricalRole::Button {
+            pins: SENSOR_DUAL,
+            paths: SENSOR_PNP_DUAL,
             actuator: Detector(Detects::Beam),
         },
     },

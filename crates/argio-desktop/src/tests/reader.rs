@@ -535,9 +535,12 @@ fn start_should_tell_what_is_already_on() {
     let contact = screen.symbol("C1");
     screen.click(contact);
     screen.key(Modifiers::NONE, Key::Delete);
-    screen.press("Botão NF");
+    screen.press("Botão NA");
     let at = screen.at(16, 4);
     screen.click(at);
+    screen.click(at);
+    screen.open_named_choice("Contato");
+    screen.press("NF, normalmente fechado");
     for (from, to) in [((8, 2), (16, 2)), ((16, 6), (16, 10))] {
         let (from, to) = (screen.at(from.0, from.1), screen.at(to.0, to.1));
         screen.drag(from, to);
@@ -583,7 +586,8 @@ fn panels_should_have_names() {
         nodes(&screen).into_iter().filter(|node| node.role == Role::Pane).collect();
     let mut names: Vec<_> = panels.iter().map(|panel| panel.name.as_str()).collect();
     names.sort_unstable();
-    let expected = ["Barra de estado", "Componentes", "Menus", "Pendências", "Propriedades"];
+    let expected =
+        ["Barra de estado", "Faixa de comandos", "Linha de comando", "Pendências", "Propriedades"];
     assert_eq!(names, expected);
     let window = screen.harness.root().accesskit_node().label();
     assert_eq!(window.as_deref(), Some("selo.aio — ArgIO"));
@@ -643,6 +647,7 @@ fn reader_should_use_the_tool_at_the_cursor() {
     screen.focus_drawing();
     screen.key(Modifiers::NONE, Key::C);
     let (x, y) = screen.harness.state().canvas().cursor().unwrap();
+    screen.ask("Catálogo", Action::Click);
     screen.ask("Lâmpada piloto", Action::Click);
     let here = format!("Posição {x}, {y}: vazio");
     assert_eq!(focused(&screen), here);

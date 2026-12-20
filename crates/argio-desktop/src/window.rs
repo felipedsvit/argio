@@ -7,6 +7,7 @@ mod updates;
 
 use crate::canvas::reader::list;
 use crate::canvas::{Canvas, Tool};
+use crate::command::{self, Mistake};
 use crate::i18n::{Choice, Language, Texts};
 use crate::layers::{Layer, Layers};
 use crate::log;
@@ -17,7 +18,7 @@ use argio_app::files::{Disk, EXTENSION, RealDisk, SaveError};
 use argio_app::model::{
     CONDUCTORS, Choice as Pick, Component, ComponentId, Delays, Designation, Document,
     ElectricalRole, Endpoint, Label, MAX_DELAY_MS, Point, Rotation, TerminalKey, TypeKey, WireId,
-    correspondence, definitions, find, terminals, variations,
+    correspondence, find, palette_types, terminals, variations,
 };
 use argio_app::workspace::{Abandoned, ActiveProject, Event, Workspace};
 use argio_app::{Action, ActionError, Version};
@@ -26,15 +27,52 @@ use argio_tools::{Code, Element, Problem, Report, check, problems};
 use argio_update::{UpdateState, Updater};
 use assistant::Live;
 use eframe::egui::{
-    Button, CentralPanel, ComboBox, Context, DragValue, Frame, Id, Key, KeyboardShortcut, MenuBar,
-    Modal, Modifiers, Panel, PointerButton, Rect, Response, RichText, ScrollArea, Sense, TextEdit,
-    Ui, ViewportCommand, vec2,
+    Button, CentralPanel, ComboBox, Context, DragValue, Frame, Id, Key, KeyboardShortcut, Modal,
+    Modifiers, Panel, PointerButton, Rect, Response, RichText, ScrollArea, Sense, TextEdit, Ui,
+    ViewportCommand, vec2,
 };
 use focus::{Held, Region, picked};
 use reader::{Voice, announce, entitle};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    File,
+    Edit,
+    Assistant,
+    Preferences,
+    Help,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FamilyGroup {
+    Connections,
+    Supply,
+    Controls,
+    Loads,
+}
+
+impl FamilyGroup {
+    fn title(self, texts: Texts) -> &'static str {
+        match self {
+            Self::Connections => texts.group_connections(),
+            Self::Supply => texts.group_supply(),
+            Self::Controls => texts.group_controls(),
+            Self::Loads => texts.group_loads(),
+        }
+    }
+
+    fn of(key: &str) -> Self {
+        match key.split('.').next() {
+            Some("terminal_block" | "cable" | "connector") => Self::Connections,
+            Some("source" | "supply" | "protection") => Self::Supply,
+            Some("button" | "contact" | "contactor" | "detector" | "switch") => Self::Controls,
+            _ => Self::Loads,
+        }
+    }
+}
 
 /// O que o usuário pediu e que substitui ou fecha o projeto atual.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,6 +139,12 @@ struct Numbering {
     typed: String,
 }
 
+/// O que a linha de comando respondeu. Guarda o motivo, e não o texto, porque o idioma pode mudar.
+enum Reply {
+    Done,
+    Mistake(Mistake),
+}
+
 /// Estado da janela. Os testes usam um disco que espera ou falha.
 pub struct Window<D = RealDisk> {
     workspace: Workspace<D>,
@@ -124,6 +168,9 @@ pub struct Window<D = RealDisk> {
     show_problems: bool,
     renaming: Option<Renaming>,
     numbering: Option<Numbering>,
+    /// O que está escrito na linha de comando, e a resposta ao último comando.
+    command: String,
+    reply: Option<Reply>,
     /// O último aviso. Guarda a mensagem, e não o texto, porque o idioma pode mudar.
     status: Option<fn(Texts) -> &'static str>,
     language: Choice,
@@ -140,6 +187,9 @@ pub struct Window<D = RealDisk> {
     held: Held,
     /// Se o catálogo deve receber o foco quando for desenhado.
     enter_catalog: bool,
+    tab: Tab,
+    catalog_open: bool,
+    catalog_group: Option<FamilyGroup>,
     voice: Voice,
     updates: Updater,
     logo: Option<eframe::egui::TextureHandle>,
@@ -188,6 +238,8 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             show_problems: false,
             renaming: None,
             numbering: None,
+            command: String::new(),
+            reply: None,
             status: failure.map(|_| {
                 tracing::warn!(recovery_failed = true);
                 Texts::no_recovery as fn(Texts) -> _
@@ -203,6 +255,9 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             regions: BTreeMap::new(),
             held: Held::default(),
             enter_catalog: false,
+            tab: Tab::Edit,
+            catalog_open: false,
+            catalog_group: None,
             voice: Voice::default(),
         }
     }
@@ -262,6 +317,8 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         self.canvas.reset();
         (self.report, self.renaming, self.status) = (None, None, None);
         self.numbering = None;
+        self.command.clear();
+        self.reply = None;
         self.refused.clear();
         self.show_problems = false;
         // Responder agora gravaria o projeto novo no lugar do que saiu.
@@ -358,19 +415,82 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         match result {
             Ok(()) => self.refused.clear(),
             Err(error) => {
-                self.refused = problems(self.project().editor().document(), &error);
-                self.refused.iter().for_each(|problem| log::problem(problem.code));
-                let lines: Vec<_> =
-                    self.refused.iter().map(|problem| line(problem, self.texts)).collect();
-                self.voice.say(list(lines.iter().map(String::as_str), " ", self.texts));
-                let elements = self.refused.iter().flat_map(|problem| &problem.elements);
-                let components = components(elements);
-                self.show_problems = true;
-                if !components.is_empty() {
-                    let document = self.project().editor().document().clone();
-                    self.canvas.point_out(document.document(), components);
-                }
+                let found = problems(self.project().editor().document(), &error);
+                self.refuse(found);
             }
+        }
+    }
+
+    /// Mostra o que recusou a última ação, diz em voz alta e aponta os componentes envolvidos.
+    fn refuse(&mut self, found: Vec<Problem>) {
+        self.refused = found;
+        self.refused.iter().for_each(|problem| log::problem(problem.code));
+        let lines: Vec<_> = self.refused.iter().map(|problem| line(problem, self.texts)).collect();
+        self.voice.say(list(lines.iter().map(String::as_str), " ", self.texts));
+        let elements = self.refused.iter().flat_map(|problem| &problem.elements);
+        let components = components(elements);
+        self.show_problems = true;
+        if !components.is_empty() {
+            let document = self.project().editor().document().clone();
+            self.canvas.point_out(document.document(), components);
+        }
+    }
+
+    /// A linha de comando: um texto curto que vira as operações de `argio edit`.
+    fn command_line(&mut self, ui: &mut Ui) {
+        let texts = self.texts;
+        entitle(ui, texts.command_line());
+        ui.horizontal(|ui| {
+            let label = ui.label(texts.command_label());
+            let field = TextEdit::singleline(&mut self.command)
+                .hint_text(texts.command_hint())
+                .char_limit(4096)
+                .desired_width(f32::INFINITY);
+            let response = ui.add(field).labelled_by(label.id);
+            let sent = response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
+            if sent {
+                self.run_command();
+                response.request_focus();
+            }
+        });
+        let reply = match &self.reply {
+            None => None,
+            Some(Reply::Done) => Some(texts.command_done().to_owned()),
+            Some(Reply::Mistake(mistake)) => Some(match mistake {
+                Mistake::Empty => texts.command_empty().to_owned(),
+                Mistake::Help => texts.command_help().to_owned(),
+                Mistake::Unknown(word) => texts.command_unknown(word),
+                Mistake::Number(word) => texts.command_not_number(word),
+                Mistake::Usage(verb) => texts.command_usage(texts.command_form(*verb)),
+            }),
+        };
+        if let Some(reply) = reply {
+            announce(&ui.label(reply));
+        }
+    }
+
+    /// Executa o que está na linha de comando. Em uma etapa do histórico, ou em nenhuma.
+    fn run_command(&mut self) {
+        let text = std::mem::take(&mut self.command);
+        match command::parse(&text, self.texts) {
+            Err(mistake) => {
+                // O que não foi entendido fica na linha, para a pessoa corrigir.
+                if mistake != Mistake::Empty && mistake != Mistake::Help {
+                    self.command = text;
+                }
+                self.reply = Some(Reply::Mistake(mistake));
+            }
+            Ok(operations) => match argio_tools::edit(self.workspace.project_mut(), &operations) {
+                Ok(_) => {
+                    self.refused.clear();
+                    self.reply = Some(Reply::Done);
+                }
+                Err(problem) => {
+                    self.command = text;
+                    self.reply = None;
+                    self.refuse(vec![problem]);
+                }
+            },
         }
     }
 
@@ -461,6 +581,11 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
 
     /// Desenha um quadro.
     pub fn show(&mut self, ui: &mut Ui) {
+        ui.ctx().layer_painter(ui.layer_id()).rect_filled(
+            ui.ctx().content_rect(),
+            0,
+            ui.visuals().panel_fill,
+        );
         self.close_if_asked(ui);
         if self.dialog.is_none() && self.workspace.recoverable().is_empty() && !self.closing {
             self.shortcuts(ui);
@@ -468,21 +593,27 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         }
         self.update_report();
         self.regions.clear();
-        let menus = Panel::top("menus").show(ui, |ui| self.menus(ui)).response;
+        let menus = Panel::top("faixa").show(ui, |ui| self.ribbon(ui)).response;
         self.region(Region::Menus, &menus);
         self.permission(ui);
         let status = Panel::bottom("estado").show(ui, |ui| self.status_bar(ui)).response;
         self.region(Region::Status, &status);
+        let command = Panel::bottom("comando").show(ui, |ui| self.command_line(ui)).response;
+        self.region(Region::Command, &command);
         if self.show_problems {
             // Uma altura que a pessoa mudasse só com o mouse ficaria fora do alcance do teclado.
-            let height = (ui.available_height() / 6.0).max(110.0);
+            let remaining = ui.available_height();
+            let height = (remaining / 3.0).clamp(60.0, 110.0).min(remaining * 0.55);
             let problems = Panel::bottom("problemas").resizable(false).exact_size(height);
             let problems = problems.show(ui, |ui| self.problem_list(ui)).response;
             self.region(Region::Problems, &problems);
         }
-        let catalog = Panel::left("componentes").resizable(false).exact_size(180.0);
-        let catalog = catalog.show(ui, |ui| ScrollArea::vertical().show(ui, |ui| self.catalog(ui)));
-        self.region(Region::Catalog, &catalog.response);
+        if self.catalog_open {
+            let catalog = Panel::left("componentes").resizable(false).exact_size(180.0);
+            let catalog =
+                catalog.show(ui, |ui| ScrollArea::vertical().show(ui, |ui| self.catalog(ui)));
+            self.region(Region::Catalog, &catalog.response);
+        }
         let properties = Panel::right("propriedades").resizable(false).exact_size(210.0);
         let properties = properties
             .show(ui, |ui| ScrollArea::vertical().show(ui, |ui| self.properties(ui)))
@@ -546,7 +677,11 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         // Em um campo de texto, desfazer vale para o texto.
         if !ui.ctx().text_edit_focused() {
             let drawing = ui.memory(|memory| memory.has_focus(Canvas::id()));
-            if pressed(INSERT) || (drawing && pressed(INSERT_LETTER)) {
+            if self.project().simulation().is_none()
+                && (pressed(INSERT) || (drawing && pressed(INSERT_LETTER)))
+            {
+                self.catalog_open = true;
+                self.catalog_group = None;
                 self.enter_catalog = true;
             }
             if pressed(REDO) {
@@ -570,14 +705,40 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         }
     }
 
-    fn menus(&mut self, ui: &mut Ui) {
+    fn ribbon(&mut self, ui: &mut Ui) {
         let running = self.project().simulation().is_some();
         let editor = self.project().editor();
         let (can_undo, can_redo) = (!running && editor.can_undo(), !running && editor.can_redo());
         let some = !running && self.canvas.selection != Selection::default();
         let texts = self.texts;
         entitle(ui, texts.menu_bar());
-        MenuBar::new().ui(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            for (tab, title) in [
+                (Tab::File, texts.menu_file()),
+                (Tab::Edit, texts.menu_edit()),
+                (Tab::Assistant, texts.menu_assistant()),
+                (Tab::Preferences, texts.menu_preferences()),
+                (Tab::Help, texts.menu_help()),
+            ] {
+                if ui.selectable_label(self.tab == tab, title).clicked() {
+                    self.tab = tab;
+                }
+            }
+            if ui.button(texts.show_all()).clicked() {
+                self.canvas.fit();
+            }
+            let (action, shortcut) =
+                if running { (texts.stop(), STOP) } else { (texts.simulate(), START) };
+            if ui.button(action).on_hover_text(keys(ui, shortcut)).clicked() {
+                if running {
+                    self.perform(&Action::Stop);
+                } else {
+                    self.start();
+                }
+            }
+        });
+        ui.separator();
+        ui.horizontal_wrapped(|ui| {
             let item = |ui: &mut Ui, enabled, text: &str, shortcut: Option<KeyboardShortcut>| {
                 let hint = shortcut.map(|shortcut| keys(ui, shortcut));
                 let button = Button::new(text);
@@ -588,75 +749,121 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 };
                 picked(&ui.add_enabled(enabled, button))
             };
-            ui.menu_button(texts.menu_file(), |ui| {
-                if item(ui, true, texts.new_project(), Some(NEW)) {
-                    self.request(Next::New);
+            match self.tab {
+                Tab::File => {
+                    if item(ui, true, texts.new_project(), Some(NEW)) {
+                        self.request(Next::New);
+                    }
+                    if item(ui, true, texts.open(), Some(OPEN)) {
+                        self.request(Next::Open);
+                    }
+                    if item(ui, true, texts.save(), Some(SAVE)) {
+                        self.save();
+                    }
+                    if item(ui, true, texts.save_as(), Some(SAVE_AS)) {
+                        self.save_as();
+                    }
+                    if item(ui, true, texts.quit(), None) {
+                        self.request(Next::Close);
+                    }
                 }
-                if item(ui, true, texts.open(), Some(OPEN)) {
-                    self.request(Next::Open);
+                Tab::Edit => {
+                    if item(ui, can_undo, texts.undo(), Some(UNDO)) {
+                        self.perform(&Action::Undo);
+                    }
+                    if item(ui, can_redo, texts.redo(), Some(REDO)) {
+                        self.perform(&Action::Redo);
+                    }
+                    if item(ui, some, texts.rotate(), Some(shortcut(Modifiers::NONE, Key::R))) {
+                        let result = self.canvas.rotate(self.workspace.project_mut());
+                        self.after(result);
+                    }
+                    if item(ui, some, texts.remove(), Some(shortcut(Modifiers::NONE, Key::Delete)))
+                    {
+                        let result = self.canvas.remove(self.workspace.project_mut());
+                        self.after(result);
+                    }
+                    if item(ui, !running, texts.reroute(), None) {
+                        let wires = self.document().wires().keys().cloned().collect();
+                        let all = Selection { wires, ..Selection::default() };
+                        self.perform(&Action::Edit(Edit::Arrange(all)));
+                    }
+                    let arrange =
+                        if some { texts.arrange_selection() } else { texts.arrange_all() };
+                    if item(ui, !running, arrange, None) {
+                        self.arrange();
+                    }
                 }
-                if item(ui, true, texts.save(), Some(SAVE)) {
-                    self.save();
+                Tab::Assistant => self.assistant_controls(ui),
+                Tab::Preferences => self.preferences_controls(ui),
+                Tab::Help => {
+                    if item(ui, true, texts.about(), None) {
+                        self.dialog = Some(Dialog::About);
+                    }
+                    if item(ui, true, texts.menu_update(), None) {
+                        self.updates.check(updates::wake(ui.ctx()));
+                        self.dialog = Some(Dialog::Updates);
+                    }
                 }
-                if item(ui, true, texts.save_as(), Some(SAVE_AS)) {
-                    self.save_as();
-                }
-                ui.separator();
-                if item(ui, true, texts.quit(), None) {
-                    self.request(Next::Close);
-                }
-            });
-            ui.menu_button(texts.menu_edit(), |ui| {
-                if item(ui, can_undo, texts.undo(), Some(UNDO)) {
-                    self.perform(&Action::Undo);
-                }
-                if item(ui, can_redo, texts.redo(), Some(REDO)) {
-                    self.perform(&Action::Redo);
-                }
-                ui.separator();
-                if item(ui, some, texts.rotate(), Some(shortcut(Modifiers::NONE, Key::R))) {
-                    let result = self.canvas.rotate(self.workspace.project_mut());
-                    self.after(result);
-                }
-                if item(ui, some, texts.remove(), Some(shortcut(Modifiers::NONE, Key::Delete))) {
-                    let result = self.canvas.remove(self.workspace.project_mut());
-                    self.after(result);
-                }
-                if item(ui, !running, texts.reroute(), None) {
-                    let wires = self.document().wires().keys().cloned().collect();
-                    let all = Selection { wires, ..Selection::default() };
-                    self.perform(&Action::Edit(Edit::Arrange(all)));
-                }
-                let arrange = if some { texts.arrange_selection() } else { texts.arrange_all() };
-                if item(ui, !running, arrange, None) {
-                    self.arrange();
-                }
-            });
-            self.assistant_menu(ui);
-            self.preferences_menu(ui);
-            ui.menu_button(texts.menu_help(), |ui| {
-                if item(ui, true, texts.about(), None) {
-                    self.dialog = Some(Dialog::About);
-                }
-                if item(ui, true, texts.menu_update(), None) {
-                    self.updates.check(updates::wake(ui.ctx()));
-                    self.dialog = Some(Dialog::Updates);
-                }
-            });
-            if ui.button(texts.show_all()).clicked() {
-                self.canvas.fit();
             }
-            ui.separator();
-            if running {
-                if ui.button(texts.stop()).on_hover_text(keys(ui, STOP)).clicked() {
-                    self.perform(&Action::Stop);
-                }
-                ui.strong(texts.simulating());
-            } else if ui.button(texts.simulate()).on_hover_text(keys(ui, START)).clicked() {
-                self.start();
-            }
-            self.connected(ui);
         });
+        if self.tab == Tab::Edit {
+            ui.horizontal_wrapped(|ui| {
+                let wiring = matches!(self.canvas.tool, Tool::Wire(_));
+                let joining = self.canvas.tool == Tool::Join;
+                for (title, tool, chosen) in [
+                    (texts.wire(), Tool::Wire(None), wiring),
+                    (texts.junction(), Tool::Join, joining),
+                ] {
+                    let response = ui.add_enabled(!running, Button::new(title).selected(chosen));
+                    self.take_up(ui, &response, chosen, tool);
+                }
+                let all = self.catalog_open && self.catalog_group.is_none();
+                if ui
+                    .add_enabled(!running, Button::new(texts.palette_toggle()).selected(all))
+                    .clicked()
+                {
+                    self.show_catalog(None);
+                }
+                for (group, key) in [
+                    (FamilyGroup::Connections, "terminal_block.round.2"),
+                    (FamilyGroup::Supply, "source.dc2"),
+                    (FamilyGroup::Controls, "contact.aux.no"),
+                    (FamilyGroup::Loads, "coil.relay"),
+                ] {
+                    let open = self.catalog_open && self.catalog_group == Some(group);
+                    let title = group.title(texts);
+                    let font = eframe::egui::TextStyle::Button.resolve(ui.style());
+                    let label = ui.painter().layout_no_wrap(
+                        title.to_owned(),
+                        font,
+                        ui.visuals().text_color(),
+                    );
+                    let size = vec2(label.size().x + 45.0, 22.0);
+                    let response =
+                        ui.add_enabled(!running, Button::new(title).selected(open).min_size(size));
+                    let area = Rect::from_center_size(
+                        response.rect.left_center() + vec2(12.0, 0.0),
+                        vec2(18.0, 18.0),
+                    );
+                    Self::palette_icon(ui, key, area);
+                    if response.clicked() {
+                        self.show_catalog(Some(group));
+                    }
+                }
+                self.layers_menu(ui);
+                if running {
+                    ui.strong(texts.simulating());
+                }
+            });
+        }
+        self.connected(ui);
+    }
+
+    fn show_catalog(&mut self, group: Option<FamilyGroup>) {
+        self.catalog_open = !self.catalog_open || self.catalog_group != group;
+        self.catalog_group = group;
+        self.enter_catalog = self.catalog_open;
     }
 
     /// Mostra ou esconde fios por tipo de condutor e componentes por cor. Só muda o desenho.
@@ -680,7 +887,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                     }
                 }
             }
-            ui.separator();
+            ui.add_space(4.0);
             let any = self.canvas.layers.count() > 0;
             if picked(&ui.add_enabled(any, Button::new(texts.layers_show_all()))) {
                 self.canvas.layers.show_all();
@@ -688,24 +895,21 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         });
     }
 
-    fn preferences_menu(&mut self, ui: &mut Ui) {
-        ui.menu_button(self.texts.menu_preferences(), |ui| {
-            self.layers_menu(ui);
-            ui.menu_button(self.texts.menu_language(), |ui| {
-                let languages = Language::ALL.map(|language| (Some(language), language.name()));
-                for (manual, name) in
-                    [(None, self.texts.follow_system())].into_iter().chain(languages)
-                {
-                    if picked(&ui.radio(self.language.manual == manual, name)) {
-                        self.choose_language(manual);
-                    }
+    fn preferences_controls(&mut self, ui: &mut Ui) {
+        self.layers_menu(ui);
+        ui.menu_button(self.texts.menu_language(), |ui| {
+            let languages = Language::ALL.map(|language| (Some(language), language.name()));
+            for (manual, name) in [(None, self.texts.follow_system())].into_iter().chain(languages)
+            {
+                if picked(&ui.radio(self.language.manual == manual, name)) {
+                    self.choose_language(manual);
                 }
-            });
-            if picked(&ui.checkbox(&mut self.canvas.numbers, self.texts.show_numbers())) {
-                // A opção só muda o desenho: o que está na tela precisa ser redesenhado.
-                ui.ctx().request_repaint();
             }
         });
+        if picked(&ui.checkbox(&mut self.canvas.numbers, self.texts.show_numbers())) {
+            // A opção só muda o desenho: o que está na tela precisa ser redesenhado.
+            ui.ctx().request_repaint();
+        }
     }
 
     /// Reposiciona a seleção ou, sem seleção, o desenho inteiro.
@@ -727,6 +931,16 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         entitle(ui, texts.status_bar());
         // Em uma janela estreita, o que não cabe desce para outra linha.
         ui.horizontal_wrapped(|ui| {
+            let coordinates = self.canvas.coordinates(ui, self.document()).map_or_else(
+                || texts.grid_coordinates("—", "—"),
+                |(x, y)| texts.grid_coordinates(&x.to_string(), &y.to_string()),
+            );
+            ui.label(coordinates);
+            let mut shown = !self.canvas.hide_grid;
+            if ui.checkbox(&mut shown, texts.show_grid()).changed() {
+                self.canvas.hide_grid = !shown;
+            }
+            ui.label(texts.snap_always());
             let running = self.project().simulation().is_some();
             let count = self.report.as_ref().map_or(0, |(_, report)| report.problems.len());
             let text = match count {
@@ -815,55 +1029,55 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
     fn catalog(&mut self, ui: &mut Ui) {
         ui.add_space(4.0);
         entitle(ui, self.texts.components());
-        ui.strong(self.texts.components());
+        ui.strong(
+            self.catalog_group.map_or(self.texts.components(), |group| group.title(self.texts)),
+        );
         if self.project().simulation().is_some() {
             ui.disable();
         }
-        let wiring = matches!(self.canvas.tool, Tool::Wire(_));
-        let joining = self.canvas.tool == Tool::Join;
-        let tools = [
-            (wiring, self.texts.wire(), Tool::Wire(None)),
-            (joining, self.texts.junction(), Tool::Join),
-        ];
-        for (chosen, name, tool) in tools {
-            let response = ui.selectable_label(chosen, name);
-            self.take_up(ui, &response, chosen, tool);
-        }
-        ui.separator();
-        for definition in definitions() {
-            let kind = TypeKey::from(definition.key);
+        static PALETTE: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+        for &key in PALETTE.get_or_init(palette_types) {
+            if self.catalog_group.is_some_and(|group| FamilyGroup::of(key) != group) {
+                continue;
+            }
+            let kind = TypeKey::from(key);
             let chosen = matches!(&self.canvas.tool, Tool::Insert(current, _) if *current == kind);
-            let name = self.texts.kind(definition.key);
+            let name = self.texts.kind(key);
             let icon = vec2(30.0, 34.0);
             let response = ui
                 .horizontal(|ui| {
                     let (area, _) = ui.allocate_exact_size(icon, Sense::hover());
-                    if let Ok(label) = Label::try_from("X") {
-                        let mut view = View::default();
-                        view.set_area(area);
-                        view.center_on(8.0);
-                        let at = Point::default();
-                        let sample = Component {
-                            kind: kind.clone(),
-                            label,
-                            at,
-                            rotation: Rotation::R0,
-                            coil: None,
-                            color: None,
-                            delays: None,
-                            numbers: std::collections::BTreeMap::new(),
-                        };
-                        let line = ui.visuals().text_color();
-                        let ink = Ink { line, active: line, dark: false };
-                        symbol::draw(ui.painter(), &view, &sample, RenderMode::Technical, ink);
-                    }
-                    ui.selectable_label(chosen, name)
+                    Self::palette_icon(ui, key, area);
+                    ui.add(Button::new(name).selected(chosen).wrap())
                 })
                 .inner;
             if std::mem::take(&mut self.enter_catalog) {
                 response.request_focus();
             }
             self.take_up(ui, &response, chosen, Tool::Insert(kind, Rotation::R0));
+        }
+    }
+
+    /// O mesmo símbolo acompanha a família na faixa e o tipo no catálogo.
+    fn palette_icon(ui: &Ui, key: &str, area: Rect) {
+        if let Ok(label) = Label::try_from("X") {
+            let mut view = View::default();
+            view.set_area(area);
+            view.center_on(area.height() / 5.0);
+            let at = Point::default();
+            let sample = Component {
+                kind: TypeKey::from(key),
+                label,
+                at,
+                rotation: Rotation::R0,
+                coil: None,
+                color: None,
+                delays: None,
+                numbers: std::collections::BTreeMap::new(),
+            };
+            let line = ui.visuals().text_color();
+            let ink = Ink { line, active: line, dark: false };
+            symbol::draw(ui.painter(), &view, &sample, RenderMode::Technical, ink);
         }
     }
 
@@ -905,9 +1119,13 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             self.finish_renaming();
         }
         let Some(component) = self.document().components().get(&id).cloned() else { return };
+        if self.canvas.layers.hides_component(&component) {
+            announce(&ui.label(self.texts.hidden_selection()));
+        }
         if self.project().simulation().is_some() {
             ui.disable();
         }
+        ui.strong(self.texts.group_general());
         ui.label(self.texts.kind(component.kind.as_str()));
         ui.add_space(6.0);
         ui.horizontal(|ui| {
@@ -918,11 +1136,11 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         if matches!(role, Some(ElectricalRole::Contact { .. })) {
             self.coil_field(ui, &id, component.coil.as_ref());
         }
-        if role.is_some_and(|role| role.accepts_delays()) {
-            self.delay_fields(ui, &id, component.delays);
-        }
+        self.variation_fields(ui, &id, &component);
         let colors = role.map_or(&[][..], |role| role.colors());
         if !colors.is_empty() {
+            ui.add_space(6.0);
+            ui.strong(self.texts.color());
             let current = component.color.as_ref().map(Pick::as_str);
             let texts = self.texts;
             let list = ChoiceList {
@@ -936,7 +1154,11 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 self.perform(&Action::Edit(Edit::Color { id: id.clone(), color }));
             }
         }
-        self.variation_fields(ui, &id, &component);
+        if role.is_some_and(|role| role.accepts_delays()) {
+            ui.add_space(6.0);
+            ui.strong(self.texts.group_time());
+            self.delay_fields(ui, &id, component.delays);
+        }
         self.number_fields(ui, &id, &component);
         ui.add_space(6.0);
         ui.horizontal(|ui| {
@@ -1442,7 +1664,7 @@ fn describe_copy(copy: &Abandoned, texts: Texts) -> (String, bool) {
 /// Rola a lista até o que acabou de receber o foco.
 fn follow_focus(response: &Response) {
     if response.gained_focus() {
-        response.scroll_to_me(None);
+        response.scroll_to_me_animation(None, eframe::egui::style::ScrollAnimation::none());
     }
 }
 

@@ -4,6 +4,7 @@
 //! [`Texts`], com um parâmetro para cada valor que entra nela. Usar uma mensagem que não existe não
 //! compila, e os testes comparam os três catálogos com a lista de mensagens.
 
+use crate::command::Verb;
 use argio_app::files::Preferences;
 use argio_tools::Code;
 use std::collections::BTreeMap;
@@ -176,6 +177,10 @@ macro_rules! messages {
                     all.insert(format!("color.{color}.mark"), vec![]);
                 }
             }
+            for verb in crate::command::Verb::ALL {
+                all.insert(format!("command.{}", verb.key()), vec![]);
+                all.insert(format!("usage.{}", verb.key()), vec![]);
+            }
             for axis in argio_app::model::Axis::ALL {
                 all.insert(format!("variation.{}", axis.name()), vec![]);
                 for option in axis.options() {
@@ -205,6 +210,7 @@ messages! {
         menu_edit undo redo rotate remove reroute arrange_selection arrange_all
         menu_assistant menu_preferences menu_language follow_system show_numbers terminals_title variation_wires_removed
         menu_layers layers_conductors layers_colors layers_show_all layer_hidden
+        command_line command_label command_hint command_done command_help command_empty
         show_all simulate stop simulating
         components wire junction properties nothing_selected label coil no_coil color conductor default_color plain_wire
         unlinked energized lit locked
@@ -212,6 +218,8 @@ messages! {
         symbol_heading iec_60617 status_draft status_review status_verified pending none_given
         unconnected a_junction a_wire nothing_here simulation_started simulation_stopped
         menu_bar status_bar problem_list
+        group_connections group_supply group_controls group_loads group_general group_time
+        show_grid snap_always hidden_selection palette_toggle
         ready no_problems
         hint_insert hint_wire_start hint_wire_end hint_join hint_press hint_select
         hint_insert_keys hint_wire_start_keys hint_wire_end_keys hint_join_keys hint_press_keys
@@ -236,6 +244,7 @@ messages! {
         unsaved_body(name)
         components_selected(count) wires_selected(count)
         connected_to(names) and_more(count, list) cursor_at(what, x, y) terminal_number_of(name) layers_hidden(count)
+        grid_coordinates(x, y) command_unknown(word) command_not_number(word) command_usage(usage)
         permission_to_edit(name) permission_to_save(name) assistant_connected(name)
         elapsed(time)
         counter_value(count) steps_at(count);
@@ -257,7 +266,7 @@ impl Texts {
         self.language.tag()
     }
 
-    fn of(language: Language) -> Self {
+    pub fn of(language: Language) -> Self {
         Self { language, catalog: language.catalog() }
     }
 
@@ -283,6 +292,18 @@ impl Texts {
     /// Sigla de uma cor, que acompanha o desenho para a cor não ser a única diferença.
     pub fn color_mark(self, key: &str) -> &'static str {
         self.find(&format!("color.{key}.mark"))
+    }
+
+    /// As palavras que chamam um comando da linha de comando, nos três idiomas e em minúsculas.
+    pub fn command_words(self, verb: Verb) -> Vec<String> {
+        let key = format!("command.{}", verb.key());
+        let words = Language::ALL.into_iter().filter_map(|language| Self::of(language).get(&key));
+        words.flat_map(str::split_whitespace).map(str::to_lowercase).collect()
+    }
+
+    /// Como escrever um comando.
+    pub fn command_form(self, verb: Verb) -> &'static str {
+        self.find(&format!("usage.{}", verb.key()))
     }
 
     /// Nome do aspecto em que um componente pode ser trocado, como o contato ou os polos.

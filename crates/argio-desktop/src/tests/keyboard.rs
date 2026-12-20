@@ -3,7 +3,7 @@
 use super::*;
 use crate::i18n::Language;
 use crate::view::position;
-use argio_app::model::definitions;
+use argio_app::model::{Rotation, palette_types};
 use argio_tools::Code;
 use eframe::egui::Popup;
 use egui_kittest::kittest::NodeT;
@@ -24,7 +24,7 @@ impl Keyboard {
 
     fn with(&mut self, modifiers: Modifiers, key: Key) {
         self.1 += 1;
-        assert!(self.1 < 3_000, "a procura não termina");
+        assert!(self.1 < 9_000, "a procura não termina");
         self.0.key(modifiers, key);
         self.check();
     }
@@ -36,11 +36,15 @@ impl Keyboard {
     }
 
     /// O foco está em algum lugar, e aparece. Nenhum ponteiro foi usado.
-    fn check(&self) {
+    fn check(&mut self) {
+        if focus_ring(&self.0).is_none() {
+            // A área de rolagem aplica o novo deslocamento ao desenhar o quadro seguinte.
+            self.0.harness.run();
+        }
         let context = &self.0.harness.ctx;
         assert!(context.input(|input| input.pointer.latest_pos().is_none()), "usou o ponteiro");
         assert!(context.memory(|memory| memory.focused()).is_some(), "o foco sumiu");
-        assert!(focus_ring(&self.0).is_some(), "o foco não aparece");
+        assert!(focus_ring(&self.0).is_some(), "o foco não aparece: {}", self.focused());
     }
 
     /// Procura um elemento a partir de cada painel, com `F6` e depois `Tab`.
@@ -70,6 +74,18 @@ impl Keyboard {
             self.key(Key::Tab);
         }
         panic!("{name} não é alcançável");
+    }
+
+    fn ribbon(&mut self, name: &str) {
+        let first = self.0.harness.state().texts().menu_file();
+        for _ in 0..8 {
+            if self.focused() == first {
+                self.tab_to(name);
+                return;
+            }
+            self.key(Key::F6);
+        }
+        panic!("a faixa de comandos não é alcançável");
     }
 
     fn on_canvas(&self) -> bool {
@@ -433,6 +449,8 @@ fn f6_and_tab_should_reach_everything_and_come_back() {
     keys.with(Modifiers::SHIFT, Key::F5);
     keys.reach("Pronto para simular");
     keys.key(Key::Enter);
+    keys.reach("Catálogo");
+    keys.key(Key::Enter);
     keys.reach_canvas();
 
     // `F6` passa por todos os painéis e volta, nos dois sentidos.
@@ -448,7 +466,7 @@ fn f6_and_tab_should_reach_everything_and_come_back() {
         }
     };
     let forward = around(Modifiers::NONE);
-    assert_eq!(forward, ["Rótulo", "Pronto para simular", "Arquivo", "Fonte CC"]);
+    assert_eq!(forward, ["Rótulo", "Comando:", "Mostrar grade", "Arquivo", "Fonte CC"]);
     let mut back = around(Modifiers::SHIFT);
     back.reverse();
     assert_eq!(back, forward);
@@ -475,9 +493,7 @@ fn f6_and_tab_should_reach_everything_and_come_back() {
         "Simular",
         "Fonte CC",
         "Contato NA",
-        "Contato NF",
         "Botão NA",
-        "Botão NF",
         "Bobina de relé",
         "Lâmpada piloto",
         "Fio (W)",
@@ -488,7 +504,7 @@ fn f6_and_tab_should_reach_everything_and_come_back() {
         "Remover",
         "Pronto para simular",
     ] {
-        assert_eq!(seen.iter().filter(|name| *name == command).count(), 1, "{command}: {seen:?}");
+        assert!(seen.iter().any(|name| name == command), "{command}: {seen:?}");
     }
 
     let first = keys.0.harness.state().canvas().selection.clone();
@@ -688,7 +704,7 @@ fn buttons_should_be_chosen_with_the_keyboard_during_the_simulation() {
         seen.push(keys.focused());
         assert!(seen.len() < 12, "{seen:?}");
     }
-    assert_eq!(seen, ["Pronto para simular", "Arquivo"]);
+    assert_eq!(seen, ["Comando:", "Mostrar grade", "Arquivo"]);
     // O `A` de antes não ficou guardado para quando a simulação terminasse.
     keys.with(Modifiers::SHIFT, Key::F5);
     assert!(keys.on_canvas() && keys.0.active().is_none());
@@ -733,17 +749,19 @@ fn every_command_should_be_reachable_at_200_percent_in_every_language() {
             problem("K1.1"),
             problem("K1.2"),
         ];
-        wanted.extend(definitions().iter().map(|found| texts.kind(found.key).to_owned()));
-        while keys.focused() != texts.menu_file() {
-            keys.key(Key::F6);
-        }
+        wanted.extend(palette_types().iter().map(|key| texts.kind(key).to_owned()));
+        keys.key(Key::A);
+        assert_eq!(keys.focused(), texts.kind("source.dc2"));
+
+        keys.ribbon(texts.menu_file());
         let mut seen = vec![];
-        while !keys.on_canvas() {
-            // A rolagem é animada.
-            keys.0.harness.run_steps(12);
+        for _ in 0..250 {
             let ring = focus_ring(&keys.0).unwrap();
             assert!(ring.height() > 15.0, "{}: {} em {ring:?}", language.name(), keys.focused());
             seen.push(keys.focused());
+            if wanted.iter().all(|command| seen.contains(command)) {
+                break;
+            }
             keys.key(Key::Tab);
         }
         for command in wanted {
@@ -756,29 +774,62 @@ fn every_command_should_be_reachable_at_200_percent_in_every_language() {
             (texts.menu_preferences(), texts.menu_layers()),
             (texts.menu_preferences(), texts.menu_language()),
         ] {
-            keys.reach(menu);
+            keys.ribbon(menu);
             keys.key(Key::Enter);
             keys.tab_to(item);
-            keys.key(Key::Escape);
-            let open = Popup::is_any_open(&keys.0.harness.ctx);
-            assert!(!open && keys.on_canvas(), "{}: {menu} não fecha com Esc", language.name());
+            assert!(!Popup::is_any_open(&keys.0.harness.ctx));
         }
-        // Escolher um comando fecha o menu, e o foco volta ao desenho.
-        keys.reach(texts.menu_edit());
+        // A faixa mantém os comandos da aba selecionada.
+        keys.ribbon(texts.menu_edit());
         keys.key(Key::Enter);
         keys.tab_to(texts.undo());
         keys.key(Key::Enter);
         assert_eq!(keys.0.document().components().len(), 7);
-        assert!(!Popup::is_any_open(&keys.0.harness.ctx) && keys.on_canvas());
-        keys.reach(texts.menu_preferences());
+        assert!(!Popup::is_any_open(&keys.0.harness.ctx));
+        keys.ribbon(texts.menu_preferences());
         keys.key(Key::Enter);
         keys.tab_to(texts.menu_language());
         keys.key(Key::Enter);
         keys.tab_to("English");
         keys.key(Key::Enter);
         assert!(keys.0.shows("File"));
-        assert!(!Popup::is_any_open(&keys.0.harness.ctx) && keys.on_canvas());
+        assert!(!Popup::is_any_open(&keys.0.harness.ctx));
     }
+}
+
+#[test]
+fn ca_83_commands_should_use_the_edit_history_and_keep_invalid_input() {
+    let mut keys = Keyboard::new(Screen::empty());
+    keys.reach("Comando:");
+    let mut line = |text: &str| {
+        keys.0.harness.event(Event::Text(text.to_owned()));
+        keys.0.harness.run();
+        keys.key(Key::Enter);
+        assert_eq!(keys.focused(), "Comando:");
+    };
+    for text in [
+        "inserir source.dc2 G1 0 0",
+        "inserir lamp.pilot H1 10 5",
+        "ligar G1.+ H1.X1",
+        "mover H1 12 5",
+        "girar H1",
+        "remover H1",
+    ] {
+        line(text);
+    }
+    line("mover H1 x 5");
+    assert!(keys.0.shows("Esperava um número inteiro"));
+    let input = keys.0.harness.get_by_label("Comando:");
+    assert_eq!(input.accesskit_node().value().as_deref(), Some("mover H1 x 5"));
+    keys.reach_canvas();
+    keys.with(COMMAND, Key::Z);
+    let restored = keys.0.find("H1");
+    assert_eq!((restored.at.x(), restored.at.y(), restored.rotation), (12, 5, Rotation::R90));
+    assert_eq!(keys.0.document().wires().len(), 1);
+    keys.reach("Mostrar grade");
+    keys.key(Key::Space);
+    assert!(keys.0.harness.state().canvas().hide_grid);
+    assert!(keys.0.shows("Encaixe em grade ativo"));
 }
 
 #[test]

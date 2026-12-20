@@ -97,6 +97,8 @@ Temporizadores, motores, proteções, eletrônica de potência, lógica program�
 | RF-40 | Numerar os terminais de um componente | Cada terminal pode mostrar um número de 1 a 8 caracteres escolhido pela pessoa, editável no painel de propriedades e nas ferramentas, e visível no esquema. O número só muda o que é mostrado: fios, ferramentas e simulação seguem o nome do catálogo. |
 | RF-41 | Trocar um componente por uma variação do mesmo tipo | O painel de propriedades e as ferramentas trocam um contato, botão, sensor ou dispositivo multipolar por uma variação dele, como NA por NF, NPN por PNP ou 1 por 3 polos, mantendo posição, rótulo, vínculo com a bobina e os fios dos terminais que existem nos dois tipos. O fio de um terminal que some é desligado, na mesma etapa, e desfazer o devolve. |
 | RF-42 | Esconder o desenho por camada | A janela esconde e mostra, por camada, os fios de cada tipo de condutor e os componentes de cada cor, sem mudar o projeto nem a simulação. O que está escondido não responde ao mouse, segue alcançável pelo teclado e é anunciado como oculto, e a barra de estado diz quantas camadas estão escondidas. |
+| RF-43 | Detector com saídas complementares | Detectores NPN e PNP de quatro fios comutam as saídas NA e NF juntas. |
+| RF-44 | Faixa de comandos | As abas dão acesso às ações e às famílias do catálogo. A janela agrupa propriedades, aceita edições pela linha de comando e mostra coordenadas e grade. |
 
 ## Linha de comando e assistentes de IA
 
@@ -281,6 +283,8 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | CA-79 | Dar o número 13 ao terminal 1 de um botão, desfazer, refazer e devolver ao nome do catálogo. Tentar numerar um terminal que o tipo não tem, e um número de nove caracteres. | O número aparece em `describe` e no esquema, e desfazer e `null` o removem. A simulação não muda. O terminal inexistente é recusado como `unknown_terminal`, e o número longo como `invalid_designation`. |
 | CA-80 | Em um esquema ligado, trocar um botão NA pelo NF, um contato NA+NF pelo NF, um sensor NPN pelo PNP e pelo de 2 fios, e um contato com bobina pelo NF. Tentar trocar um botão por um contato, por um tipo inexistente e por ele mesmo. Desfazer cada troca. | Os fios dos terminais que existem nos dois tipos seguem, o rótulo, a posição e a bobina ficam, e a simulação já usa o tipo novo. O fio de um terminal que some é desligado e o resto da rede segue ligado. Os tipos que não são variação são recusados como `not_a_variation`, sem mudar nada. Cada desfazer devolve o desenho anterior. |
 | CA-81 | Em um esquema com sinalizadores de cores diferentes e fios positivo e negativo, esconder a cor vermelha e o condutor positivo pelo menu de Preferências. Clicar onde estavam, simular, depois mostrar tudo. Repetir só com o teclado. | Os escondidos saem do desenho e não respondem ao mouse, a barra de estado diz `Camadas ocultas: 2`, o projeto continua igual e sem alterações pendentes, e a simulação acende o sinalizador escondido. Pelo teclado, o componente escondido é alcançado e anunciado como oculto. `Mostrar todas` devolve tudo. |
+| CA-82 | Simular as duas saídas dos oito detectores de quatro fios com uma carga em cada saída. Interromper WH e, em outro ensaio, ligar BK ao polo oposto ao comutado. | Só a carga de WH acende em repouso. A detecção acende só a de BK. Soltar restaura o repouso. O fio interrompido é diagnosticado antes de simular e o curto aparece ao detectar. |
+| CA-83 | Inserir, ligar, mover, girar e remover pela linha de comando. Tentar comando inválido, desfazer e alternar a grade pelo teclado. Percorrer a faixa, o catálogo e os grupos de propriedades nos três idiomas. | Cada edição bem-sucedida ocupa uma etapa no histórico. A recusa é anunciada e mantém o texto. A grade pode sumir, e as coordenadas continuam inteiras. Os controles têm foco visível e nomes acessíveis. |
 | CA-61 | Energizar uma bobina com atraso de 1500 ms e um contato temporizado por ela. Apertar S1, esperar, soltar antes do fim do atraso e depois do fim. Repetir com atraso só para desenergizar e com os dois, em NA e em NF. Pedir atraso num tipo que não o aceita e um atraso acima de uma hora. | O contato só muda quando o tempo decorrido alcança o atraso, e soltar antes não muda nada. O atraso de desenergização segura o contato depois de a bobina cair. Sem atraso, o contato é igual ao auxiliar. Um laço temporizado pisca e não trava; sem atraso, oscila e para. O tipo sem atraso é recusado com `delay_not_accepted`, e o atraso acima de uma hora com `invalid_delay`. |
 
 ### Rastreabilidade
@@ -329,6 +333,8 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | RF-40 | CA-79 |
 | RF-41 | CA-80 |
 | RF-42 | CA-81 |
+| RF-43 | CA-82 |
+| RF-44 | CA-83 |
 | Acessibilidade | CA-40 |
 | Desempenho | CA-13, CA-20 |
 | Distribuição | CA-29 |
