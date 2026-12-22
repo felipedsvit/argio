@@ -26,7 +26,7 @@ clap = { version = "4", default-features = false, features = [
 # A 0.8 compila código em C (`alloca`), o que impede conferir Windows e macOS a partir de Linux.
 criterion = { version = "0.7", default-features = false, features = ["cargo_bench_support"] }
 # ADR-013: trocar para "=0.38.1" em 22/12/2026, a partir das 14:22 UTC.
-eframe = "=0.38.0"
+eframe = "=0.38.1"
 egui_kittest = "=0.38.0"
 interprocess = "2"
 pollster = "0.4"

@@ -38,8 +38,6 @@ Os comandos acima são executados no computador de quem faz a mudança. O fluxo 
 - Uma falha que só ocorra em Windows ou macOS aparece apenas na tag. Nesse caso, corrigir e criar uma tag nova, sem publicar a anterior.
 - Em repositório privado, os minutos consomem a franquia da conta e depois são cobrados. O minuto custa US$ 0,006 em Linux, US$ 0,010 em Windows e US$ 0,062 em macOS ([preços do GitHub](https://docs.github.com/en/billing/reference/actions-runner-pricing), consultados em 17/12/2026).
 
-O fluxo [`lembrete-eframe.yml`](../.github/workflows/lembrete-eframe.yml) abre uma issue em 22/12/2026 se o `eframe` ainda estiver na versão 0.38.0. Usa um minuto em Linux, uma única vez. Apagar o arquivo ao cumprir a [ADR-013](ADR.md#adr-013--egui-0380-até-22122026).
-
 ### Espera de 7 dias
 
 Em `.cargo/config.toml`:

@@ -24,7 +24,7 @@ Os registros abaixo propõem uma arquitetura para essa primeira versão. O repos
 | [010](#adr-010--interface-com-egui-0381) | `egui` 0.38.1 | Aceita em 16/12/2026 |
 | [011](#adr-011--auditoria-e-cadeia-de-suprimentos) | Auditoria | Proposta |
 | [012](#adr-012--assinatura-e-publicação-dos-pacotes) | Assinatura dos pacotes | Proposta, com pendências |
-| [013](#adr-013--egui-0380-até-22122026) | `egui` 0.38.0 até 22/12/2026 | Aceita em 16/12/2026 |
+| [013](#adr-013--egui-0380-até-22122026) | `egui` 0.38.0 até 22/12/2026 | Cumprida em 22/12/2026 |
 | [014](#adr-014--linha-de-comando-e-servidor-mcp) | Linha de comando e servidor MCP | Proposta, com pendências |
 | [015](#adr-015--assistente-no-projeto-aberto-na-janela) | Assistente na janela aberta | Proposta, com pendências |
 | [016](#adr-016--verificação-e-instalação-de-atualizações) | Verificação e instalação de atualizações | Proposta, com pendências |
