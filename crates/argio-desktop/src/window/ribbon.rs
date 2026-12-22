@@ -7,7 +7,8 @@ use argio_app::editor::{Edit, Selection};
 use argio_app::files::Disk;
 use argio_app::model::{Rotation, TypeKey};
 use eframe::egui::{
-    Button, Frame, Rect, Response, RichText, Role, Sense, Stroke, Ui, WidgetInfo, vec2,
+    Button, FontId, Frame, Rect, Response, RichText, Role, Sense, Stroke, StrokeKind, Ui,
+    WidgetInfo, pos2, vec2,
 };
 
 mod glyph;
@@ -16,6 +17,12 @@ use glyph::Glyph;
 
 /// Lado do ícone de um comando, em pontos.
 const ICON: f32 = 16.0;
+
+/// Largura e altura de um botão grande: ícone acima, nome embaixo.
+const LARGE: f32 = 76.0;
+const LARGE_HEIGHT: f32 = 62.0;
+/// Lado do ícone de um botão grande.
+const ICON_LARGE: f32 = 28.0;
 
 /// Ação de um botão da barra rápida.
 #[derive(Clone, Copy)]
@@ -101,16 +108,18 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                     self.arrange();
                 }
             });
-            deck(ui, texts.group_connections(), 120.0, false, |ui| {
+            deck(ui, texts.group_connections(), 168.0, false, |ui| {
                 let wiring = matches!(self.canvas.tool, Tool::Wire(_));
                 let joining = self.canvas.tool == Tool::Join;
-                for (glyph, title, tool, chosen) in [
-                    (Glyph::Wire, texts.wire(), Tool::Wire(None), wiring),
-                    (Glyph::Junction, texts.junction(), Tool::Join, joining),
-                ] {
-                    let response = command(ui, glyph, title, edit, chosen);
-                    self.take_up(ui, &response, chosen, tool);
-                }
+                ui.horizontal(|ui| {
+                    for (glyph, title, tool, chosen) in [
+                        (Glyph::Wire, texts.wire(), Tool::Wire(None), wiring),
+                        (Glyph::Junction, texts.junction(), Tool::Join, joining),
+                    ] {
+                        let response = large(ui, glyph, title, edit, chosen);
+                        self.take_up(ui, &response, chosen, tool);
+                    }
+                });
                 if command(ui, Glyph::Catalog, texts.palette_toggle(), edit, false).clicked() {
                     self.show_catalog(None);
                 }
@@ -141,39 +150,37 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                     self.show_catalog(Some(group));
                 }
             }
-            deck(ui, texts.menu_layers(), 110.0, false, |ui| {
+            deck(ui, texts.menu_layers(), 92.0, false, |ui| {
                 self.layers_menu(ui);
-                if command(
-                    ui,
-                    Glyph::ShowAll,
-                    texts.layers_show_all(),
-                    self.canvas.layers.count() > 0,
-                    false,
-                )
-                .clicked()
-                {
-                    self.canvas.layers.show_all();
-                }
+                ui.horizontal(|ui| {
+                    let enabled = self.canvas.layers.count() > 0;
+                    if large(ui, Glyph::ShowAll, texts.layers_show_all(), enabled, false).clicked()
+                    {
+                        self.canvas.layers.show_all();
+                    }
+                });
             });
-            deck(ui, texts.group_simulation(), 132.0, false, |ui| {
+            deck(ui, texts.group_simulation(), 160.0, false, |ui| {
                 let title = if running { texts.stop() } else { texts.simulate() };
                 let glyph = if running { Glyph::Stop } else { Glyph::Play };
-                let response = command(ui, glyph, title, !self.tabs.home, false);
-                if response.clicked() {
-                    if running {
-                        self.perform(&Action::Stop);
-                    } else {
-                        self.start();
+                ui.horizontal(|ui| {
+                    let response = large(ui, glyph, title, !self.tabs.home, false);
+                    if response.clicked() {
+                        if running {
+                            self.perform(&Action::Stop);
+                        } else {
+                            self.start();
+                        }
                     }
-                }
+                    let properties = self.properties_open;
+                    if large(ui, Glyph::Properties, texts.properties(), true, properties).clicked()
+                    {
+                        self.properties_open = !self.properties_open;
+                    }
+                });
                 let advance = command(ui, Glyph::Advance, texts.advance_time(), running, false);
                 if advance.on_hover_text(super::keys(ui, ADVANCE)).clicked() {
                     self.perform(&Action::Wait(SECOND));
-                }
-                if command(ui, Glyph::Properties, texts.properties(), true, self.properties_open)
-                    .clicked()
-                {
-                    self.properties_open = !self.properties_open;
                 }
             });
         });
@@ -194,6 +201,46 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
     }
 }
 
+/// Botão grande da faixa, com o ícone acima e o nome embaixo, como na referência. O nome é o que o
+/// leitor de tela anuncia, e o ícone não tem texto próprio.
+fn large(ui: &mut Ui, glyph: Glyph, text: &str, enabled: bool, selected: bool) -> Response {
+    ui.add_enabled_ui(enabled, |ui| {
+        let (rect, response) = ui.allocate_exact_size(vec2(LARGE, LARGE_HEIGHT), Sense::click());
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, text));
+        let visuals = ui.style().interact_selectable(&response, selected);
+        let accent = ui.visuals().selection.stroke.color;
+        let color = if !enabled {
+            ui.visuals().weak_text_color()
+        } else if selected {
+            accent
+        } else {
+            ui.visuals().text_color()
+        };
+        let painter = ui.painter();
+        if selected || response.hovered() {
+            painter.rect_filled(rect, visuals.corner_radius, visuals.weak_bg_fill);
+        }
+        if response.has_focus() {
+            painter.rect_stroke(
+                rect.expand(1.0),
+                visuals.corner_radius,
+                Stroke::new(1.5, accent),
+                StrokeKind::Outside,
+            );
+        }
+        let icon = Rect::from_center_size(
+            pos2(rect.center().x, rect.top() + 4.0 + ICON_LARGE / 2.0),
+            vec2(ICON_LARGE, ICON_LARGE),
+        );
+        glyph::paint(ui, glyph, icon, color);
+        let label = painter.layout(text.to_owned(), FontId::proportional(12.0), color, LARGE - 2.0);
+        let at = pos2(rect.center().x - label.size().x / 2.0, rect.top() + 36.0);
+        painter.galley(at, label, color);
+        response
+    })
+    .inner
+}
+
 /// Comando da faixa: ícone à esquerda e o nome do comando. O nome é o que o leitor de tela anuncia,
 /// e o ícone não tem texto próprio.
 fn command(ui: &mut Ui, glyph: Glyph, text: &str, enabled: bool, selected: bool) -> Response {
@@ -208,7 +255,7 @@ fn command(ui: &mut Ui, glyph: Glyph, text: &str, enabled: bool, selected: bool)
         };
         let icon = Rect::from_center_size(area.center(), vec2(ICON, ICON));
         glyph::paint(ui, glyph, icon, color);
-        ui.add_enabled(enabled, Button::new(text).frame(false).selected(selected))
+        ui.add_enabled(enabled, Button::new(text).frame(false).selected(selected).wrap())
     })
     .inner
 }
