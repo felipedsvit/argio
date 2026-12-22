@@ -164,11 +164,8 @@ impl Disk for RealDisk {
                 Ok(())
             }
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Err(error),
-            // Nem todo sistema de arquivos tem links físicos. Resta conferir logo antes da troca.
-            Err(_) => match fs::symlink_metadata(to) {
-                Ok(_) => Err(io::ErrorKind::AlreadyExists.into()),
-                Err(_) => self.rename(from, to),
-            },
+            // Nem todo sistema de arquivos tem links físicos (exFAT, algumas redes).
+            Err(_) => self.reserve_then_rename(from, to),
         }
     }
 
@@ -188,6 +185,86 @@ impl Disk for RealDisk {
     }
 }
 
+impl RealDisk {
+    /// Caminho sem link físico: a criação exclusiva reserva o nome antes da troca. Ela falha se
+    /// qualquer arquivo já estiver lá, inclusive um link quebrado. A troca então só substitui essa
+    /// reserva. Ainda sobra uma janela: outro programa precisaria apagar a reserva e criar o seu
+    /// arquivo no mesmo instante, o que este caminho não impede.
+    fn reserve_then_rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        drop(self.create_new(to)?);
+        match self.rename(from, to) {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                let _ = fs::remove_file(to);
+                Err(error)
+            }
+        }
+    }
+}
+
 fn not_a_file() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, "the path is not a regular file")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    /// Pasta temporária própria de cada teste deste módulo.
+    fn folder() -> PathBuf {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let count = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("argio-disk-{}-{count}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    #[test]
+    fn reserve_should_replace_only_its_own_reservation() {
+        let folder = folder();
+        let [from, to] = ["novo", "destino"].map(|name| folder.join(name));
+        fs::write(&from, "novo").unwrap();
+        RealDisk.reserve_then_rename(&from, &to).unwrap();
+        assert_eq!(fs::read_to_string(&to).unwrap(), "novo");
+        assert!(!from.exists());
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn reserve_should_refuse_a_name_in_use_and_keep_its_content() {
+        let folder = folder();
+        let [from, to] = ["novo", "antigo"].map(|name| folder.join(name));
+        fs::write(&from, "novo").unwrap();
+        fs::write(&to, "de outro programa").unwrap();
+        let error = RealDisk.reserve_then_rename(&from, &to).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read_to_string(&to).unwrap(), "de outro programa");
+        assert!(from.exists());
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reserve_should_refuse_a_dangling_link_instead_of_replacing_it() {
+        let folder = folder();
+        let [from, to] = ["novo", "link"].map(|name| folder.join(name));
+        fs::write(&from, "novo").unwrap();
+        std::os::unix::fs::symlink(folder.join("inexistente"), &to).unwrap();
+        let error = RealDisk.reserve_then_rename(&from, &to).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert!(fs::symlink_metadata(&to).unwrap().is_symlink());
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn failed_swap_should_remove_the_reservation() {
+        let folder = folder();
+        let [from, to] = ["ausente", "destino"].map(|name| folder.join(name));
+        let error = RealDisk.reserve_then_rename(&from, &to).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        assert!(!to.exists());
+        fs::remove_dir_all(&folder).unwrap();
+    }
 }
