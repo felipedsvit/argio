@@ -6,7 +6,13 @@ use argio_app::Action;
 use argio_app::editor::{Edit, Selection};
 use argio_app::files::Disk;
 use argio_app::model::{Rotation, TypeKey};
-use eframe::egui::{Button, Frame, Rect, RichText, Role, Sense, Stroke, Ui, WidgetInfo, vec2};
+use eframe::egui::{
+    Button, Frame, Rect, Response, RichText, Role, Sense, Stroke, Ui, WidgetInfo, vec2,
+};
+
+mod glyph;
+
+use glyph::Glyph;
 
 impl<D: Disk + Send + Sync + 'static> Window<D> {
     pub(super) fn quick_access(&mut self, ui: &mut Ui) {
@@ -47,48 +53,37 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         let edit = !running && !self.tabs.home;
         ui.horizontal_top(|ui| {
             deck(ui, texts.group_modify(), 111.0, false, |ui| {
-                if ui
-                    .add_enabled(
-                        edit && self.canvas.selection != Selection::default(),
-                        Button::new(texts.rotate()),
-                    )
-                    .clicked()
-                {
+                let selected = edit && self.canvas.selection != Selection::default();
+                if command(ui, Glyph::Rotate, texts.rotate(), selected, false).clicked() {
                     let result = self.canvas.rotate(self.workspace.project_mut());
                     self.after(result);
                 }
-                if ui
-                    .add_enabled(
-                        edit && self.canvas.selection != Selection::default(),
-                        Button::new(texts.remove()),
-                    )
-                    .clicked()
-                {
+                if command(ui, Glyph::Remove, texts.remove(), selected, false).clicked() {
                     let result = self.canvas.remove(self.workspace.project_mut());
                     self.after(result);
                 }
-                if ui.add_enabled(edit, Button::new(texts.reroute()).wrap()).clicked() {
+                if command(ui, Glyph::Reroute, texts.reroute(), edit, false).clicked() {
                     let wires = self.document().wires().keys().cloned().collect();
                     self.perform(&Action::Edit(Edit::Arrange(Selection {
                         wires,
                         ..Selection::default()
                     })));
                 }
-                if ui.add_enabled(edit, Button::new(texts.arrange_all()).wrap()).clicked() {
+                if command(ui, Glyph::Arrange, texts.arrange_all(), edit, false).clicked() {
                     self.arrange();
                 }
             });
             deck(ui, texts.group_connections(), 108.0, false, |ui| {
                 let wiring = matches!(self.canvas.tool, Tool::Wire(_));
                 let joining = self.canvas.tool == Tool::Join;
-                for (title, tool, chosen) in [
-                    (texts.wire(), Tool::Wire(None), wiring),
-                    (texts.junction(), Tool::Join, joining),
+                for (glyph, title, tool, chosen) in [
+                    (Glyph::Wire, texts.wire(), Tool::Wire(None), wiring),
+                    (Glyph::Junction, texts.junction(), Tool::Join, joining),
                 ] {
-                    let response = ui.add_enabled(edit, Button::new(title).selected(chosen));
+                    let response = command(ui, glyph, title, edit, chosen);
                     self.take_up(ui, &response, chosen, tool);
                 }
-                if ui.add_enabled(edit, Button::new(texts.palette_toggle())).clicked() {
+                if command(ui, Glyph::Catalog, texts.palette_toggle(), edit, false).clicked() {
                     self.show_catalog(None);
                 }
             });
@@ -120,12 +115,14 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             }
             deck(ui, texts.menu_layers(), 96.0, false, |ui| {
                 self.layers_menu(ui);
-                if ui
-                    .add_enabled(
-                        self.canvas.layers.count() > 0,
-                        Button::new(texts.layers_show_all()).wrap(),
-                    )
-                    .clicked()
+                if command(
+                    ui,
+                    Glyph::ShowAll,
+                    texts.layers_show_all(),
+                    self.canvas.layers.count() > 0,
+                    false,
+                )
+                .clicked()
                 {
                     self.canvas.layers.show_all();
                 }
@@ -164,11 +161,13 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                         self.start();
                     }
                 }
-                let advance = ui.add_enabled(running, Button::new(texts.advance_time()).wrap());
+                let advance = command(ui, Glyph::Advance, texts.advance_time(), running, false);
                 if advance.on_hover_text(super::keys(ui, ADVANCE)).clicked() {
                     self.perform(&Action::Wait(SECOND));
                 }
-                if ui.selectable_label(self.properties_open, texts.properties()).clicked() {
+                if command(ui, Glyph::Properties, texts.properties(), true, self.properties_open)
+                    .clicked()
+                {
                     self.properties_open = !self.properties_open;
                 }
             });
@@ -188,6 +187,24 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         });
         self.take_up(ui, &result.inner, selected, Tool::Insert(kind, Rotation::R0));
     }
+}
+
+/// Comando da faixa: ícone à esquerda e o nome do comando. O nome é o que o leitor de tela anuncia,
+/// e o ícone não tem texto próprio.
+fn command(ui: &mut Ui, glyph: Glyph, text: &str, enabled: bool, selected: bool) -> Response {
+    ui.horizontal(|ui| {
+        let (area, _) = ui.allocate_exact_size(vec2(18.0, 17.0), Sense::hover());
+        let color = if !enabled {
+            ui.visuals().weak_text_color()
+        } else if selected {
+            ui.visuals().selection.stroke.color
+        } else {
+            ui.visuals().text_color()
+        };
+        glyph::paint(ui.painter(), glyph, area, color);
+        ui.add_enabled(enabled, Button::new(text).frame(false).selected(selected))
+    })
+    .inner
 }
 
 fn deck(
