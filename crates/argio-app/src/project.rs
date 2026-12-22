@@ -25,6 +25,15 @@ impl fmt::Display for Version {
     }
 }
 
+/// [`Project::expected`] para um arquivo tirado do projeto, para ser usado fora dele.
+pub(crate) fn expectation(file: Option<&ProjectFile>, path: &Path, replace: bool) -> Expected {
+    match file {
+        _ if replace => Expected::Anything,
+        Some(file) if file.path == path => Expected::Content(file.fingerprint),
+        Some(_) | None => Expected::Absent,
+    }
+}
+
 /// O projeto aberto: documento, histórico, simulação e arquivo.
 ///
 /// `F` gera os identificadores das entidades novas, como em [`Editor`].
@@ -88,12 +97,9 @@ impl<F: FnMut() -> Uuid> Project<F> {
     }
 
     /// O que o destino deve conter para ser substituído. `replace` é a confirmação do usuário.
+    /// `path` deve ser a identidade do caminho (`files::file_identity`).
     pub fn expected(&self, path: &Path, replace: bool) -> Expected {
-        match &self.file {
-            _ if replace => Expected::Anything,
-            Some(file) if file.path == path => Expected::Content(file.fingerprint),
-            Some(_) | None => Expected::Absent,
-        }
+        expectation(self.file.as_ref(), path, replace)
     }
 
     /// Registra que um estado foi gravado em um arquivo, mesmo que já não seja o atual.

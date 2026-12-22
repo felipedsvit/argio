@@ -433,6 +433,23 @@ fn late_failure_should_tell_that_the_project_is_no_longer_the_active_one() {
     assert!(matches!(&events[..], [Event::SaveFailed(_, _, false)]), "{events:?}");
 }
 
+/// Salvar por um link do próprio arquivo não é um arquivo novo, então não pede substituição.
+#[cfg(unix)]
+#[test]
+fn saving_through_a_link_should_not_ask_to_replace_the_same_file() {
+    let folder = Folder::new();
+    let mut window = Window::new(RealDisk, &folder);
+    window.open(folder.seal());
+    let link = folder.0.join("atalho.aio");
+    std::os::unix::fs::symlink(folder.seal(), &link).unwrap();
+    window.rename("K2");
+    window.workspace.save(link, false);
+    let events = window.settle();
+    assert!(matches!(&events[..], [Event::Saved(true)]), "{events:?}");
+    assert!(!window.pending());
+    assert!(fs::read_to_string(folder.seal()).unwrap().contains("\"K2\""));
+}
+
 /// Outro programa cria o arquivo depois de conferido que ele não existia.
 #[test]
 fn file_created_during_the_save_should_not_be_replaced() {

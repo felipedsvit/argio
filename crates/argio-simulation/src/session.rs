@@ -77,6 +77,9 @@ impl Session {
     ///
     /// Identificadores que não são de botões são ignorados.
     ///
+    /// Não há disparos neste evento: as proteções disparadas antes voltam ao estado de repouso,
+    /// como em [`Self::act`] com um conjunto vazio. Quem acompanha disparos deve usar `act`.
+    ///
     /// # Errors
     ///
     /// [`Halt`] se alguma configuração, inclusive intermediária, for inválida ou não estabilizar.

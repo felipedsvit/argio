@@ -1,7 +1,7 @@
 //! O projeto ativo de uma janela, com leitura, gravação e cópias de recuperação em outra thread.
 
 use crate::files::{self, Disk, OpenError, Preferences, ProjectFile, RealDisk, SaveError, Saved};
-use crate::project::{Project, Version};
+use crate::project::{self, Project, Version};
 use crate::worker::{Lost, Notify, Worker};
 use argio_catalog::{CatalogError, CheckedDocument, check};
 pub use argio_storage::{Abandoned, RecoveryError};
@@ -230,13 +230,21 @@ impl<D: Disk + Send + Sync + 'static> Workspace<D> {
             return;
         }
         self.saving = true;
-        let expected = self.project.expected(&path, replace);
+        let recorded = self.project.file().cloned();
         let document = Arc::clone(self.project.editor().document());
         let version = self.project.version();
         let claims = Arc::clone(&self.claims);
         let owner = self.owner;
         self.worker.send("save", move |disk| {
+            // A identidade é conferida na fila de E/S: resolver links bloqueia.
             let identity = files::file_identity(&path);
+            // Os dois lados viram identidade, para que outro jeito de escrever o mesmo caminho não
+            // pareça um arquivo novo.
+            let recorded = recorded.map(|file| ProjectFile {
+                path: files::file_identity(&file.path),
+                fingerprint: file.fingerprint,
+            });
+            let expected = project::expectation(recorded.as_ref(), &identity, replace);
             let accepted = {
                 let mut claims = claims.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 *claims.entry(identity.clone()).or_insert(owner) == owner
