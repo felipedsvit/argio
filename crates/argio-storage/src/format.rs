@@ -1,4 +1,5 @@
 mod v1;
+mod v20;
 
 use argio_domain::{Document, DomainError};
 use serde::Deserialize;
@@ -57,8 +58,10 @@ pub fn read(bytes: &[u8]) -> Result<Document, ReadError> {
     }
     match header.version {
         0 => Err(ReadError::NotAProject),
-        // As versões 2 a 20 só acrescentaram tipos e parâmetros, que este crate lê com o mesmo DTO.
-        1..=CURRENT => v1::read(bytes),
+        // As versões 2 a 19 só acrescentaram tipos e parâmetros, que o DTO da versão 1 lê.
+        1..=19 => v1::read(bytes),
+        // A versão 20 acrescentou os valores de exibição, e tem DTO próprio.
+        20 => v20::read(bytes),
         newer => Err(ReadError::FutureVersion(newer)),
     }
 }
@@ -71,5 +74,5 @@ pub fn read(bytes: &[u8]) -> Result<Document, ReadError> {
 ///
 /// [`WriteError`] se a serialização falhar.
 pub fn write(document: &Document) -> Result<Vec<u8>, WriteError> {
-    Ok(v1::write(document)?)
+    Ok(v20::write(document)?)
 }

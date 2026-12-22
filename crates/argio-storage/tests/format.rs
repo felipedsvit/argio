@@ -49,6 +49,16 @@ fn unknown_fields_and_parameters_should_be_malformed() {
 }
 
 #[test]
+fn display_values_should_only_be_read_from_version_20() {
+    let values = include_str!("../../../fuzz/seeds/aio-v20-values.aio");
+    assert!(read(values.as_bytes()).is_ok());
+    for version in 1..=19 {
+        let old = altered_in(values, r#""version":20"#, &format!(r#""version":{version}"#));
+        assert!(matches!(read(old.as_bytes()), Err(ReadError::Malformed(_))), "version {version}");
+    }
+}
+
+#[test]
 fn future_version_should_not_look_like_a_corrupted_file() {
     let future = altered(r#""version": 20"#, r#""version": 21, "novo": {}"#);
     assert!(matches!(read(future.as_bytes()), Err(ReadError::FutureVersion(21))));
