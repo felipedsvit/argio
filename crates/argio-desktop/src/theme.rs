@@ -1,30 +1,96 @@
-//! Cores dos dois temas. As do `egui` ficam abaixo do contraste pedido pelo PRD em alguns textos e
-//! no foco do tema claro.
+//! Cores e formas dos dois temas, no padrão visual do Windows 11: superfícies em cinza neutro,
+//! controles com cantos pequenos, cor de destaque azul e aba selecionada com barra. As cores das
+//! superfícies e do texto foram escolhidas para passar no contraste pedido pelo PRD.
 
-use eframe::egui::{Color32, Context, Theme};
+use eframe::egui::{Color32, Context, CornerRadius, Stroke, Theme, Ui};
 
-/// Ajusta as cores. Precisa vir antes do primeiro quadro.
+/// Raio dos cantos dos controles e das janelas. Os do Windows 11 são de 4 px.
+pub const RADIUS: u8 = 4;
+
+/// Espessura da barra que marca a aba selecionada.
+pub const TAB_BAR: f32 = 2.0;
+
+/// Cor de destaque de cada tema.
+fn accent(theme: Theme) -> Color32 {
+    match theme {
+        Theme::Dark => Color32::from_rgb(76, 194, 255),
+        Theme::Light => Color32::from_rgb(0, 103, 192),
+    }
+}
+
+/// Ajusta as cores e as formas. Precisa vir antes do primeiro quadro.
 pub fn apply(context: &Context) {
     for theme in [Theme::Dark, Theme::Light] {
         context.style_mut_of(theme, |style| {
-            style.visuals.weak_text_color = Some(style.visuals.text_color());
+            let visuals = &mut style.visuals;
+            let radius = CornerRadius::same(RADIUS);
+            visuals.window_corner_radius = radius;
+            visuals.menu_corner_radius = radius;
+            for widget in [
+                &mut visuals.widgets.noninteractive,
+                &mut visuals.widgets.inactive,
+                &mut visuals.widgets.hovered,
+                &mut visuals.widgets.active,
+                &mut visuals.widgets.open,
+            ] {
+                widget.corner_radius = radius;
+            }
+            // Abaixo de 0,18 o texto da aba selecionada deixa de passar no contraste do claro.
+            let tint = if theme == Theme::Light { 0.08 } else { 0.18 };
+            visuals.selection.bg_fill = accent(theme).gamma_multiply(tint);
+            visuals.selection.stroke = Stroke::new(1.0, accent(theme));
+            visuals.hyperlink_color = accent(theme);
             if theme == Theme::Light {
-                style.visuals.panel_fill = Color32::from_rgb(231, 238, 246);
-                style.visuals.window_fill = Color32::from_rgb(244, 248, 252);
-                style.visuals.extreme_bg_color = Color32::from_rgb(248, 250, 254);
-                style.visuals.hyperlink_color = Color32::from_rgb(0, 78, 155);
-                style.visuals.error_fg_color = Color32::from_rgb(200, 0, 0);
+                visuals.panel_fill = Color32::from_rgb(243, 243, 243);
+                visuals.window_fill = Color32::from_rgb(255, 255, 255);
+                visuals.faint_bg_color = Color32::from_rgb(251, 251, 251);
+                visuals.extreme_bg_color = Color32::from_rgb(255, 255, 255);
+                visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(251, 251, 251);
+                visuals.widgets.inactive.bg_fill = Color32::from_rgb(251, 251, 251);
+                // Bordas com 3:1 de contraste sobre o fundo, como pede o PRD para componentes.
+                let border = Stroke::new(1.0, Color32::from_rgb(138, 138, 138));
+                visuals.widgets.inactive.bg_stroke = border;
+                visuals.window_stroke = border;
+                visuals.widgets.noninteractive.bg_stroke = border;
+                visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(246, 246, 246);
+                visuals.widgets.hovered.bg_fill = Color32::from_rgb(246, 246, 246);
+                visuals.widgets.active.weak_bg_fill = Color32::from_rgb(232, 232, 232);
+                visuals.widgets.active.bg_fill = Color32::from_rgb(232, 232, 232);
+                visuals.weak_text_color = Some(Color32::from_rgb(95, 95, 95));
+                visuals.widgets.noninteractive.fg_stroke.color = Color32::from_rgb(27, 27, 27);
+                visuals.error_fg_color = Color32::from_rgb(196, 43, 28);
             } else {
-                let text = Color32::from_rgb(180, 191, 204);
-                style.visuals.weak_text_color = Some(text);
-                style.visuals.widgets.noninteractive.fg_stroke.color = text;
-                style.visuals.error_fg_color = Color32::from_rgb(255, 95, 95);
-                style.visuals.panel_fill = Color32::from_rgb(40, 51, 65);
-                style.visuals.window_fill = Color32::from_rgb(34, 44, 58);
-                style.visuals.extreme_bg_color = Color32::from_rgb(22, 30, 40);
+                visuals.panel_fill = Color32::from_rgb(32, 32, 32);
+                visuals.window_fill = Color32::from_rgb(43, 43, 43);
+                visuals.faint_bg_color = Color32::from_rgb(43, 43, 43);
+                visuals.extreme_bg_color = Color32::from_rgb(28, 28, 28);
+                visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(55, 55, 55);
+                visuals.widgets.inactive.bg_fill = Color32::from_rgb(55, 55, 55);
+                // Bordas com 3:1 de contraste sobre o fundo, como pede o PRD para componentes.
+                visuals.widgets.inactive.bg_stroke =
+                    Stroke::new(1.0, Color32::from_rgb(133, 133, 133));
+                visuals.window_stroke = Stroke::new(1.0, Color32::from_rgb(122, 122, 122));
+                visuals.widgets.noninteractive.bg_stroke = visuals.window_stroke;
+                visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(61, 61, 61);
+                visuals.widgets.hovered.bg_fill = Color32::from_rgb(61, 61, 61);
+                visuals.widgets.active.weak_bg_fill = Color32::from_rgb(44, 44, 44);
+                visuals.widgets.active.bg_fill = Color32::from_rgb(44, 44, 44);
+                let text = Color32::from_rgb(197, 197, 197);
+                visuals.weak_text_color = Some(text);
+                visuals.widgets.noninteractive.fg_stroke.color = Color32::from_rgb(255, 255, 255);
+                visuals.error_fg_color = Color32::from_rgb(255, 99, 97);
             }
         });
     }
+}
+
+/// Desenha a barra de destaque sob uma aba selecionada, como no Windows 11.
+pub fn tab_bar(ui: &Ui, area: eframe::egui::Rect) {
+    let bar = eframe::egui::Rect::from_min_max(
+        eframe::egui::pos2(area.left() + 6.0, area.bottom() - TAB_BAR),
+        eframe::egui::pos2(area.right() - 6.0, area.bottom()),
+    );
+    ui.painter().rect_filled(bar, CornerRadius::same(1), accent(ui.ctx().theme()));
 }
 
 /// Carrega a opção local de tema.

@@ -14,6 +14,19 @@ mod glyph;
 
 use glyph::Glyph;
 
+/// Lado do ícone de um comando, em pontos.
+const ICON: f32 = 16.0;
+
+/// Ação de um botão da barra rápida.
+#[derive(Clone, Copy)]
+enum Quick {
+    New,
+    Open,
+    Save,
+    Undo,
+    Redo,
+}
+
 impl<D: Disk + Send + Sync + 'static> Window<D> {
     pub(super) fn quick_access(&mut self, ui: &mut Ui) {
         let texts = self.texts;
@@ -21,26 +34,41 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             ui.strong("ArgIO");
             ui.separator();
             let edit = !self.tabs.home && self.project().simulation().is_none();
-            for (glyph, name, enabled) in [
-                ("+", texts.new_project(), true),
-                ("/", texts.open(), true),
-                ("#", texts.save(), !self.tabs.home),
-                ("<", texts.undo(), edit && self.project().editor().can_undo()),
-                (">", texts.redo(), edit && self.project().editor().can_redo()),
+            for (action, glyph, name, enabled) in [
+                (Quick::New, Glyph::New, texts.new_project(), true),
+                (Quick::Open, Glyph::Open, texts.open(), true),
+                (Quick::Save, Glyph::Save, texts.save(), !self.tabs.home),
+                (
+                    Quick::Undo,
+                    Glyph::Undo,
+                    texts.undo(),
+                    edit && self.project().editor().can_undo(),
+                ),
+                (
+                    Quick::Redo,
+                    Glyph::Redo,
+                    texts.redo(),
+                    edit && self.project().editor().can_redo(),
+                ),
             ] {
                 let button = ui
-                    .add_enabled(enabled, Button::new("").min_size(vec2(24.0, 20.0)))
+                    .add_enabled(enabled, Button::new("").min_size(vec2(30.0, 26.0)))
                     .on_hover_text(name);
-                icon(ui, &button, glyph, enabled);
+                let color = if enabled {
+                    ui.visuals().text_color()
+                } else {
+                    ui.visuals().weak_text_color()
+                };
+                let area = Rect::from_center_size(button.rect.center(), vec2(ICON, ICON));
+                glyph::paint(ui, glyph, area, color);
                 button.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
                 if button.clicked() {
-                    match glyph {
-                        "+" => self.request(Next::New),
-                        "/" => self.request(Next::Open),
-                        "#" => self.save(),
-                        "<" => self.perform(&Action::Undo),
-                        ">" => self.perform(&Action::Redo),
-                        _ => {}
+                    match action {
+                        Quick::New => self.request(Next::New),
+                        Quick::Open => self.request(Next::Open),
+                        Quick::Save => self.save(),
+                        Quick::Undo => self.perform(&Action::Undo),
+                        Quick::Redo => self.perform(&Action::Redo),
                     }
                 }
             }
@@ -52,7 +80,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         let running = self.project().simulation().is_some();
         let edit = !running && !self.tabs.home;
         ui.horizontal_top(|ui| {
-            deck(ui, texts.group_modify(), 111.0, false, |ui| {
+            deck(ui, texts.group_modify(), 124.0, false, |ui| {
                 let selected = edit && self.canvas.selection != Selection::default();
                 if command(ui, Glyph::Rotate, texts.rotate(), selected, false).clicked() {
                     let result = self.canvas.rotate(self.workspace.project_mut());
@@ -73,7 +101,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                     self.arrange();
                 }
             });
-            deck(ui, texts.group_connections(), 108.0, false, |ui| {
+            deck(ui, texts.group_connections(), 120.0, false, |ui| {
                 let wiring = matches!(self.canvas.tool, Tool::Wire(_));
                 let joining = self.canvas.tool == Tool::Join;
                 for (glyph, title, tool, chosen) in [
@@ -113,7 +141,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                     self.show_catalog(Some(group));
                 }
             }
-            deck(ui, texts.menu_layers(), 96.0, false, |ui| {
+            deck(ui, texts.menu_layers(), 110.0, false, |ui| {
                 self.layers_menu(ui);
                 if command(
                     ui,
@@ -127,33 +155,10 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                     self.canvas.layers.show_all();
                 }
             });
-            deck(ui, texts.group_simulation(), 119.0, false, |ui| {
+            deck(ui, texts.group_simulation(), 132.0, false, |ui| {
                 let title = if running { texts.stop() } else { texts.simulate() };
-                let response = ui
-                    .horizontal(|ui| {
-                        let (area, _) = ui.allocate_exact_size(vec2(19.0, 20.0), Sense::hover());
-                        let at = area.center();
-                        let color = ui.visuals().selection.stroke.color;
-                        if running {
-                            ui.painter().rect_filled(
-                                Rect::from_center_size(at, vec2(8.0, 8.0)),
-                                1,
-                                color,
-                            );
-                        } else {
-                            ui.painter().add(eframe::egui::Shape::convex_polygon(
-                                vec![
-                                    at + vec2(-4.0, -6.0),
-                                    at + vec2(5.0, 0.0),
-                                    at + vec2(-4.0, 6.0),
-                                ],
-                                color,
-                                Stroke::NONE,
-                            ));
-                        }
-                        ui.add_enabled(!self.tabs.home, Button::new(title))
-                    })
-                    .inner;
+                let glyph = if running { Glyph::Stop } else { Glyph::Play };
+                let response = command(ui, glyph, title, !self.tabs.home, false);
                 if response.clicked() {
                     if running {
                         self.perform(&Action::Stop);
@@ -193,7 +198,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
 /// e o ícone não tem texto próprio.
 fn command(ui: &mut Ui, glyph: Glyph, text: &str, enabled: bool, selected: bool) -> Response {
     ui.horizontal(|ui| {
-        let (area, _) = ui.allocate_exact_size(vec2(18.0, 17.0), Sense::hover());
+        let (area, _) = ui.allocate_exact_size(vec2(ICON, 17.0), Sense::hover());
         let color = if !enabled {
             ui.visuals().weak_text_color()
         } else if selected {
@@ -201,7 +206,8 @@ fn command(ui: &mut Ui, glyph: Glyph, text: &str, enabled: bool, selected: bool)
         } else {
             ui.visuals().text_color()
         };
-        glyph::paint(ui.painter(), glyph, area, color);
+        let icon = Rect::from_center_size(area.center(), vec2(ICON, ICON));
+        glyph::paint(ui, glyph, icon, color);
         ui.add_enabled(enabled, Button::new(text).frame(false).selected(selected))
     })
     .inner
@@ -219,6 +225,7 @@ fn deck(
     Frame::new()
         .fill(fill)
         .stroke(Stroke::new(1.0, border))
+        .corner_radius(crate::theme::RADIUS)
         .inner_margin(4)
         .show(ui, |ui| {
             ui.vertical(|ui| {
@@ -244,40 +251,4 @@ fn deck(
             .inner
         })
         .inner
-}
-
-fn icon(ui: &Ui, response: &eframe::egui::Response, glyph: &str, enabled: bool) {
-    let center = response.rect.center();
-    let color = if enabled { ui.visuals().text_color() } else { ui.visuals().weak_text_color() };
-    let pen = Stroke::new(1.2, color);
-    let path = |points: &[(f32, f32)]| {
-        ui.painter().add(eframe::egui::Shape::line(
-            points.iter().map(|&(x, y)| center + vec2(x, y)).collect(),
-            pen,
-        ));
-    };
-    match glyph {
-        "+" => {
-            path(&[(-5.0, 0.0), (5.0, 0.0)]);
-            path(&[(0.0, -5.0), (0.0, 5.0)]);
-        }
-        "/" => path(&[
-            (-6.0, 4.0),
-            (-6.0, -4.0),
-            (-2.0, -4.0),
-            (0.0, -2.0),
-            (6.0, -2.0),
-            (4.0, 4.0),
-            (-6.0, 4.0),
-        ]),
-        "#" => {
-            path(&[(-5.0, 5.0), (-5.0, -5.0), (5.0, -5.0), (5.0, 5.0), (-5.0, 5.0)]);
-            path(&[(-3.0, -5.0), (-3.0, -1.0), (2.0, -1.0), (2.0, -5.0)]);
-        }
-        direction => {
-            let sign = if direction == "<" { 1.0 } else { -1.0 };
-            path(&[(-5.0 * sign, -2.0), (1.0 * sign, -2.0), (5.0 * sign, 0.0), (5.0 * sign, 4.0)]);
-            path(&[(-2.0 * sign, -5.0), (-5.0 * sign, -2.0), (-2.0 * sign, 1.0)]);
-        }
-    }
 }

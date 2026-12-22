@@ -435,7 +435,11 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             .show(ui, |ui| {
                 entitle(ui, texts.document_tabs());
                 ui.horizontal(|ui| {
-                    if ui.selectable_label(self.tabs.home, texts.start_page()).clicked() {
+                    let start = ui.selectable_label(self.tabs.home, texts.start_page());
+                    if self.tabs.home {
+                        crate::theme::tab_bar(ui, start.rect);
+                    }
+                    if start.clicked() {
                         self.show_start();
                     }
                     let add = ui.button("+").on_hover_text(texts.new_project());
@@ -454,10 +458,11 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                             let mut move_to = None;
                             let mut focus_ids = Vec::new();
                             for (index, (id, name)) in rows.iter().enumerate() {
-                                let tab = ui.selectable_label(
-                                    !self.tabs.home && *id == self.tabs.active,
-                                    name,
-                                );
+                                let current = !self.tabs.home && *id == self.tabs.active;
+                                let tab = ui.selectable_label(current, name);
+                                if current {
+                                    crate::theme::tab_bar(ui, tab.rect);
+                                }
                                 focus_ids.push(tab.id);
                                 if tab.has_focus() {
                                     if ui.input_mut(|input| {

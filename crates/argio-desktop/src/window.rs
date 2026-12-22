@@ -802,7 +802,11 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 (Tab::Preferences, texts.menu_preferences()),
                 (Tab::Help, texts.menu_help()),
             ] {
-                if ui.selectable_label(self.tab == tab, title).clicked() {
+                let response = ui.selectable_label(self.tab == tab, title);
+                if self.tab == tab {
+                    crate::theme::tab_bar(ui, response.rect);
+                }
+                if response.clicked() {
                     self.tab = tab;
                 }
             }
