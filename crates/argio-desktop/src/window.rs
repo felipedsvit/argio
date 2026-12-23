@@ -1410,24 +1410,30 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         for variation in variations(&component.kind) {
             let mut chosen = None;
             let mut focused = false;
-            let list = ComboBox::from_label(texts.variation_name(variation.axis.name()))
-                .selected_text(texts.option_name(variation.current))
-                .width(150.0);
-            let list = list.show_ui(ui, |ui| {
-                for choice in &variation.options {
-                    let name = texts.option_name(choice.option);
-                    let item = ui.selectable_label(choice.option == variation.current, name);
-                    if picked(&item) && choice.option != variation.current {
-                        focused = item.has_focus();
-                        chosen = Some(choice.kind);
-                    }
-                }
+            let name = texts.variation_name(variation.axis.name());
+            let response = property_row(ui, name, |ui, label| {
+                let list = ComboBox::from_id_salt(name)
+                    .selected_text(texts.option_name(variation.current))
+                    .width(ui.available_width().min(150.0))
+                    .truncate()
+                    .show_ui(ui, |ui| {
+                        for choice in &variation.options {
+                            let option = texts.option_name(choice.option);
+                            let item =
+                                ui.selectable_label(choice.option == variation.current, option);
+                            if picked(&item) && choice.option != variation.current {
+                                focused = item.has_focus();
+                                chosen = Some(choice.kind);
+                            }
+                        }
+                    });
+                list.response.labelled_by(label)
             });
             // O item em foco some junto com a lista.
             if focused {
-                list.response.request_focus();
+                response.request_focus();
             }
-            follow_focus(&list.response);
+            follow_focus(&response);
             if let Some(kind) = chosen {
                 self.retype(id, component, kind);
             }
@@ -1571,25 +1577,31 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         let shown = list.current.map_or(default, |key| name_of(key));
         let mut chosen = None;
         let mut focused = false;
-        let combo = ComboBox::from_label(list.name).selected_text(shown).width(120.0);
-        let combo = combo.show_ui(ui, |ui| {
-            let mut offer = |key: Option<&str>, text: &str| {
-                let item = ui.selectable_label(list.current == key, text);
-                if picked(&item) {
-                    focused = item.has_focus();
-                    chosen = Some(key.and_then(|key| Pick::try_from(key).ok()));
+        let response = property_row(ui, list.name, |ui, label| {
+            let combo = ComboBox::from_id_salt(list.name)
+                .selected_text(shown)
+                .width(ui.available_width().min(120.0))
+                .truncate();
+            let combo = combo.show_ui(ui, |ui| {
+                let mut offer = |key: Option<&str>, text: &str| {
+                    let item = ui.selectable_label(list.current == key, text);
+                    if picked(&item) {
+                        focused = item.has_focus();
+                        chosen = Some(key.and_then(|key| Pick::try_from(key).ok()));
+                    }
+                };
+                offer(None, default);
+                for key in list.options {
+                    offer(Some(key), name_of(key));
                 }
-            };
-            offer(None, default);
-            for key in list.options {
-                offer(Some(key), name_of(key));
-            }
+            });
+            combo.response.labelled_by(label)
         });
         // O item em foco some junto com a lista.
         if focused {
-            combo.response.request_focus();
+            response.request_focus();
         }
-        follow_focus(&combo.response);
+        follow_focus(&response);
         chosen
     }
 
@@ -1608,25 +1620,32 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         let shown = current.and_then(label).map_or(self.texts.no_coil(), |(label, _)| label);
         let mut chosen = None;
         let mut focused = false;
-        let list = ComboBox::from_label(self.texts.coil()).selected_text(shown).width(100.0);
-        let list = list.show_ui(ui, |ui| {
-            let mut offer = |id: Option<&ComponentId>, label: &str| {
-                let item = ui.selectable_label(current == id, label);
-                if picked(&item) {
-                    focused = item.has_focus();
-                    chosen = Some(id.cloned());
+        let texts = self.texts;
+        let response = property_row(ui, texts.coil(), |ui, name| {
+            let list = ComboBox::from_id_salt(texts.coil())
+                .selected_text(shown)
+                .width(ui.available_width().min(100.0))
+                .truncate();
+            let list = list.show_ui(ui, |ui| {
+                let mut offer = |id: Option<&ComponentId>, label: &str| {
+                    let item = ui.selectable_label(current == id, label);
+                    if picked(&item) {
+                        focused = item.has_focus();
+                        chosen = Some(id.cloned());
+                    }
+                };
+                offer(None, texts.no_coil());
+                for (label, id) in &coils {
+                    offer(Some(id), label);
                 }
-            };
-            offer(None, self.texts.no_coil());
-            for (label, id) in &coils {
-                offer(Some(id), label);
-            }
+            });
+            list.response.labelled_by(name)
         });
         // O item em foco some junto com a lista.
         if focused {
-            list.response.request_focus();
+            response.request_focus();
         }
-        follow_focus(&list.response);
+        follow_focus(&response);
         if let Some(coil) = chosen {
             self.perform(&Action::Edit(Edit::Link { contact: contact.clone(), coil }));
         }
@@ -1837,7 +1856,7 @@ fn describe_copy(copy: &Abandoned, texts: Texts) -> (String, bool) {
 /// Uma linha da tabela de propriedades: o nome à esquerda, separado por uma linha vertical, e o
 /// campo à direita. `field` recebe o id do nome, para o leitor de tela. As linhas vêm do
 /// `TableStyle` do tema.
-fn property_row(ui: &mut Ui, name: &str, field: impl FnOnce(&mut Ui, Id)) {
+fn property_row<T>(ui: &mut Ui, name: &str, field: impl FnOnce(&mut Ui, Id) -> T) -> T {
     let table = ui.visuals().table;
     let split = ui.available_width() * 0.41;
     let row = ui.horizontal(|ui| {
@@ -1847,12 +1866,13 @@ fn property_row(ui: &mut Ui, name: &str, field: impl FnOnce(&mut Ui, Id)) {
         });
         let divider = caption.response.rect.right();
         ui.add_space(table.cell_margin.leftf());
-        field(ui, caption.inner.id);
-        divider
+        (divider, field(ui, caption.inner.id))
     });
     let rect = row.response.rect;
-    ui.painter().vline(row.inner, rect.y_range(), table.column_stroke);
+    let (divider, value) = row.inner;
+    ui.painter().vline(divider, rect.y_range(), table.column_stroke);
     ui.painter().hline(rect.x_range(), rect.bottom(), table.row_stroke);
+    value
 }
 
 fn property_section(ui: &mut Ui, title: &str) {
