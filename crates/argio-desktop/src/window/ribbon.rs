@@ -7,8 +7,8 @@ use argio_app::editor::{Edit, Selection};
 use argio_app::files::Disk;
 use argio_app::model::{Rotation, TypeKey};
 use eframe::egui::{
-    Button, FontId, Frame, Rect, Response, RichText, Role, Sense, Stroke, StrokeKind, Ui,
-    WidgetInfo, pos2, vec2,
+    Button, CornerRadius, FontId, Frame, Rect, Response, RichText, Role, Sense, Stroke, StrokeKind,
+    Ui, WidgetInfo, pos2, vec2,
 };
 
 mod glyph;
@@ -59,7 +59,12 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 ),
             ] {
                 let button = ui
-                    .add_enabled(enabled, Button::new("").min_size(vec2(30.0, 26.0)))
+                    .add_enabled(
+                        enabled,
+                        Button::new("")
+                            .min_size(vec2(30.0, 26.0))
+                            .corner_radius(crate::theme::RADIUS),
+                    )
                     .on_hover_text(name);
                 let color = if enabled {
                     ui.visuals().text_color()
@@ -208,6 +213,7 @@ fn large(ui: &mut Ui, glyph: Glyph, text: &str, enabled: bool, selected: bool) -
         let (rect, response) = ui.allocate_exact_size(vec2(LARGE, LARGE_HEIGHT), Sense::click());
         response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, text));
         let visuals = ui.style().interact_selectable(&response, selected);
+        let radius = CornerRadius::same(crate::theme::RADIUS);
         let accent = ui.visuals().selection.stroke.color;
         let color = if !enabled {
             ui.visuals().weak_text_color()
@@ -218,12 +224,12 @@ fn large(ui: &mut Ui, glyph: Glyph, text: &str, enabled: bool, selected: bool) -
         };
         let painter = ui.painter();
         if selected || response.hovered() {
-            painter.rect_filled(rect, visuals.corner_radius, visuals.weak_bg_fill);
+            painter.rect_filled(rect, radius, visuals.weak_bg_fill);
         }
         if response.has_focus() {
             painter.rect_stroke(
                 rect.expand(1.0),
-                visuals.corner_radius,
+                radius,
                 Stroke::new(1.5, accent),
                 StrokeKind::Outside,
             );
@@ -255,7 +261,14 @@ fn command(ui: &mut Ui, glyph: Glyph, text: &str, enabled: bool, selected: bool)
         };
         let icon = Rect::from_center_size(area.center(), vec2(ICON, ICON));
         glyph::paint(ui, glyph, icon, color);
-        ui.add_enabled(enabled, Button::new(text).frame(false).selected(selected).wrap())
+        ui.add_enabled(
+            enabled,
+            Button::new(text)
+                .frame(false)
+                .selected(selected)
+                .corner_radius(crate::theme::RADIUS)
+                .wrap(),
+        )
     })
     .inner
 }

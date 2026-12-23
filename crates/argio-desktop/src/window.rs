@@ -1246,9 +1246,8 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         property_section(ui, self.texts.group_general());
         ui.label(self.texts.kind(component.kind.as_str()));
         ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            let name = ui.label(self.texts.label());
-            self.label_field(ui, name.id, &id, component.label.as_str());
+        property_row(ui, self.texts.label(), |ui, name| {
+            self.label_field(ui, name, &id, component.label.as_str());
         });
         let role = find(&component.kind).map(|definition| definition.role);
         if matches!(role, Some(ElectricalRole::Contact { .. })) {
@@ -1312,11 +1311,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             let mut typed = ui
                 .data_mut(|data| data.get_temp::<String>(input))
                 .unwrap_or_else(|| value.to_owned());
-            ui.horizontal(|ui| {
-                let label = ui.add_sized(
-                    vec2(ui.available_width() * 0.41, 18.0),
-                    eframe::egui::Label::new(self.texts.display_field(field)).wrap(),
-                );
+            property_row(ui, self.texts.display_field(field), |ui, label| {
                 let editor = if field == DisplayField::Note {
                     TextEdit::multiline(&mut typed).desired_rows(2).char_limit(512)
                 } else {
@@ -1325,7 +1320,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                         .char_limit(96)
                 };
                 let response =
-                    ui.add(editor.desired_width(ui.available_width())).labelled_by(label.id);
+                    ui.add(editor.desired_width(ui.available_width())).labelled_by(label);
                 follow_focus(&response);
                 if response.has_focus() {
                     ui.data_mut(|data| data.insert_temp(input, typed.clone()));
@@ -1352,17 +1347,15 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         let unit = format!(" {}", texts.unit_ms());
         let (mut on, mut off) = current.map_or((0, 0), |found| (found.on_ms(), found.off_ms()));
         let mut changed = false;
-        ui.horizontal(|ui| {
-            let name = ui.label(texts.delay_on());
+        property_row(ui, texts.delay_on(), |ui, name| {
             let field = DragValue::new(&mut on).range(0..=MAX_DELAY_MS).suffix(unit.clone());
-            let response = ui.add(field).labelled_by(name.id);
+            let response = ui.add(field).labelled_by(name);
             follow_focus(&response);
             changed |= response.changed();
         });
-        ui.horizontal(|ui| {
-            let name = ui.label(texts.delay_off());
+        property_row(ui, texts.delay_off(), |ui, name| {
             let field = DragValue::new(&mut off).range(0..=MAX_DELAY_MS).suffix(unit.clone());
-            let response = ui.add(field).labelled_by(name.id);
+            let response = ui.add(field).labelled_by(name);
             follow_focus(&response);
             changed |= response.changed();
         });
@@ -1480,8 +1473,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 .ok()
                 .and_then(|key| component.numbers.get(&key))
                 .map_or("", |number| number.as_str());
-            ui.horizontal(|ui| {
-                let caption = ui.label(name);
+            property_row(ui, name, |ui, caption| {
                 let mut typed = match self.numbering.take() {
                     Some(n) if n.id == *id && n.terminal == name && n.from == current => n.typed,
                     Some(other) if other.id != *id || other.terminal != name => {
@@ -1493,7 +1485,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                     Some(_) | None => current.to_owned(),
                 };
                 let field = TextEdit::singleline(&mut typed).hint_text(name).desired_width(70.0);
-                let response = ui.add(field).labelled_by(caption.id);
+                let response = ui.add(field).labelled_by(caption);
                 follow_focus(&response);
                 let response = response.on_hover_text(self.texts.terminal_number_of(name));
                 let cancelled = ui.input(|input| input.key_pressed(Key::Escape));
@@ -1842,6 +1834,27 @@ fn describe_copy(copy: &Abandoned, texts: Texts) -> (String, bool) {
 }
 
 /// Cabeçalho de uma seção do inspetor.
+/// Uma linha da tabela de propriedades: o nome à esquerda, separado por uma linha vertical, e o
+/// campo à direita. `field` recebe o id do nome, para o leitor de tela. As linhas vêm do
+/// `TableStyle` do tema.
+fn property_row(ui: &mut Ui, name: &str, field: impl FnOnce(&mut Ui, Id)) {
+    let table = ui.visuals().table;
+    let split = ui.available_width() * 0.41;
+    let row = ui.horizontal(|ui| {
+        let caption = ui.scope(|ui| {
+            ui.set_width(split);
+            ui.add(eframe::egui::Label::new(name).wrap())
+        });
+        let divider = caption.response.rect.right();
+        ui.add_space(table.cell_margin.leftf());
+        field(ui, caption.inner.id);
+        divider
+    });
+    let rect = row.response.rect;
+    ui.painter().vline(row.inner, rect.y_range(), table.column_stroke);
+    ui.painter().hline(rect.x_range(), rect.bottom(), table.row_stroke);
+}
+
 fn property_section(ui: &mut Ui, title: &str) {
     Frame::new().fill(ui.visuals().widgets.inactive.weak_bg_fill).inner_margin(3).show(ui, |ui| {
         ui.set_min_width(ui.available_width());

@@ -2,10 +2,11 @@
 //! controles com cantos pequenos, cor de destaque azul e aba selecionada com barra. As cores das
 //! superfícies e do texto foram escolhidas para passar no contraste pedido pelo PRD.
 
-use eframe::egui::{Color32, Context, CornerRadius, Stroke, Theme, Ui};
+use eframe::egui::{Color32, Context, CornerRadius, Margin, Stroke, Theme, Ui, Visuals};
 
-/// Raio dos cantos dos controles e das janelas. Os do Windows 11 são de 4 px.
-pub const RADIUS: u8 = 4;
+/// Raio dos cantos dos controles, das janelas e das tabelas. O Windows 11 usa 4 px; 2 px deixa
+/// o desenho mais quadrado, como na referência.
+pub const RADIUS: u8 = 2;
 
 /// Espessura da barra que marca a aba selecionada.
 pub const TAB_BAR: f32 = 2.0;
@@ -38,6 +39,13 @@ pub fn apply(context: &Context) {
             // Abaixo de 0,18 o texto da aba selecionada deixa de passar no contraste do claro.
             let tint = if theme == Theme::Light { 0.08 } else { 0.18 };
             visuals.selection.bg_fill = accent(theme).gamma_multiply(tint);
+            // Tabela de propriedades: as linhas usam a cor de borda, que já passa de 3:1.
+            let (border, header) = if theme == Theme::Light {
+                (Color32::from_rgb(138, 138, 138), Color32::from_rgb(243, 243, 243))
+            } else {
+                (Color32::from_rgb(133, 133, 133), Color32::from_rgb(55, 55, 55))
+            };
+            table_style(visuals, Stroke::new(1.0, border), header);
             visuals.selection.stroke = Stroke::new(1.0, accent(theme));
             visuals.hyperlink_color = accent(theme);
             if theme == Theme::Light {
@@ -82,6 +90,19 @@ pub fn apply(context: &Context) {
             }
         });
     }
+}
+
+/// Estilo das tabelas (`TableStyle` do egui). As linhas são desenhadas por `window::property_row`.
+fn table_style(visuals: &mut Visuals, border: Stroke, header: Color32) {
+    let table = &mut visuals.table;
+    table.striped = false;
+    table.header_fill = header;
+    table.outer_stroke = border;
+    table.corner_radius = CornerRadius::same(RADIUS);
+    table.header_stroke = border;
+    table.row_stroke = border;
+    table.column_stroke = border;
+    table.cell_margin = Margin::symmetric(4, 2);
 }
 
 /// Desenha a barra de destaque sob uma aba selecionada, como no Windows 11.
