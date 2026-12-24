@@ -310,6 +310,8 @@ A janela foi escrita direto em `argio-desktop`, sem o protótipo separado, e só
 - **Uma árvore de arquivos para os três** — Os dois executáveis, o ícone, a entrada no menu, a associação com `.aio`, o aviso e os avisos de licença de terceiros. Os textos ficam em `/usr/share/licenses/argio`, e não em `/usr/share/doc`, que instalações enxutas do Ubuntu descartam.
 - **Ferramentas** — `dpkg-deb` e `rpmbuild`, as oficiais de cada formato. O `cargo-packager` 0.11.8 foi descartado para Linux porque, para gerar o AppImage, baixa e executa três programas sem conferir o hash. O `cargo-generate-rpm` 0.21.1 foi descartado porque não consegue declarar uma pasta, e a remoção do pacote deixava uma vazia.
 - **AppImage** — A árvore compactada com `mksquashfs`, depois do [programa que a abre](https://github.com/AppImage/type2-runtime), publicado pelo projeto AppImage e fixado por hash. Ele contém a `libfuse`, com licença LGPL-2.1, e os avisos dele acompanham o pacote. Por um link chamado `argio`, o mesmo arquivo executa a linha de comando.
+- **Fontes da `libfuse`** — A biblioteca está dentro do programa que abre o AppImage, sob a LGPL-2.1.
+  O código dela e o desse programa são baixados com hash fixo e acompanham a entrega.
 - **Compatibilidade** — A compilação ocorre em Debian 12, e o executável pede glibc 2.35 ou mais nova. O teste instala o `.deb` em Debian 13 e Ubuntu 24.04, o `.rpm` em Fedora 44, e abre o AppImage em Ubuntu 24.04 e Fedora 44.
 - **Bibliotecas do sistema** — As de janela, teclado, fontes e vídeo são abertas pelo nome durante a execução. As ferramentas não as percebem, e por isso estão escritas em `packaging/linux/control` e `packaging/linux/argio.spec`. O AppImage supõe que o sistema já as tem. A do Vulkan é só recomendada: sem ela, a janela usa OpenGL.
 
@@ -570,7 +572,6 @@ A consulta e a instalação de atualizações seguem a [ADR-016](#adr-016--verif
 - **Windows** — Serviço ou certificado a definir. Preços, restrições e perguntas em aberto estão na [questão sobre o certificado](issues/certificado-windows.md), discutida na [issue nº 1](https://github.com/felipedsvit/argio/issues/1). Um certificado em token USB mudaria a etapa 2, pois não pode ser usado nas máquinas do GitHub Actions.
 - **macOS** — Conta Apple Developer.
 - **Integração contínua** — O `ci.yml` só testa. Falta gerar nele os pacotes e o rascunho das etapas 1 a 3.
-- **Fontes da `libfuse`** — O AppImage contém essa biblioteca, sob a LGPL-2.1. Os avisos indicam o endereço do código-fonte. Confirmar, com a licença do projeto, se é preciso publicá-lo junto da entrega.
 - **Atestado de procedência** — Com o código privado, o atestado do GitHub só estará disponível com GitHub Enterprise Cloud.
 
 **Verificação** — Executar [CA-29](PRD.md#cenários-de-aceite) em cada entrega. Em Linux, com `minisign` 0.12 e chave descartável, os comandos acima aceitaram o pacote íntegro e recusaram pacote alterado, lista alterada, versão antiga renomeada e assinatura ausente. Windows, macOS, as assinaturas do sistema e o fluxo no GitHub não foram testados.

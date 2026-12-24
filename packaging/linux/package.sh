@@ -71,8 +71,8 @@ mksquashfs "$tree" target/arvore.squashfs -root-owned -noappend -comp zstd -quie
 cat /opt/appimage-runtime target/arvore.squashfs >"$out/$name-x86_64.AppImage"
 chmod 755 "$out/$name-x86_64.AppImage"
 
-# O que entrou em cada executável, e como conferir a entrega.
-cp packaging/CONFERIR.md "$out"
+# O que entrou em cada executável, o código que a LGPL manda entregar e como conferir a entrega.
+cp packaging/CONFERIR.md /opt/fontes/* "$out"
 cat "$licences"/LICENCAS-*.txt >"$out/$name-linux-licencas.txt"
 cargo cyclonedx --format json --spec-version 1.5 --target "$target" --override-filename sbom
 cp crates/argio-desktop/sbom.json "$out/$name-linux-argio-desktop.cdx.json"

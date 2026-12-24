@@ -1,8 +1,10 @@
 COMPONENTES DE TERCEIROS INCLUÍDOS NO PROGRAMA QUE ABRE O APPIMAGE
 
 O começo do arquivo .AppImage é um programa separado do ArgIO, publicado sem alterações pelo projeto
-AppImage. Ele contém as bibliotecas abaixo. O endereço de cada uma leva ao código-fonte, e o do
-type2-runtime também leva às instruções para gerar o programa com outra versão delas.
+AppImage. Ele contém as bibliotecas abaixo. O código-fonte do type2-runtime e o da libfuse
+acompanham a entrega do ArgIO, em `type2-runtime-20251108.tar.gz` e `fuse-3.15.0.tar.xz`. O
+endereço de cada biblioteca leva ao código-fonte, e o do type2-runtime também leva às instruções
+para gerar o programa com outra versão delas.
 
 ================================================================================
 AppImage type2-runtime 20251108

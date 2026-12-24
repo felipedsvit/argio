@@ -18,3 +18,11 @@ RUN cargo install --locked cargo-auditable@0.7.8 \
 ADD --checksum=sha256:2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d \
     https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64 \
     /opt/appimage-runtime
+
+# O código desse programa e o da libfuse que ele contém, sob a LGPL-2.1, acompanham a entrega.
+ADD --checksum=sha256:4c4f6df4647c9f01f871d7edd3716d8aeeffda9d22ffbebe3fccd95a6ab52c95 \
+    https://github.com/AppImage/type2-runtime/archive/refs/tags/20251108.tar.gz \
+    /opt/fontes/type2-runtime-20251108.tar.gz
+ADD --checksum=sha256:70589cfd5e1cff7ccd6ac91c86c01be340b227285c5e200baa284e401eea2ca0 \
+    https://github.com/libfuse/libfuse/releases/download/fuse-3.15.0/fuse-3.15.0.tar.xz \
+    /opt/fontes/fuse-3.15.0.tar.xz
