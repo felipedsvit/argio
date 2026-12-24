@@ -6,7 +6,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 out=target/entrega-teste
 rm -rf "$out"
-for case in debian:trixie=deb ubuntu:24.04=deb fedora:44=rpm ubuntu:24.04=AppImage fedora:44=AppImage; do
+for case in debian:trixie=deb debian:trixie=wayland ubuntu:24.04=deb fedora:44=rpm ubuntu:24.04=AppImage fedora:44=AppImage; do
     system=${case%=*} kind=${case#*=}
     shots=$out/$(echo "$system-$kind" | tr : -)
     mkdir -p "$shots"

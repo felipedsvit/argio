@@ -7,7 +7,7 @@ cd /tmp
 # Primeiro só o pacote: as dependências dele precisam bastar para o programa abrir.
 export DEBIAN_FRONTEND=noninteractive
 case $kind in
-deb) apt-get update -q && apt-get install -qy /entrega/argio-*-amd64.deb ;;
+deb | wayland) apt-get update -q && apt-get install -qy /entrega/argio-*-amd64.deb ;;
 rpm) dnf install -qy /entrega/argio-*-x86_64.rpm ;;
 AppImage)
     cp /entrega/argio-*-x86_64.AppImage ArgIO.AppImage
@@ -34,6 +34,11 @@ esac
 if command -v apt-get; then
     apt-get install -qy --no-install-recommends desktop-file-utils imagemagick \
         libglib2.0-bin shared-mime-info x11-utils xauth xdotool xvfb
+    # Um compositor Wayland, dentro da tela virtual, que repassa a ele o teclado.
+    if [ "$kind" = wayland ]; then
+        apt-get install -qy --no-install-recommends weston libgl1-mesa-dri libegl-mesa0 \
+            xkb-data
+    fi
 else
     dnf install -qy ImageMagick desktop-file-utils glib2 shared-mime-info xdotool xprop \
         xorg-x11-server-Xvfb
@@ -67,7 +72,22 @@ for _ in $(seq 50); do xprop -root >/dev/null 2>&1 && break; sleep 0.2; done
 
 shot() { sleep 2; import -window root "/capturas/$1.png"; }
 same() { compare -metric AE "/capturas/$1.png" "/capturas/$2.png" null:; }
+if [ "$kind" = wayland ]; then
+    weston --backend=x11 --shell=kiosk --width=1100 --height=720 --socket=wayland-teste \
+        --no-config >/capturas/weston.log 2>&1 &
+    for _ in $(seq 50); do [ -S "$XDG_RUNTIME_DIR/wayland-teste" ] && break; sleep 0.2; done
+    xdotool mousemove 550 360
+fi
+
 start() {
+    if [ "$kind" = wayland ]; then
+        # Sem DISPLAY, a janela só tem o Wayland para usar.
+        env -u DISPLAY WAYLAND_DISPLAY=wayland-teste WAYLAND_DEBUG=client \
+            argio-desktop exercicio.aio 2>/tmp/wayland.txt &
+        sleep 8
+        grep -q 'wl_surface.*commit' /tmp/wayland.txt
+        return
+    fi
     argio-desktop exercicio.aio &
     window=$(timeout 60 xdotool search --sync --onlyvisible --class argio | head -n 1)
     xdotool windowfocus --sync "$window"
@@ -76,7 +96,7 @@ start() {
 
 for round in 1 2; do
     start
-    xprop -id "$window" WM_CLASS | grep -q '"argio"'
+    if [ "$kind" != wayland ]; then xprop -id "$window" WM_CLASS | grep -q '"argio"'; fi
     shot "$round-aberto"
     xdotool key F5
     # O último componente, em ordem de rótulo, é o botão S1.
@@ -94,6 +114,16 @@ for round in 1 2; do
 done
 # Reabrir repete os mesmos resultados.
 same 1-pressionado 2-pressionado
+
+# A janela segue o idioma do sistema, nos outros dois também.
+for language in es_ES en_US; do
+    export LANGUAGE=$language LANG=$language.UTF-8
+    start
+    shot "idioma-$language"
+    if same 1-aberto "idioma-$language"; then echo "A janela não mudou de idioma"; exit 1; fi
+    xdotool key ctrl+q
+    wait "$!"
+done
 
 cp "$HOME/.local/share/argio/registro.log" /capturas/registro.log
 grep -q first_frame_ms /capturas/registro.log

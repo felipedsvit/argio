@@ -312,7 +312,7 @@ A janela foi escrita direto em `argio-desktop`, sem o protótipo separado, e só
 - **AppImage** — A árvore compactada com `mksquashfs`, depois do [programa que a abre](https://github.com/AppImage/type2-runtime), publicado pelo projeto AppImage e fixado por hash. Ele contém a `libfuse`, com licença LGPL-2.1, e os avisos dele acompanham o pacote. Por um link chamado `argio`, o mesmo arquivo executa a linha de comando.
 - **Fontes da `libfuse`** — A biblioteca está dentro do programa que abre o AppImage, sob a LGPL-2.1.
   O código dela e o desse programa são baixados com hash fixo e acompanham a entrega.
-- **Compatibilidade** — A compilação ocorre em Debian 12, e o executável pede glibc 2.35 ou mais nova. O teste instala o `.deb` em Debian 13 e Ubuntu 24.04, o `.rpm` em Fedora 44, e abre o AppImage em Ubuntu 24.04 e Fedora 44.
+- **Compatibilidade** — A compilação ocorre em Debian 12, e o executável pede glibc 2.35 ou mais nova. O teste instala o `.deb` em Debian 13 e Ubuntu 24.04, o `.rpm` em Fedora 44, e abre o AppImage em Ubuntu 24.04 e Fedora 44. Usa X11, e repete o `.deb` em Debian 13 sobre o compositor Wayland `weston`. Em cada caso, a janela também abre em espanhol e em inglês.
 - **Bibliotecas do sistema** — As de janela, teclado, fontes e vídeo são abertas pelo nome durante a execução. As ferramentas não as percebem, e por isso estão escritas em `packaging/linux/control` e `packaging/linux/argio.spec`. O AppImage supõe que o sistema já as tem. A do Vulkan é só recomendada: sem ela, a janela usa OpenGL.
 
 **Decisões pendentes** — Licença do projeto (a definir antes de publicar código ou pacotes e antes de escolher dependências com restrições de licença), contratação dos certificados, sistemas e arquiteturas mínimos, ícone definitivo e ferramentas de empacotamento de Windows e macOS.
@@ -1010,7 +1010,7 @@ e as cores. O projeto, o formato, as ferramentas e a simulação não mudam.
 
 **Consequências** — Sem a decoração do sistema, a janela perde o menu dela e, em alguns ambientes, o
 encaixe nas bordas da tela. Os atalhos do sistema para mover e fechar continuam. Isso só foi
-conferido em Linux com X11. Falta conferir em Wayland, Windows e macOS.
+conferido em Linux com X11 e com o compositor Wayland `weston`. Falta conferir em outros compositores Wayland, Windows e macOS.
 
 **Verificação** — [CA-83, CA-87, CA-92 e CA-95](PRD.md#cenários-de-aceite), o percurso da janela nos três
 idiomas, em três tamanhos, e o contraste nos dois temas.
