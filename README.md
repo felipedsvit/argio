@@ -6,7 +6,17 @@ Editor e simulador desktop de esquemas elétricos de comando, escrito em Rust. T
 
 ## Situação
 
-Em desenvolvimento, sem versão publicada. A janela está em português, espanhol e inglês e só foi conferida em Linux.
+Versão 1.0.0, para Linux. A janela está em português, espanhol e inglês e só foi conferida em Linux.
+
+## Instalar
+
+Em Debian ou Ubuntu (amd64), baixar o `.deb` em [Releases](https://github.com/felipedsvit/argio/releases) e, na pasta do arquivo:
+
+```sh
+sudo apt install ./argio-1.0.0-amd64.deb
+```
+
+Exemplos e passo a passo, com imagens, no [wiki](https://github.com/felipedsvit/argio/wiki).
 
 ## Compilar e executar
 
@@ -29,7 +39,7 @@ As entregas são assinadas com [`minisign`](https://jedisct1.github.io/minisign/
 RWQzydVBOrKtFonzFOV+7+CXGlhGfRXqunriNhXElvQCdPw9wU8bElBC
 ```
 
-Passos em [`packaging/CONFERIR.md`](packaging/CONFERIR.md). Ainda não há versão publicada.
+Passos em [`packaging/CONFERIR.md`](packaging/CONFERIR.md).
 
 ## Documentação
 

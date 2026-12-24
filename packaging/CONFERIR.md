@@ -12,7 +12,7 @@ O resultado só vale se o nome do pacote aparecer com `OK` ou `SUCESSO`. Em qual
 ## Linux
 
 ```sh
-versao=0.1.0
+versao=1.0.0
 CHAVE='cole aqui a chave pública'
 [ "$(minisign -V -Q -P "$CHAVE" -m SHA256SUMS)" = "argio $versao" ] &&
     sha256sum -c --strict --ignore-missing SHA256SUMS
@@ -21,7 +21,7 @@ CHAVE='cole aqui a chave pública'
 ## macOS
 
 ```sh
-versao=0.1.0
+versao=1.0.0
 CHAVE='cole aqui a chave pública'
 [ "$(minisign -V -Q -P "$CHAVE" -m SHA256SUMS)" = "argio $versao" ] &&
     shasum -a 256 -c --strict --ignore-missing SHA256SUMS
@@ -32,7 +32,7 @@ CHAVE='cole aqui a chave pública'
 ```powershell
 & {
     $ErrorActionPreference = 'Stop'
-    $versao = '0.1.0'
+    $versao = '1.0.0'
     $chave = 'cole aqui a chave pública'
     $aprovado = minisign -V -Q -P $chave -m SHA256SUMS
     if ($aprovado -cne "argio $versao") { throw 'Assinatura recusada' }

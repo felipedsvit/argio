@@ -230,7 +230,7 @@ dependencies = [
 
 [[package]]
 name = "argio-app"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "argio-catalog",
  "argio-domain",
@@ -245,7 +245,7 @@ dependencies = [
 
 [[package]]
 name = "argio-catalog"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "argio-domain",
  "thiserror 2.0.21",
@@ -253,7 +253,7 @@ dependencies = [
 
 [[package]]
 name = "argio-cli"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "argio-app",
  "argio-tools",
@@ -267,7 +267,7 @@ dependencies = [
 
 [[package]]
 name = "argio-desktop"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "argio-app",
  "argio-tools",
@@ -285,14 +285,14 @@ dependencies = [
 
 [[package]]
 name = "argio-domain"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "argio-simulation"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "argio-catalog",
  "argio-domain",
@@ -301,7 +301,7 @@ dependencies = [
 
 [[package]]
 name = "argio-storage"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "argio-domain",
  "serde",
@@ -312,7 +312,7 @@ dependencies = [
 
 [[package]]
 name = "argio-tools"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "argio-app",
  "interprocess",
@@ -325,7 +325,7 @@ dependencies = [
 
 [[package]]
 name = "argio-update"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "argio-app",
  "async-trait",

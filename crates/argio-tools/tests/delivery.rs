@@ -46,7 +46,7 @@ impl Folder {
         let (block, _) = linux.split_once("```").unwrap();
         let public = fs::read_to_string(self.0.join("chave.pub")).unwrap();
         let block = block
-            .replace("versao=0.1.0", "versao=0.2.0")
+            .replace(concat!("versao=", env!("CARGO_PKG_VERSION")), "versao=0.2.0")
             .replace("cole aqui a chave pública", public.lines().nth(1).unwrap());
         let output = Command::new("sh").args(["-c", &block]).current_dir(folder).output().unwrap();
         output.status.success()
