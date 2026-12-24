@@ -24,11 +24,13 @@ pub struct View {
     scale: f32,
     /// Área na tela.
     area: Rect,
+    /// Quanto do pé da área está coberto, e não serve para enquadrar nem para mostrar.
+    covered: f32,
 }
 
 impl Default for View {
     fn default() -> Self {
-        Self { center: vec2(12.0, 10.0), scale: 18.0, area: Rect::ZERO }
+        Self { center: vec2(12.0, 10.0), scale: 18.0, area: Rect::ZERO, covered: 0.0 }
     }
 }
 
@@ -43,6 +45,22 @@ impl View {
 
     pub fn area(&self) -> Rect {
         self.area
+    }
+
+    pub fn cover(&mut self, height: f32) {
+        self.covered = height;
+    }
+
+    /// A área que se vê.
+    pub fn free(&self) -> Rect {
+        let mut free = self.area;
+        free.max.y = (free.max.y - self.covered).max(free.min.y);
+        free
+    }
+
+    /// Põe um ponto do desenho no centro do que se vê.
+    fn center_on(&mut self, at: Vec2) {
+        self.center = at + (self.area.center() - self.free().center()) / self.scale;
     }
 
     pub fn scale(&self) -> f32 {
@@ -76,8 +94,10 @@ impl View {
 
     /// Mostra uma área do desenho no maior tamanho que couber, até `scale`.
     pub fn show_box(&mut self, bounds: Rect, scale: f32) {
-        let fits = (self.area.width() / bounds.width()).min(self.area.height() / bounds.height());
-        (self.center, self.scale) = (bounds.center().to_vec2(), fits.min(scale));
+        let free = self.free();
+        let fits = (free.width() / bounds.width()).min(free.height() / bounds.height());
+        self.scale = fits.min(scale);
+        self.center_on(bounds.center().to_vec2());
     }
 
     /// Mostra uma área do desenho no maior tamanho que couber, dentro dos limites da ampliação.
@@ -89,14 +109,15 @@ impl View {
     /// Mostra o desenho inteiro.
     pub fn fit(&mut self, document: &Document) {
         let Some(bounds) = bounds(document) else {
-            *self = Self { area: self.area, ..Self::default() };
+            *self = Self { area: self.area, covered: self.covered, ..Self::default() };
             return;
         };
         // Dos lados também ficam os textos ao lado dos símbolos.
         let size = bounds.size() + vec2(12.0, 6.0);
-        let scale = (self.area.width() / size.x).min(self.area.height() / size.y);
+        let free = self.free();
+        let scale = (free.width() / size.x).min(free.height() / size.y);
         self.scale = scale.clamp(*SCALES.start(), 24.0);
-        self.center = bounds.center().to_vec2();
+        self.center_on(bounds.center().to_vec2());
     }
 
     /// Se o desenho inteiro, com os símbolos das pontas, está na área visível.
@@ -104,15 +125,16 @@ impl View {
         bounds(document).is_none_or(|bounds| {
             let bounds = bounds.expand(2.0);
             let corners = [bounds.min, bounds.max].map(|at| self.to_screen(at.to_vec2()));
-            corners.iter().all(|at| self.area.contains(*at))
+            corners.iter().all(|at| self.free().contains(*at))
         })
     }
 
     /// Traz um ponto para o centro, se ele não estiver visível.
     pub fn reveal(&mut self, at: Xy) {
-        let margin = (self.scale * 3.0).min(self.area.size().min_elem() / 4.0);
-        if !self.area.shrink(margin).contains(self.to_screen(vec(at))) {
-            self.center = vec(at);
+        let free = self.free();
+        let margin = (self.scale * 3.0).min(free.size().min_elem() / 4.0);
+        if !free.shrink(margin).contains(self.to_screen(vec(at))) {
+            self.center_on(vec(at));
         }
     }
 }

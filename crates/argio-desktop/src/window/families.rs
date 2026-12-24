@@ -20,12 +20,12 @@ pub(super) enum Section {
 impl Section {
     /// As abas da faixa.
     pub(super) const RIBBON: [Self; 6] = [
+        Self::Options,
         Self::Supply,
         Self::Protection,
         Self::Switching,
         Self::Components,
         Self::Sensors,
-        Self::Options,
     ];
     /// As que têm tipos do catálogo, que são também as seções da biblioteca.
     pub(super) const ALL: [Self; 5] =
@@ -56,7 +56,7 @@ impl Section {
                 Group::Surge,
             ],
             Self::Switching => {
-                &[Group::Contactors, Group::Switches, Group::Contacts, Group::Actuators]
+                &[Group::Actuators, Group::Contacts, Group::Contactors, Group::Switches]
             }
             Self::Components => &[Group::Motors, Group::Coils, Group::Signals, Group::Power],
             Self::Sensors => &[

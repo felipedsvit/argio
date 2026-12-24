@@ -266,7 +266,7 @@ impl Canvas {
             return self.place(document);
         }
         let pointer = ui.input(|input| input.pointer.latest_pos())?;
-        if !self.view.area().contains(pointer) {
+        if !self.view.free().contains(pointer) {
             return None;
         }
         let point = self.view.spot(pointer).snap();
@@ -291,9 +291,14 @@ impl Canvas {
         }
     }
 
+    /// O pé do desenho coberto pelo dock da linha de comando.
+    pub fn cover(&mut self, height: f32) {
+        self.view.cover(height);
+    }
+
     /// Se um ponto da tela está sobre o desenho.
     pub fn covers(&self, at: Pos2) -> bool {
-        self.view.area().contains(at)
+        self.view.free().contains(at)
     }
 
     /// Solta no desenho o tipo que está na mão, vindo da biblioteca. Fora do desenho, larga-o.
@@ -474,7 +479,9 @@ impl Canvas {
             self.keyed = false;
         }
         let Some(at) = at else { return Ok(()) };
-        if pressed && response.contains_pointer() {
+        // Na borda do dock, o `egui` entrega o clique também ao que está embaixo.
+        if pressed && response.contains_pointer() && ui.ctx().layer_id_at(at) == Some(ui.layer_id())
+        {
             response.request_focus();
             self.press(project, at, modifiers)?;
         }
@@ -1141,6 +1148,12 @@ impl Canvas {
     #[cfg(test)]
     pub fn area(&self) -> Rect {
         self.view.area()
+    }
+
+    /// A parte do desenho que o dock não cobre.
+    #[cfg(test)]
+    pub fn visible(&self) -> Rect {
+        self.view.free()
     }
 
     /// Posição na tela, para os testes.

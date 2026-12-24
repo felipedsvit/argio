@@ -1,7 +1,8 @@
 //! Abas de documento e encaminhamento de resultados para a origem.
 
 use super::Dialog;
-use super::{Next, Numbering, Renaming, Reply, Window};
+use super::console::Entry;
+use super::{Next, Numbering, Renaming, Window};
 use crate::canvas::Canvas;
 use crate::i18n::Texts;
 use argio_app::files::{Disk, Preferences};
@@ -30,13 +31,11 @@ pub(super) struct Parked<D> {
     canvas: Canvas,
     report: Option<(Version, Report)>,
     pub(super) refused: Vec<Problem>,
-    show_problems: bool,
     renaming: Option<Renaming>,
     numbering: Option<Numbering>,
     command: String,
-    reply: Option<Reply>,
     pub(super) status: Option<fn(Texts) -> &'static str>,
-    history: VecDeque<String>,
+    history: VecDeque<Entry>,
 }
 
 impl<D: Disk + Send + Sync + 'static> Parked<D> {
@@ -57,7 +56,7 @@ pub(super) struct Tabs<D> {
     pub(super) discard: BTreeMap<u64, Version>,
     pub(super) save_target: Option<u64>,
     pub(super) settings: Preferences,
-    pub(super) history: VecDeque<String>,
+    pub(super) history: VecDeque<Entry>,
 }
 
 impl<D> Default for Tabs<D> {
@@ -114,11 +113,9 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 canvas: Canvas::default(),
                 report: None,
                 refused: Vec::new(),
-                show_problems: false,
                 renaming: None,
                 numbering: None,
                 command: String::new(),
-                reply: None,
                 status: failure.map(|_| Texts::no_recovery as fn(Texts) -> _),
                 history: VecDeque::new(),
             },
@@ -150,11 +147,9 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         std::mem::swap(&mut self.canvas, &mut tab.canvas);
         std::mem::swap(&mut self.report, &mut tab.report);
         std::mem::swap(&mut self.refused, &mut tab.refused);
-        std::mem::swap(&mut self.show_problems, &mut tab.show_problems);
         std::mem::swap(&mut self.renaming, &mut tab.renaming);
         std::mem::swap(&mut self.numbering, &mut tab.numbering);
         std::mem::swap(&mut self.command, &mut tab.command);
-        std::mem::swap(&mut self.reply, &mut tab.reply);
         std::mem::swap(&mut self.status, &mut tab.status);
         std::mem::swap(&mut self.tabs.history, &mut tab.history);
         (self.canvas.layers, self.canvas.hide_grid, self.canvas.numbers, self.canvas.show_values) =
@@ -483,7 +478,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         } else {
             skin.sunken
         };
-        ui.painter().rect_filled(rect, 3, fill);
+        ui.painter().rect_filled(rect, 0, fill);
         let at = pos2(rect.left() + 12.0, rect.center().y - text.size().y / 2.0);
         ui.painter().galley(at, text, skin.text);
         if response.gained_focus() {

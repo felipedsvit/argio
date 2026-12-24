@@ -967,7 +967,7 @@ alimentação, mas poderia pô-lo sobre um vizinho.
 ## ADR-034 — Janela no estilo de um programa de CAD
 
 **Proposta** — A janela é refeita com a aparência do protótipo: barra de título própria, menus,
-faixa de componentes em cinco abas e uma de opções, abas de projeto, painel lateral, console e barra de estado.
+faixa de componentes em cinco abas e uma de opções, abas de projeto, painel lateral, linha de comando e barra de estado.
 Substitui, da [ADR-029](#adr-029--faixa-de-comandos-e-área-de-desenho), a faixa, os menus, o catálogo
 e as cores. O projeto, o formato, as ferramentas e a simulação não mudam.
 
@@ -976,10 +976,14 @@ e as cores. O projeto, o formato, as ferramentas e a simulação não mudam.
   informação, e não como botão, porque o esquema só usa coordenadas inteiras.
 - **Barra de título** — A janela abre sem a decoração do sistema. `window/title.rs` desenha a logo, o
   acesso rápido, o nome do projeto, a procura e os controles, e trata de mover e redimensionar.
+- **Linha de comando e histórico** — A linha de comando flutua, centrada no pé do desenho, que vai até
+  a barra de estado. Enquadrar e seguir o cursor não usam a parte coberta. As respostas, as recusas e
+  as pendências ficam na aba Histórico do painel lateral, que aparece sozinha ao iniciar a simulação,
+  ao responder um comando e ao recusar uma ação. As propriedades voltam ao parar a simulação e ao
+  escolher algo no desenho. O histórico mostra o mais novo primeiro, para o começo dispensar rolagem.
 - **Faixa gerada do catálogo** — `window/families.rs` põe cada tipo em um grupo pela chave, e um
   teste confere que todos têm lugar. Cada grupo mostra os tipos que couberem, com o desenho real do
-  símbolo, e os demais ficam no menu dele. Abaixo de 1000 × 640, cada grupo é só um menu, e o console
-  mostra só a linha.
+  símbolo, e os demais ficam no menu dele. Abaixo de 1000 × 640, cada grupo é só um menu.
 - **Aba de opções** — `window/options.rs` reúne as ações sobre o desenho (RF-51). Cada botão chama a
   mesma função do menu, do atalho ou da barra de estado, e nada existe só na aba, a não ser as
   ferramentas de mover, de ampliar uma área e de mover a vista. Elas são variantes de `Tool`, e a de
@@ -990,8 +994,8 @@ e as cores. O projeto, o formato, as ferramentas e a simulação não mudam.
   painel volta ao que mostrava. Um tipo também pode ser arrastado para o desenho.
 - **Área de desenho** — A bússola e os eixos ficam atrás do desenho. O centro da bússola enquadra o
   desenho, e ela some quando há algo no lugar, para não tapar nem roubar o clique.
-- **Cores** — O tema escuro usa o azul-carvão do protótipo, e o claro, tons equivalentes. O console é
-  claro nos dois. Onde a cor do protótipo não passa no contraste do PRD, vale o contraste.
+- **Cores** — O tema escuro usa o azul-carvão do protótipo, e o claro, tons equivalentes. A linha de
+  comando é clara nos dois. Onde a cor do protótipo não passa no contraste do PRD, vale o contraste.
 - **Ícones** — São desenhados em código, com a cor do tema. As máscaras da Microsoft saíram, e com
   elas o aviso de licença. A logo do pacote é a mesma da janela.
 

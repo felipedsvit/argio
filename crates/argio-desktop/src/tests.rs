@@ -5,6 +5,7 @@ mod contrast;
 mod disk;
 mod keyboard;
 mod languages;
+mod layout;
 mod log;
 mod options;
 mod print;
@@ -1407,7 +1408,6 @@ fn ca_35_component_dropped_over_another_should_return() {
     screen.drag(screen.symbol("K1"), free);
     assert_eq!((screen.find("K1").at.x(), screen.find("K1").at.y()), (4, 12));
     assert_straight(screen.document());
-    assert!(!screen.shows("Já há um componente neste lugar"));
 }
 
 #[test]

@@ -598,7 +598,7 @@ fn ca_40_requests_behind_a_dialog_should_have_no_effect() {
 #[test]
 fn panels_should_have_names() {
     let mut screen = Screen::seal();
-    screen.press("Pronto para simular");
+    screen.press("Nenhuma pendência.");
     let panels: Vec<_> =
         nodes(&screen).into_iter().filter(|node| node.role == Role::Pane).collect();
     let mut names: Vec<_> = panels.iter().map(|panel| panel.name.as_str()).collect();
@@ -608,10 +608,9 @@ fn panels_should_have_names() {
         "Barra de estado",
         "Barra de título",
         "Faixa de comandos",
+        "Histórico",
         "Linha de comando",
         "Menus",
-        "Pendências",
-        "Propriedades",
     ];
     assert_eq!(names, expected);
     let window = screen.harness.root().accesskit_node().label();

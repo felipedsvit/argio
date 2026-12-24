@@ -1,6 +1,7 @@
 //! Barra de título própria: a logo, o acesso rápido, o nome do projeto, a procura e os controles da
 //! janela. A barra do sistema fica desligada, então mover e redimensionar também são daqui.
 
+use super::console::Entry;
 use super::focus::Region;
 use super::reader::entitle;
 use super::widgets::{galley, icon_button};
@@ -142,7 +143,8 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         let open = !self.tabs.home;
         if icon_button(ui, Icon::Help, BUTTON, open, texts.list_commands()).clicked() {
             self.console_open = true;
-            self.reply = Some(super::Reply::Mistake(Mistake::Help));
+            self.record(Entry::Reply(super::Reply::Mistake(Mistake::Help)));
+            self.show_history();
         }
         let gear = icon_button(ui, Icon::Gear, BUTTON, true, texts.open_preferences());
         Popup::menu(&gear).show(|ui| self.preferences_menu(ui));

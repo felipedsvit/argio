@@ -1,5 +1,6 @@
 //! A barra de estado: onde está o ponteiro, o que está ligado, o que fazer em seguida e a escala.
 
+use super::library::Side;
 use super::reader::{announce, entitle};
 use super::widgets::{back, galley, icon_button};
 use super::{ADVANCE, Dialog, SECOND, Window, keys};
@@ -79,16 +80,18 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         // O esquema só usa coordenadas inteiras: o encaixe não se desliga, e por isso não é botão.
         mark(ui, texts.chip_snap(), texts.snap_always());
         let count = self.report.as_ref().map_or(0, |(_, report)| report.problems.len());
-        // Durante a simulação, não há o que estar pronto.
-        if running && count == 0 {
-            return;
-        }
         let text = match count {
-            0 => texts.ready().to_owned(),
+            0 => texts.no_problems().to_owned(),
             count => texts.problems(count),
         };
-        if toggle(ui, &text, self.show_problems, &text).clicked() {
-            self.show_problems = !self.show_problems;
+        let shown = self.sidebar_open && self.side == Side::History;
+        if toggle(ui, &text, shown, &text).clicked() {
+            if shown {
+                self.side = Side::Properties;
+            } else {
+                self.show_history();
+            }
+            ui.ctx().request_repaint();
         }
     }
 
@@ -107,10 +110,8 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 self.perform(&Action::Wait(SECOND));
             }
         }
-        if !self.console_has_hint(ui) {
-            let dim = skin(ui.visuals()).dim;
-            self.hint(ui, |text| text.color(dim));
-        }
+        let dim = skin(ui.visuals()).dim;
+        self.hint(ui, |text| text.color(dim));
         if matches!(
             self.updates.state(),
             UpdateState::Available(_) | UpdateState::Ready(_) | UpdateState::Manual { .. }
@@ -135,7 +136,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
     }
 
     /// O que fazer em seguida, com o dispositivo em uso.
-    pub(super) fn hint(&self, ui: &mut Ui, style: impl FnOnce(RichText) -> RichText) {
+    fn hint(&self, ui: &mut Ui, style: impl FnOnce(RichText) -> RichText) {
         let texts = self.texts;
         let running = self.project().simulation().is_some();
         let (pointer, keys) = match &self.canvas.tool {
@@ -152,7 +153,14 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             Tool::Select => (texts.hint_select(), texts.hint_select_keys()),
         };
         let keyed = self.canvas.is_keyed();
-        let hint = ui.label(style(RichText::new(if keyed { keys } else { pointer })));
+        let text = if keyed { keys } else { pointer };
+        // Uma dica que não cabe no resto da linha começa na seguinte, sem passar por cima de nada.
+        let size = eframe::egui::TextStyle::Body.resolve(ui.style()).size;
+        let width = galley(ui, text, size, skin(ui.visuals()).text, f32::INFINITY, 1).size().x;
+        if width > ui.available_size_before_wrap().x {
+            ui.end_row();
+        }
+        let hint = ui.label(style(RichText::new(text)));
         // Com uma ferramenta na mão, a dica diz o que fazer em seguida.
         if keyed && self.canvas.tool != Tool::Select {
             announce(&hint);

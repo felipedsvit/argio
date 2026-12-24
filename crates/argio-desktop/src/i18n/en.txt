@@ -352,13 +352,12 @@ snap_always = Grid snap active
 hidden_selection = The selected component is hidden
 grid_coordinates = Grid: {x}, {y}
 status_bar = Status bar
-problem_list = Problems
 
 # Barra de estado
-ready = Ready to simulate
 problems[one] = {count} problem
 problems[other] = {count} problems
 no_problems = Nothing to fix.
+history = History
 hint_insert = Click to insert. R rotates, Esc cancels.
 hint_wire_start = Click where the wire starts.
 hint_wire_end = Click where the wire ends. Esc cancels.

@@ -1,6 +1,7 @@
 //! Para onde vão as teclas: `F6` entre painéis, diálogos e a marca do que está em foco (RF-09).
 
 use super::Window;
+use super::console::Dock;
 use crate::canvas::{Canvas, accent};
 use argio_app::files::Disk;
 use eframe::egui::{
@@ -18,7 +19,6 @@ pub(super) enum Region {
     Start,
     Canvas,
     Side,
-    Problems,
     Command,
     Status,
 }
@@ -104,7 +104,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         }
         if let Some(response) = ui.ctx().read_response(id) {
             let painter = ui.ctx().layer_painter(LayerId::new(Order::Tooltip, Id::unique("foco")));
-            // O console é claro também no tema escuro.
+            // O dock é claro também no tema escuro.
             let console = self.regions.get(&Region::Command);
             let color = if console.is_some_and(|area| area.contains(response.rect.center())) {
                 crate::theme::CONSOLE_FOCUS
@@ -131,7 +131,10 @@ pub(super) fn picked(item: &Response) -> bool {
 fn widgets(context: &Context) -> Vec<(Id, Rect)> {
     context.viewport(|viewport| {
         let layers = viewport.prev_pass.widgets.layers();
-        let panels = layers.filter(|(layer, _)| layer.order == Order::Background);
+        // O dock da linha de comando é um painel, mas flutua sobre o desenho.
+        let dock = Id::unique(Dock);
+        let panels =
+            layers.filter(|(layer, _)| layer.order == Order::Background || layer.id == dock);
         let usable = panels.flat_map(|(_, widgets)| widgets);
         let usable = usable.filter(|widget| widget.enabled && widget.sense.is_focusable());
         // O que rolou para fora não conta: a posição dele pode cair sobre outro painel.

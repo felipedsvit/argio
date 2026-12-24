@@ -224,13 +224,13 @@ messages! {
         drawing open_state closed pressed released not_energized unlit sounding silent actuated at_rest blown intact switched_on switched_off detected undetected conducting not_conducting emitting not_emitting tripped
         symbol_heading iec_60617 status_draft status_review status_verified pending none_given
         unconnected a_junction a_wire nothing_here simulation_started simulation_stopped
-        menu_bar status_bar problem_list
+        menu_bar status_bar
         group_general group_time
         show_grid snap_always hidden_selection display_values show_values
         document_tabs start_page tab_limit open_in_other_tab recent_projects no_recent_projects
         theme_menu theme_dark theme_light
         variation_values_removed variation_wires_and_values_removed
-        ready no_problems
+        no_problems history
         hint_insert hint_wire_start hint_wire_end hint_join hint_press hint_select
         hint_insert_keys hint_wire_start_keys hint_wire_end_keys hint_join_keys hint_press_keys
         hint_select_keys

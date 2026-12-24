@@ -352,13 +352,12 @@ snap_always = Ajuste a cuadrícula activo
 hidden_selection = El componente seleccionado está oculto
 grid_coordinates = Cuadrícula: {x}, {y}
 status_bar = Barra de estado
-problem_list = Pendientes
 
 # Barra de estado
-ready = Listo para simular
 problems[one] = {count} pendiente
 problems[other] = {count} pendientes
 no_problems = Nada pendiente.
+history = Historial
 hint_insert = Haga clic para insertar. R gira, Esc cancela.
 hint_wire_start = Haga clic donde empieza el cable.
 hint_wire_end = Haga clic donde termina el cable. Esc cancela.

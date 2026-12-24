@@ -128,7 +128,7 @@ fn ca_92_zooms_should_only_change_the_view() {
     screen.click(corner.1);
     assert_eq!(tool(&screen), Tool::Select);
     assert!(scale(&screen) > fitted * 1.5, "{} e {fitted}", scale(&screen));
-    let middle = screen.harness.state().canvas().area().center();
+    let middle = screen.harness.state().canvas().visible().center();
     assert!(screen.symbol("K1").distance(middle) < 3.0);
     click(&mut screen, "Enquadrar o desenho");
 

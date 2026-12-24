@@ -76,9 +76,19 @@ pub(super) fn announce(label: &Response) {
 /// Dá um nome ao painel ou ao diálogo que contém a `Ui`. O `egui` só informa que ele existe.
 pub(super) fn entitle(ui: &Ui, name: &str) {
     let mut holders = ui.stack().iter();
-    let holder = holders.find(|found| found.is_panel_ui() || found.kind() == Some(UiKind::Modal));
+    // O dock da linha de comando é a única área solta que tem nome.
+    let holder = holders.find(|found| {
+        found.is_panel_ui() || matches!(found.kind(), Some(UiKind::Modal | UiKind::GenericArea))
+    });
     if let Some(holder) = holder {
-        ui.ctx().accesskit_node_builder(holder.unique_id, |node| node.set_label(name));
+        let loose = holder.kind() == Some(UiKind::GenericArea);
+        ui.ctx().accesskit_node_builder(holder.unique_id, |node| {
+            node.set_label(name);
+            // O `egui` não dá papel a uma área solta.
+            if loose {
+                node.set_role(Role::Pane);
+            }
+        });
     }
 }
 

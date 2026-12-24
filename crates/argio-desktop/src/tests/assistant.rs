@@ -136,7 +136,7 @@ fn ca_32_file_saved_by_an_assistant_should_open_and_run_in_the_window() {
 
     let path = screen.path("referencia.aio");
     screen.open(path);
-    assert!(!screen.pending() && screen.shows("Pronto para simular"));
+    assert!(!screen.pending() && screen.shows("Nenhuma pendência."));
     screen.press("Simular");
     let start = screen.symbol("S1");
     screen.down(start);
@@ -154,7 +154,7 @@ fn ca_36_assistant_should_build_and_operate_the_circuit_in_the_open_window() {
     assert!(screen.shows("Assistente conectado: claude-code"));
     outside.edit(&mut screen, &circuit()).unwrap();
     assert_eq!(screen.document().components().len(), 6);
-    assert!(screen.pending() && screen.shows("Pronto para simular"));
+    assert!(screen.pending() && screen.shows("Nenhuma pendência."));
     // O que foi desenhado está visível.
     for label in ["G1", "S1", "S0", "K1", "K1.1", "H1"] {
         assert!(screen.harness.state().canvas().area().contains(screen.symbol(label)), "{label}");

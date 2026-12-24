@@ -30,7 +30,7 @@ fn is_symbol_letter(text: &str, place: Rect) -> bool {
 }
 
 /// Tudo o que está escrito na tela, com o lugar de cada linha e o limite de onde ela aparece.
-fn written_texts(screen: &Screen) -> Vec<(String, Rect, Rect)> {
+pub(super) fn written_texts(screen: &Screen) -> Vec<(String, Rect, Rect)> {
     fn visit(shape: &Shape, clip: Rect, found: &mut Vec<(String, Rect, Rect)>) {
         if let Shape::Vec(shapes) = shape {
             shapes.iter().for_each(|shape| visit(shape, clip, found));
@@ -344,6 +344,8 @@ pub(super) fn tour(
     screen.settle();
     look(&mut screen, "impressão");
 
+    // Na menor janela, o dock pode cobrir o que antes estava à vista.
+    screen.press(texts.show_all());
     let coil = screen.symbol("K1");
     screen.click(coil);
     screen.key(Modifiers::NONE, Key::Delete);
@@ -387,12 +389,15 @@ fn whole_drawing_should_include_the_texts_beside_the_symbols() {
         choose(&mut screen, language.name());
         screen.press(screen.harness.state().texts().show_all());
         let area = screen.harness.state().canvas().area();
+        let visible = screen.harness.state().canvas().visible();
         let mut texts = written_texts(&screen);
         texts.retain(|(_, _, clip)| area.expand(1.0).contains_rect(*clip));
+        // O dock também escreve ali.
+        texts.retain(|(_, place, _)| place.bottom() <= visible.bottom());
         assert!(texts.len() > 7);
         for (text, place, _) in texts {
             // A folga é para a fonte do sistema, que pode ser mais larga do que a dos testes.
-            assert!(area.shrink(20.0).contains_rect(place), "{}: “{text}”", language.name());
+            assert!(visible.shrink(20.0).contains_rect(place), "{}: “{text}”", language.name());
         }
     }
 }

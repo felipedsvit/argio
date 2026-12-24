@@ -36,10 +36,11 @@ use argio_tools::live::Host;
 use argio_tools::{Code, Element, Problem, Report, check, problems};
 use argio_update::Updater;
 use assistant::Live;
+use console::{DOCK_COVERS, Entry};
 use eframe::egui::{
     Button, CentralPanel, ComboBox, Context, DragValue, Frame, Id, Key, KeyboardShortcut, Modal,
-    Modifiers, Panel, PointerButton, Pos2, Rect, Response, RichText, ScrollArea, Sense, TextEdit,
-    Ui, ViewportCommand, vec2,
+    Modifiers, PointerButton, Pos2, Rect, Response, RichText, ScrollArea, Sense, TextEdit, Ui,
+    ViewportCommand, vec2,
 };
 use families::Section;
 use focus::{Held, Region, picked};
@@ -151,12 +152,10 @@ pub struct Window<D = RealDisk> {
     report: Option<(Version, Report)>,
     /// O que encerrou a simulação ou recusou a última ação.
     refused: Vec<Problem>,
-    show_problems: bool,
     renaming: Option<Renaming>,
     numbering: Option<Numbering>,
     /// O que está escrito na linha de comando, e a resposta ao último comando.
     command: String,
-    reply: Option<Reply>,
     /// O último aviso. Guarda a mensagem, e não o texto, porque o idioma pode mudar.
     status: Option<fn(Texts) -> &'static str>,
     language: Choice,
@@ -228,11 +227,9 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             after_save: None,
             report: None,
             refused: vec![],
-            show_problems: false,
             renaming: None,
             numbering: None,
             command: String::new(),
-            reply: None,
             status: failure.map(|_| {
                 tracing::warn!(recovery_failed = true);
                 Texts::no_recovery as fn(Texts) -> _
@@ -324,9 +321,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         (self.report, self.renaming, self.status) = (None, None, None);
         self.numbering = None;
         self.command.clear();
-        self.reply = None;
         self.refused.clear();
-        self.show_problems = false;
         // Responder agora gravaria o projeto novo no lugar do que saiu.
         self.dialog = self.dialog.take().map(|dialog| match dialog {
             Dialog::Replace(path, reason) => Dialog::Failure(reason, Some(path)),
@@ -489,8 +484,19 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
 
     /// Executa uma ação e guarda a recusa para mostrar.
     fn perform(&mut self, action: &Action) {
+        let ran = self.project().simulation().is_some();
         let result = self.workspace.project_mut().perform(action).map(drop);
         self.after(result);
+        let runs = self.project().simulation().is_some();
+        if runs && !ran {
+            self.record(Entry::Started);
+            self.show_history();
+        } else if ran && !runs && matches!(action, Action::Stop) {
+            self.record(Entry::Stopped);
+            if self.side == Side::History {
+                self.side = Side::Properties;
+            }
+        }
     }
 
     fn after(&mut self, result: Result<(), ActionError>) {
@@ -511,7 +517,14 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         self.voice.say(list(lines.iter().map(String::as_str), " ", self.texts));
         let elements = self.refused.iter().flat_map(|problem| &problem.elements);
         let components = components(elements);
-        self.show_problems = true;
+        // O que a verificação já mostra não se repete no histórico.
+        let listed = self.report.as_ref().map(|(_, report)| report.problems.as_slice());
+        let news = self.refused.iter().filter(|found| !listed.unwrap_or_default().contains(found));
+        let news: Vec<_> = news.cloned().collect();
+        if !news.is_empty() {
+            self.record(Entry::Refused(news));
+        }
+        self.show_history();
         if !components.is_empty() {
             let document = self.project().editor().document().clone();
             self.canvas.point_out(document.document(), components);
@@ -664,21 +677,16 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         }
         let status = self.status_bar(ui);
         self.region(Region::Status, &status);
-        if self.console_open {
-            let console = self.console(ui);
-            self.region(Region::Command, &console);
-        }
         if self.sidebar_open {
             let side = self.side_panel(ui);
             self.region(Region::Side, &side);
         }
-        if self.show_problems {
-            // Uma altura que a pessoa mudasse só com o mouse ficaria fora do alcance do teclado.
-            let remaining = ui.available_height();
-            let height = (remaining / 3.0).clamp(60.0, 110.0).min(remaining * 0.55);
-            let problems = Panel::bottom("problemas").resizable(false).exact_size(height);
-            let problems = problems.show(ui, |ui| self.problem_list(ui)).response;
-            self.region(Region::Problems, &problems);
+        let covered = if self.console_open { DOCK_COVERS } else { 0.0 };
+        self.canvas.cover(covered);
+        // Antes do desenho, para o `Tab` passar por ele: o desenho fica com o `Tab` para si.
+        if self.console_open {
+            let dock = self.dock(ui, ui.available_rect_before_wrap());
+            self.region(Region::Command, &dock);
         }
         let canvas = CentralPanel::no_frame().show(ui, |ui| {
             let simulating = self.project().simulation().map(|found| found.number());
@@ -686,12 +694,26 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             let selection =
                 ui.input(|input| !input.events.is_empty()).then(|| self.canvas.selection.clone());
             let result = self.canvas.show(ui, self.workspace.project_mut(), self.texts);
+            let refused = result.is_some();
             if let Some(error) = result {
                 self.after(Err(error));
             } else if simulating.is_none() && self.report_is_old() {
                 self.refused.clear();
             }
-            if selection.is_some_and(|before| before != self.canvas.selection)
+            let chosen = selection.as_ref().is_some_and(|before| *before != self.canvas.selection);
+            // Quem escolhe ou clica em algo no desenho quer ver as propriedades dele.
+            let clicked = ui.input(|input| input.pointer.primary_pressed())
+                && ui.ctx().read_response(Canvas::id()).is_some_and(|it| it.contains_pointer());
+            if (chosen || clicked)
+                && !refused
+                && simulating.is_none()
+                && self.side == Side::History
+                && self.canvas.selection != Selection::default()
+            {
+                self.side = Side::Properties;
+                ui.request_repaint();
+            }
+            if chosen
                 || version != self.project().version()
                 || simulating != self.project().simulation().map(|found| found.number())
             {
@@ -773,7 +795,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         }
     }
 
-    /// Uma janela pequena mostra a faixa só com menus e o console só com a linha.
+    /// Uma janela pequena mostra a faixa só com menus.
     fn is_compact(&self, ui: &Ui) -> bool {
         let size = ui.ctx().content_rect().size();
         size.x < 1000.0 || size.y < 640.0
@@ -804,32 +826,6 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         if all {
             self.canvas.fit();
         }
-    }
-
-    fn problem_list(&mut self, ui: &mut Ui) {
-        entitle(ui, self.texts.problem_list());
-        let (problems, warnings) = self
-            .report
-            .as_ref()
-            .map(|(_, report)| (report.problems.clone(), report.warnings.clone()))
-            .unwrap_or_default();
-        // Uma recusa ao iniciar repete o que a verificação já mostra.
-        let refused = self.refused.iter().filter(|problem| !problems.contains(problem));
-        let all: Vec<_> = refused.chain(&problems).chain(&warnings).cloned().collect();
-        let area = ScrollArea::vertical().min_scrolled_height(24.0).auto_shrink(false);
-        area.show(ui, |ui| {
-            if all.is_empty() {
-                ui.label(self.texts.no_problems());
-            }
-            for problem in all {
-                let response = ui.selectable_label(false, line(&problem, self.texts));
-                follow_focus(&response);
-                if response.clicked() {
-                    let document = self.project().editor().document().clone();
-                    self.canvas.point_out(document.document(), components(&problem.elements));
-                }
-            }
-        });
     }
 
     /// O mesmo símbolo acompanha a família na faixa e o tipo no catálogo.
@@ -1491,6 +1487,11 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
 
     pub fn is_idle(&self) -> bool {
         self.tabs_idle() && !self.updates.saving()
+    }
+
+    /// Onde estão a barra de estado e a linha de comando.
+    pub fn status_and_command(&self) -> (Rect, Option<Rect>) {
+        (self.regions[&Region::Status], self.regions.get(&Region::Command).copied())
     }
 
     pub fn is_running(&self) -> bool {

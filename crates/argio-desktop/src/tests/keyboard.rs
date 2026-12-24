@@ -447,7 +447,9 @@ fn f6_and_tab_should_reach_everything_and_come_back() {
     keys.select("K1.1");
     keys.key(Key::F5);
     keys.with(Modifiers::SHIFT, Key::F5);
-    keys.reach("Pronto para simular");
+    // O aviso abre o histórico, e outra vez volta às propriedades.
+    keys.reach("Nenhuma pendência.");
+    keys.key(Key::Enter);
     keys.key(Key::Enter);
     keys.reach_canvas();
 
@@ -470,7 +472,7 @@ fn f6_and_tab_should_reach_everything_and_come_back() {
         "Mostrar grade",
         "Novo (Ctrl+N)",
         "Arquivo",
-        "Alimentação e ligações",
+        "Opções",
         "Início",
     ];
     assert_eq!(forward, panels);
@@ -508,6 +510,7 @@ fn f6_and_tab_should_reach_everything_and_come_back() {
         "Minimizar",
         "Propriedades",
         "Biblioteca",
+        "Histórico",
         "Minimizar o console",
         "Ampliar",
         "Enquadrar o desenho",
@@ -518,7 +521,7 @@ fn f6_and_tab_should_reach_everything_and_come_back() {
         "Bobina",
         "Girar",
         "Remover",
-        "Pronto para simular",
+        "Nenhuma pendência.",
     ] {
         assert!(seen.iter().any(|name| name == command), "{command}: {seen:?}");
     }
@@ -726,7 +729,7 @@ fn buttons_should_be_chosen_with_the_keyboard_during_the_simulation() {
         "Mostrar grade",
         "Novo (Ctrl+N)",
         "Arquivo",
-        "Alimentação e ligações",
+        "Opções",
         "Início",
     ];
     assert_eq!(seen, panels);
@@ -771,8 +774,6 @@ fn every_command_should_be_reachable_at_200_percent_in_every_language() {
             texts.coil().to_owned(),
             texts.rotate().to_owned(),
             texts.remove().to_owned(),
-            problem("K1.1"),
-            problem("K1.2"),
         ];
         let sections = [
             texts.section_supply(),
@@ -786,20 +787,28 @@ fn every_command_should_be_reachable_at_200_percent_in_every_language() {
         let groups = [texts.group_ac(), texts.group_dc(), texts.group_conductors()];
         wanted.extend(groups.map(str::to_owned));
 
-        keys.ribbon(texts.menu_file());
-        let mut seen = vec![];
-        for _ in 0..250 {
-            let ring = focus_ring(&keys.0).unwrap();
-            assert!(ring.height() > 15.0, "{}: {} em {ring:?}", language.name(), keys.focused());
-            seen.push(keys.focused());
-            if wanted.iter().all(|command| seen.contains(command)) {
-                break;
+        let walk = |keys: &mut Keyboard, wanted: Vec<String>| {
+            keys.ribbon(texts.menu_file());
+            let mut seen = vec![];
+            for _ in 0..250 {
+                let ring = focus_ring(&keys.0).unwrap();
+                let at = keys.focused();
+                assert!(ring.height() > 15.0, "{}: {at} em {ring:?}", language.name());
+                seen.push(at);
+                if wanted.iter().all(|command| seen.contains(command)) {
+                    break;
+                }
+                keys.key(Key::Tab);
             }
-            keys.key(Key::Tab);
-        }
-        for command in wanted {
-            assert!(seen.contains(&command), "{}: {command} em {seen:?}", language.name());
-        }
+            for command in wanted {
+                assert!(seen.contains(&command), "{}: {command} em {seen:?}", language.name());
+            }
+        };
+        walk(&mut keys, wanted);
+        // As pendências ficam no histórico, que o aviso da barra de estado abre.
+        keys.reach(&texts.problems(2));
+        keys.key(Key::Enter);
+        walk(&mut keys, vec![problem("K1.1"), problem("K1.2")]);
 
         for (menu, item) in [
             (texts.menu_file(), texts.save_as()),

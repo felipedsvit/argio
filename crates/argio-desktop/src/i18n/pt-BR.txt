@@ -352,13 +352,12 @@ snap_always = Encaixe em grade ativo
 hidden_selection = O componente selecionado está oculto
 grid_coordinates = Grade: {x}, {y}
 status_bar = Barra de estado
-problem_list = Pendências
 
 # Barra de estado
-ready = Pronto para simular
 problems[one] = {count} pendência
 problems[other] = {count} pendências
 no_problems = Nenhuma pendência.
+history = Histórico
 hint_insert = Clique para inserir. R gira, Esc cancela.
 hint_wire_start = Clique onde o fio começa.
 hint_wire_end = Clique no destino do fio. Esc cancela.

@@ -1,4 +1,5 @@
-//! O painel lateral: as propriedades do que está selecionado e a biblioteca de tipos, com a procura.
+//! O painel lateral: as propriedades do que está selecionado, a biblioteca de tipos, com a procura, e
+//! o histórico, que está em `console.rs`.
 
 use super::families::{Group, Section, short_name, types_in};
 use super::reader::entitle;
@@ -20,6 +21,7 @@ use eframe::egui::{
 pub(super) enum Side {
     Properties,
     Library,
+    History,
 }
 
 /// Um tipo na biblioteca.
@@ -85,14 +87,17 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             .frame(theme::frame(fill, if compact { 4 } else { 8 }))
             .show(ui, |ui| {
                 let texts = self.texts;
-                let tabs =
-                    [(Side::Properties, texts.properties()), (Side::Library, texts.library())];
+                let tabs = [
+                    (Side::Properties, texts.properties()),
+                    (Side::Library, texts.library()),
+                    (Side::History, texts.history()),
+                ];
                 for (side, name) in tabs {
                     if self.side == side {
                         entitle(ui, name);
                     }
                 }
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     for (side, name) in tabs {
                         if ui.selectable_label(self.side == side, name).clicked() {
                             (self.side, self.lent) = (side, None);
@@ -110,6 +115,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                             .show(ui, |ui| self.properties(ui));
                     }
                     Side::Library => self.library(ui),
+                    Side::History => self.history(ui),
                 }
             })
             .response

@@ -81,7 +81,7 @@ impl Canvas {
 
     /// Liga o cursor no centro do que está visível.
     fn show_cursor(&mut self) {
-        let center = self.view.spot(self.view.area().center()).snap();
+        let center = self.view.spot(self.view.free().center()).snap();
         self.cursor = Some((center.x(), center.y()));
     }
 
