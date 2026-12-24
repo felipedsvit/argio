@@ -35,4 +35,6 @@ Veja [SECURITY.md](SECURITY.md).
 
 ## Licença
 
-Copyright © 2026. Todos os direitos reservados. O uso do aplicativo segue o [aviso](LICENSES/AVISOS.md), ainda em minuta. Componentes e fontes de terceiros seguem as próprias licenças; a fonte Inter, em `fonts/layout/Inter`, usa a [SIL Open Font License 1.1](fonts/layout/Inter/LICENSE.txt).
+Copyright © 2026 felipedsvit. Software livre sob a [GNU AGPL versão 3](LICENSE) (`AGPL-3.0-only`). Os avisos de segurança elétrica e de privacidade estão em [LICENSES/AVISOS.md](LICENSES/AVISOS.md).
+
+Componentes e fontes de terceiros seguem as próprias licenças. As fontes [Inter](fonts/layout/Inter/LICENSE.txt) (tela) e [Tinos](fonts/impressao/Tinos/OFL.txt) (impressão) usam a SIL Open Font License 1.1.

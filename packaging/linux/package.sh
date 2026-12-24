@@ -40,6 +40,7 @@ install -D -m 644 packaging/argio.png "$share/icons/hicolor/256x256/apps/argio.p
 # Fora de usr/share/doc, que instalações enxutas do Ubuntu descartam.
 licences=$share/licenses/argio
 install -D -m 644 LICENSES/AVISOS.md "$licences/AVISOS.md"
+install -D -m 644 LICENSE "$licences/LICENSE"
 cargo about generate --frozen --fail --workspace --target "$target" \
     --config packaging/about.toml --output-file "$licences/LICENCAS-DE-TERCEIROS.txt" \
     packaging/about.hbs
