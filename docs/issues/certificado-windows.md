@@ -31,7 +31,7 @@ Preços consultados em 16/12/2026, em dólares e sem impostos. Confirmar no site
 - **Chave em hardware** — Certificados OV exigem, desde junho de 2023, chave em token ou módulo de segurança (HSM). Um token USB não funciona nas máquinas do GitHub Actions: seria preciso assinar no computador de quem aprova a entrega ou contratar um HSM em nuvem, cobrado à parte por alguns fornecedores.
 - **Validade** — Certificados emitidos desde 01/03/2026 valem no máximo 460 dias. Usar carimbo de tempo ao assinar, para que a assinatura continue válida depois do vencimento.
 - **Microsoft Store** — Só dispensa certificado no formato MSIX, que não está entre as entregas do PRD. Um `.msi` enviado à loja precisa vir assinado.
-- **SignPath** — Não se aplica enquanto o projeto for proprietário, como supõe o [aviso](../../LICENSES/AVISOS.md).
+- **SignPath** — Oferece assinatura a projetos de código aberto. O ArgIO usa a AGPL-3.0; conferir os critérios de elegibilidade antes de pedir.
 
 ## Recomendação inicial
 
@@ -44,7 +44,7 @@ Preços consultados em 16/12/2026, em dólares e sem impostos. Confirmar no site
 
 - [ ] Quem assina: pessoa física ou organização?
 - [ ] Em que país está registrada?
-- [ ] O projeto continuará proprietário?
+- [x] O projeto é de código aberto (AGPL-3.0-only).
 - [ ] MSIX pela Microsoft Store interessa como entrega adicional?
 - [ ] Quando será a primeira entrega pública para Windows?
 

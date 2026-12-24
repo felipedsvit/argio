@@ -3,7 +3,7 @@ Name: argio
 Version: %{app_version}
 Release: 1
 Summary: Editor e simulador de esquemas elétricos de comando
-License: LicenseRef-ArgIO-aviso
+License: AGPL-3.0-only
 
 # Abertas pelo nome durante a execução, e por isso invisíveis a quem só lê o executável.
 Requires: libEGL.so.1()(64bit)
