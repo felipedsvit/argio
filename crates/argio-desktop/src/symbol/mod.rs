@@ -124,7 +124,9 @@ fn shape(pen: &Pen<'_>, definition: &Definition, state: State, active: Color32) 
         ElectricalRole::ResistorBank { .. } => resistors(pen, state.parts, active),
         ElectricalRole::Mains { pins } if pins.iter().all(|pin| pin.at.1 < 0) => earth(pen),
         ElectricalRole::Mains { pins } => mains(pen, pins),
-        ElectricalRole::Motor { pins, kind } => motor(pen, pins, kind, state.motion, active),
+        ElectricalRole::Motor { pins, kind } => {
+            motor(pen, pins, kind, (state.motion, state.turn), active)
+        }
         ElectricalRole::Coil { .. } => coil(pen, state.active, active),
         ElectricalRole::Latch { .. } => latch(pen, state.latched, active),
         ElectricalRole::Impulse { .. } => impulse(pen, state.latched, active),

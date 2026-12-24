@@ -194,6 +194,7 @@ impl<'a> Running<'a> {
                 latched: self.latched.contains(id),
                 count: self.counts.get(id).copied().unwrap_or(0),
                 motion: self.motions.get(id).copied().unwrap_or(Motion::STOPPED),
+                turn: 0,
                 parts: self.parts.get(id).copied().unwrap_or(0),
             },
         }
@@ -951,7 +952,13 @@ impl Canvas {
             if !visible.contains(center) || self.layers.hides_component(component) {
                 continue;
             }
-            let state = running.state(id, component);
+            let mut state = running.state(id, component);
+            // Só um motor girando à vista pede outros quadros. O de passo para onde o pulso o
+            // deixou.
+            if state.motion.spin != Spin::Stopped && state.motion.steps.is_none() {
+                state.turn = ring_turn(painter.ctx().input(|input| input.time));
+                painter.ctx().request_repaint_after(FRAME);
+            }
             let frame = |color, width| {
                 let body = view::body(component);
                 let [min, max] = [body.min, body.max].map(|at| self.view.to_screen(at.to_vec2()));
@@ -1161,6 +1168,20 @@ impl Canvas {
     pub fn screen(&self, at: Xy) -> Pos2 {
         self.view.to_screen(vec(at))
     }
+}
+
+/// Intervalo entre os quadros da animação de um motor.
+const FRAME: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// Quanto o anel de um motor rodou no instante `time`, em segundos: meia volta por segundo. As duas
+/// setas são iguais, então 180 graus fecham o ciclo.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "o resto da divisão fica entre 0 e 180"
+)]
+fn ring_turn(time: f64) -> u16 {
+    (time * 180.0).rem_euclid(180.0) as u16
 }
 
 /// Texto abaixo do rótulo, e se ele aponta um problema.

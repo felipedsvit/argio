@@ -23,6 +23,8 @@ pub struct State {
     pub count: u32,
     /// Como o motor está. Parado fora da simulação.
     pub motion: Motion,
+    /// Quanto o anel de um motor girando já rodou, em graus, de 0 a 179. Só a tela o muda.
+    pub turn: u16,
     /// Os elementos de um banco de resistores que conduzem, um bit por elemento.
     pub parts: u8,
 }
@@ -42,6 +44,7 @@ impl State {
             latched: false,
             count: 0,
             motion: Motion::STOPPED,
+            turn: 0,
             parts: 0,
         }
     }
@@ -49,17 +52,21 @@ impl State {
     /// Todas as combinações, para medir o espaço que um símbolo pode ocupar.
     pub(super) fn every() -> impl Iterator<Item = Self> {
         let turning = |spin| Motion { spin, ..Motion::STOPPED };
+        let spins = [Spin::Stopped, Spin::Right, Spin::Left, Spin::On];
         (0..16u8).flat_map(move |bits| {
-            [Spin::Stopped, Spin::Right, Spin::Left].map(|spin| Self {
-                closed: bits & 1 != 0,
-                active: bits & 2 != 0,
-                pressed: bits & 4 != 0,
-                locked: bits & 8 != 0,
-                tripped: false,
-                latched: false,
-                count: 0,
-                motion: turning(spin),
-                parts: bits & 7,
+            spins.into_iter().flat_map(move |spin| {
+                [0u16, 45, 90, 135].map(|turn| Self {
+                    closed: bits & 1 != 0,
+                    active: bits & 2 != 0,
+                    pressed: bits & 4 != 0,
+                    locked: bits & 8 != 0,
+                    tripped: false,
+                    latched: false,
+                    count: 0,
+                    motion: turning(spin),
+                    turn,
+                    parts: bits & 7,
+                })
             })
         })
     }

@@ -3178,3 +3178,22 @@ fn ca_93_earth_should_be_the_protective_conductor_and_blocks_should_rectify() {
     );
     assert_eq!(started(&rectified), "h1 t1");
 }
+
+#[test]
+fn ca_93_emergency_stop_should_stay_pressed_until_clicked_again() {
+    let circuit = schematic(
+        &[SOURCE, ("s0", "button.emergency.nc", ""), ("h1", LAMP, "")],
+        &["v.+ s0.1", "s0.2 h1.X1", "h1.X2 v.-"],
+    );
+    let click = [press("s0", Origin::Pointer), release("s0", Origin::Pointer)];
+    let mut project = perform(&circuit, &[]);
+    for expected in ["", "h1"] {
+        for action in &click {
+            project.perform(action).unwrap();
+        }
+        assert_eq!(lit(&project), expected);
+        // Perder o foco não destrava.
+        project.perform(&Action::ReleaseUnlocked).unwrap();
+        assert_eq!(lit(&project), expected);
+    }
+}

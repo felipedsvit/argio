@@ -49,6 +49,7 @@ Os registros abaixo propõem uma arquitetura para essa primeira versão. O repos
 | [035](#adr-035--conversores-partida-eletrônica-e-diodo) | Conversores, partida eletrônica e diodo | Proposta |
 | [036](#adr-036--folha-em-pdf-e-impressão) | Folha em PDF e impressão | Proposta |
 | [037](#adr-037--comando-sinalização-e-sensores-complementares) | Comando, sinalização e sensores complementares | Proposta |
+| [038](#adr-038--animação-do-motor) | Animação do motor | Proposta |
 
 Uma ADR aceita não muda de conteúdo: uma nova a substitui e as duas passam a se referenciar. Correções de texto são permitidas.
 
@@ -1116,3 +1117,19 @@ maior parte reusa um papel que já existia; o formato passa à versão 23, só c
 
 **Verificação** — [CA-93](PRD.md#cenários-de-aceite), em `argio-app/tests/acceptance.rs`, e o
 desenho, nas regras de `argio-desktop/src/symbol/tests.rs`.
+
+## ADR-038 — Animação do motor
+
+**Proposta** — Na simulação, um motor girando é desenhado com um anel de duas setas que dá meia
+volta por segundo, no sentido do motor. O anel substitui a seta parada.
+
+- **Quadros** — Só um motor girando e à vista pede o próximo quadro, a cada 50 ms. Parado, fora da
+  simulação, fora da tela ou em camada oculta, a janela volta a esperar a pessoa.
+- **Sem sentido** — Um motor que só se sabe que gira roda o anel no horário, sem pontas.
+- **Motor de passo** — Para onde o pulso o deixou, então o anel fica parado.
+- **Ligação** — `Y` ou `Δ` são traços no lugar da alimentação, para se ler sem aproximar.
+- **Fora do desenho** — A folha em PDF, a lista de componentes e a edição continuam com o motor em
+  repouso. O leitor de tela já dizia o sentido e a ligação, e não muda.
+
+**Verificação** — [CA-94](PRD.md#cenários-de-aceite), em `argio-desktop/src/tests.rs`, e o sentido
+do anel, em `argio-desktop/src/symbol/motors.rs`.

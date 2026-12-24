@@ -698,6 +698,22 @@ fn circuit_with(kind: &str) -> Screen {
 }
 
 #[test]
+fn ca_94_only_a_turning_motor_should_ask_for_new_frames() {
+    let mut screen = Screen::motors();
+    let waiting = |screen: &Screen| {
+        let output = screen.harness.output();
+        output.viewport_output[&eframe::egui::ViewportId::ROOT].repaint_delay
+    };
+    let animation = std::time::Duration::from_millis(50);
+    assert!(waiting(&screen) > animation, "{:?}", waiting(&screen));
+    // Na partida, o motor monofásico M3 já gira.
+    screen.press("Simular");
+    assert!(waiting(&screen) <= animation, "{:?}", waiting(&screen));
+    screen.press("Parar");
+    assert!(waiting(&screen) > animation, "{:?}", waiting(&screen));
+}
+
+#[test]
 fn ca_51_switch_should_stay_after_the_pointer_is_released() {
     let mut screen = switch_circuit();
     screen.press("Simular");
