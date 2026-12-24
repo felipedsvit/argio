@@ -1,6 +1,6 @@
 //! O que o PDF precisa saber de uma fonte TrueType: o número e a largura de cada letra.
 //!
-//! A fonte é a que vem com o `egui`. Mesmo assim, toda leitura confere o tamanho do arquivo.
+//! A fonte é a Tinos, embutida no programa. Mesmo assim, toda leitura confere o tamanho do arquivo.
 
 /// Uma fonte TrueType aberta.
 pub(super) struct Face<'a> {

@@ -2,8 +2,9 @@
 //! (ADR-036).
 //!
 //! Recebe as mesmas formas que a tela desenharia, então a folha não tem um segundo desenho para
-//! manter. O arquivo é montado à mão, porque usa uma parte pequena do formato, e a fonte da tela vai
-//! dentro dele, para que qualquer letra saia igual em qualquer leitor.
+//! manter. O arquivo é montado à mão, porque usa uma parte pequena do formato, e a fonte Tinos vai
+//! dentro dele, para que qualquer letra saia igual em qualquer leitor. A folha segue o desenho
+//! técnico: moldura com zonas, letras na horizontal e números na vertical, e o carimbo embaixo.
 
 mod font;
 
@@ -20,15 +21,44 @@ const SHEETS: [(&str, f32, f32); 2] = [("A4", 297.0, 210.0), ("A3", 420.0, 297.0
 /// Margens em milímetros. A da esquerda é maior, para arquivar.
 const BINDING: f32 = 20.0;
 const MARGIN: f32 = 10.0;
-/// Altura da legenda e folga do desenho até a moldura, em milímetros.
-const TITLE: f32 = 12.0;
-const GAP: f32 = 5.0;
+/// Largura da faixa das zonas, altura do carimbo, altura da linha da nota e folga do desenho, em
+/// milímetros.
+const BAND: f32 = 5.0;
+const TITLE: f32 = 24.0;
+const NOTE: f32 = 4.0;
+const GAP: f32 = 4.0;
+/// Zonas: colunas com letras e linhas com números.
+const COLUMNS: [&str; 8] = ["A", "B", "C", "D", "E", "F", "G", "H"];
+const ROWS: [&str; 6] = ["1", "2", "3", "4", "5", "6"];
 /// Largura de uma unidade de grade no papel, em milímetros: a maior, para um desenho pequeno não
 /// virar cartaz, e a menor em que os textos ainda se leem em A4.
 const LARGEST: f32 = 5.0;
 const SMALLEST: f32 = 2.5;
-/// Tamanho dos textos da legenda, em pontos.
-const TEXT: f32 = 10.0;
+/// Tamanho dos textos do carimbo, em pontos: o nome do campo, o valor, o título e as zonas.
+const LABEL: f32 = 6.5;
+const VALUE: f32 = 11.0;
+const HEADING: f32 = 15.0;
+const ZONE: f32 = 8.0;
+/// A letra da folha, com as medidas da Times New Roman (licença OFL, em `fonts/impressao`).
+const FONT: &[u8] = include_bytes!("../../../fonts/impressao/Tinos/Tinos-Regular.ttf");
+
+/// O que vai em uma célula do carimbo.
+pub enum Value {
+    /// Um texto pronto. Vazio deixa a célula para preencher à mão.
+    Text(String),
+    /// O formato do papel, que só se sabe ao montar a folha.
+    Paper,
+}
+
+/// Uma célula do carimbo.
+pub struct Cell {
+    pub label: String,
+    pub value: Value,
+    /// Parte da largura da linha que a célula ocupa.
+    pub share: f32,
+    /// Se o valor sai maior, como o título.
+    pub heading: bool,
+}
 
 /// O que a folha mostra.
 pub struct Sheet<'a> {
@@ -38,23 +68,31 @@ pub struct Sheet<'a> {
     pub bounds: Rect,
     /// Quanto uma unidade de grade mede nessa escala.
     pub unit: f32,
-    /// O nome do projeto.
+    /// O título do arquivo PDF.
     pub name: &'a str,
-    /// O resto da legenda, depois do formato do papel, da esquerda para a direita.
-    pub notes: &'a [String],
+    /// As linhas do carimbo, de cima para baixo.
+    pub rows: &'a [Vec<Cell>],
+    /// Um aviso acima do carimbo.
+    pub note: Option<&'a str>,
+}
+
+/// O retângulo de dentro da faixa das zonas, em pontos.
+fn inside(width: f32, height: f32) -> Rect {
+    Rect::from_min_max(
+        pos2(BINDING + BAND, MARGIN + BAND) * MM,
+        pos2(width - MARGIN - BAND, height - MARGIN - BAND) * MM,
+    )
 }
 
 impl Sheet<'_> {
-    /// O arquivo pronto. `None` se a fonte da tela não puder ser usada.
+    /// O arquivo pronto. `None` se a fonte não puder ser usada.
     pub fn pdf(&self) -> Option<Vec<u8>> {
-        let definitions = eframe::egui::FontDefinitions::default();
-        let family = definitions.families.get(&eframe::egui::FontFamily::Proportional)?;
-        let data = definitions.font_data.get(family.first()?)?;
-        let face = Face::parse((*data.font).as_ref())?;
+        let face = Face::parse(FONT)?;
         let room = |(_, width, height): (&str, f32, f32)| {
+            let inner = inside(width, height);
             Rect::from_min_max(
-                pos2(BINDING + GAP, MARGIN + GAP) * MM,
-                pos2(width - MARGIN - GAP, height - MARGIN - TITLE - GAP) * MM,
+                inner.min + eframe::egui::Vec2::splat(GAP * MM),
+                inner.max - eframe::egui::vec2(GAP, TITLE + NOTE + GAP) * MM,
             )
         };
         let scale = |sheet: (&str, f32, f32)| {
@@ -69,7 +107,7 @@ impl Sheet<'_> {
         let mut page = Page { face: &face, used: BTreeMap::new(), out: String::new() };
         // O eixo vertical do PDF sobe, e o da tela desce.
         page.op(format_args!("1 0 0 -1 0 {height:.2} cm 1 j"));
-        self.frame(&mut page, paper, width, height);
+        self.frame(&mut page, paper, sheet.1, sheet.2);
         let (scale, center) = (scale(sheet), room(sheet).center());
         let origin = center - self.bounds.center().to_vec2() * scale;
         page.op(format_args!("q {scale:.5} 0 0 {scale:.5} {:.2} {:.2} cm", origin.x, origin.y));
@@ -80,44 +118,67 @@ impl Sheet<'_> {
         Some(write(&face, &page.used, &page.out, (width, height), self.name))
     }
 
-    /// A moldura e a legenda, embaixo.
+    /// A moldura, as zonas e o carimbo.
     fn frame(&self, page: &mut Page<'_>, paper: &str, width: f32, height: f32) {
-        let stroke = |width| Stroke::new(width, Color32::BLACK);
-        let (left, right) = (BINDING * MM, width - MARGIN * MM);
-        let (top, bottom) = (MARGIN * MM, height - MARGIN * MM);
-        let title = bottom - TITLE * MM;
-        let corners = [(left, top), (right, top), (right, bottom), (left, bottom)];
-        page.path(&corners.map(|(x, y)| pos2(x, y)), true, Color32::TRANSPARENT, stroke(1.4));
-        page.path(
-            &[pos2(left, title), pos2(right, title)],
-            false,
-            Color32::TRANSPARENT,
-            stroke(0.7),
-        );
-        let base = (title + bottom + TEXT * 0.7) / 2.0;
-        // Da direita para a esquerda, e o nome fica com o que sobrar.
-        let mut edge = right;
-        let notes = self.notes.iter().map(String::as_str).rev().chain([paper]);
-        for note in notes {
-            let size = page.face.width(note) * TEXT;
-            page.text(pos2(edge - size - 3.0 * MM, base), TEXT, Color32::BLACK, note);
-            edge -= size + 6.0 * MM;
-            page.path(
-                &[pos2(edge, title), pos2(edge, bottom)],
-                false,
-                Color32::TRANSPARENT,
-                stroke(0.7),
-            );
+        let inner = inside(width, height);
+        let outer = inner.expand(BAND * MM);
+        page.rectangle(outer, 0.7);
+        page.rectangle(inner, 1.6);
+        zones(page, outer, inner);
+        let top = inner.bottom() - TITLE * MM;
+        page.line(pos2(inner.left(), top), pos2(inner.right(), top), 1.6);
+        if let Some(note) = self.note {
+            page.text(pos2(inner.left() + 2.0 * MM, top - 1.5 * MM), LABEL, Color32::BLACK, note);
         }
-        let room = (edge - left) / TEXT - 6.0 * MM / TEXT;
-        let mut name = self.name.to_owned();
-        while page.face.width(&name) > room {
-            // Tira a letra antes das reticências, até caber.
-            let kept: Vec<char> = name.trim_end_matches('…').chars().collect();
-            let Some((_, kept)) = kept.split_last() else { break };
-            name = kept.iter().chain(['…'].iter()).collect();
+        let row_height = TITLE * MM / self.rows.len().max(1) as f32;
+        let mut y = top;
+        for row in self.rows {
+            if y > top {
+                page.line(pos2(inner.left(), y), pos2(inner.right(), y), 0.7);
+            }
+            let mut x = inner.left();
+            for cell in row {
+                let right = x + cell.share * inner.width();
+                if right < inner.right() - 0.5 {
+                    page.line(pos2(right, y), pos2(right, y + row_height), 0.7);
+                }
+                let left = x + 1.5 * MM;
+                page.text(pos2(left, y + 3.0 * MM), LABEL, Color32::from_gray(90), &cell.label);
+                let value = match &cell.value {
+                    Value::Text(text) => text,
+                    Value::Paper => paper,
+                };
+                let size = if cell.heading { HEADING } else { VALUE };
+                let value = page.shorten(value, (right - left - 1.5 * MM) / size);
+                page.text(pos2(left, y + row_height - 2.5 * MM), size, Color32::BLACK, &value);
+                x = right;
+            }
+            y += row_height;
         }
-        page.text(pos2(left + 3.0 * MM, base), TEXT, Color32::BLACK, &name);
+    }
+}
+
+/// As divisões e os nomes das zonas na faixa entre as duas molduras.
+fn zones(page: &mut Page<'_>, outer: Rect, inner: Rect) {
+    let column = inner.width() / COLUMNS.len() as f32;
+    for (index, name) in COLUMNS.iter().enumerate() {
+        let left = inner.left() + column * index as f32;
+        for (from, to) in [(outer.top(), inner.top()), (inner.bottom(), outer.bottom())] {
+            if index > 0 {
+                page.line(pos2(left, from), pos2(left, to), 0.7);
+            }
+            page.centered(pos2(left + column / 2.0, (from + to) / 2.0), name);
+        }
+    }
+    let row = inner.height() / ROWS.len() as f32;
+    for (index, name) in ROWS.iter().enumerate() {
+        let top = inner.top() + row * index as f32;
+        for (from, to) in [(outer.left(), inner.left()), (inner.right(), outer.right())] {
+            if index > 0 {
+                page.line(pos2(from, top), pos2(to, top), 0.7);
+            }
+            page.centered(pos2((from + to) / 2.0, top + row / 2.0), name);
+        }
     }
 }
 
@@ -168,6 +229,34 @@ impl Page<'_> {
         };
         draw(self);
         self.op(format_args!("{operator}"));
+    }
+
+    fn line(&mut self, from: Pos2, to: Pos2, width: f32) {
+        let stroke = Stroke::new(width, Color32::BLACK);
+        self.path(&[from, to], false, Color32::TRANSPARENT, stroke);
+    }
+
+    fn rectangle(&mut self, area: Rect, width: f32) {
+        let corners = [area.left_top(), area.right_top(), area.right_bottom(), area.left_bottom()];
+        self.path(&corners, true, Color32::TRANSPARENT, Stroke::new(width, Color32::BLACK));
+    }
+
+    /// Um nome de zona com o meio em `at`.
+    fn centered(&mut self, at: Pos2, name: &str) {
+        let start = pos2(at.x - self.face.width(name) * ZONE / 2.0, at.y + ZONE * 0.33);
+        self.text(start, ZONE, Color32::BLACK, name);
+    }
+
+    /// O texto cortado com reticências para caber em `room` corpos.
+    fn shorten(&self, text: &str, room: f32) -> String {
+        let mut shown = text.to_owned();
+        while self.face.width(&shown) > room {
+            // Tira a letra antes das reticências, até caber.
+            let kept: Vec<char> = shown.trim_end_matches('…').chars().collect();
+            let Some((_, kept)) = kept.split_last() else { break };
+            shown = kept.iter().chain(['…'].iter()).collect();
+        }
+        shown
     }
 
     fn path(&mut self, points: &[Pos2], closed: bool, fill: Color32, stroke: Stroke) {
@@ -253,8 +342,11 @@ impl Page<'_> {
         };
         for row in &text.galley.rows {
             let Some(first) = row.glyphs.first() else { continue };
-            let at = text.pos + row.pos.to_vec2() + first.pos.to_vec2();
+            let mut at = text.pos + row.pos.to_vec2() + first.pos.to_vec2();
             let line: String = row.glyphs.iter().map(|glyph| glyph.chr).collect();
+            // A tela mediu com outra letra. O meio do texto fica no mesmo lugar.
+            at.x +=
+                (row.rect().width() - self.face.width(&line) * section.format.font_id.size) / 2.0;
             self.text(at, section.format.font_id.size, color, &line);
         }
     }
@@ -312,7 +404,7 @@ fn write(
     letters.push_str("endcmap CMapName currentdict /CMap defineresource pop end end");
     let [left, bottom, right, top] = face.bounds();
     let (ascent, descent) = face.heights();
-    let font = "/BaseFont /ArgIO /Subtype";
+    let font = "/BaseFont /Tinos /Subtype";
     let parts: [(String, Option<&[u8]>); 10] = [
         ("/Type /Catalog /Pages 2 0 R".to_owned(), None),
         ("/Type /Pages /Kids [3 0 R] /Count 1".to_owned(), None),
@@ -341,7 +433,7 @@ fn write(
         ),
         (
             format!(
-                "/Type /FontDescriptor /FontName /ArgIO /Flags 4 /ItalicAngle 0 /StemV 60 \
+                "/Type /FontDescriptor /FontName /Tinos /Flags 4 /ItalicAngle 0 /StemV 60 \
                  /FontBBox [{left:.0} {bottom:.0} {right:.0} {top:.0}] /Ascent {ascent:.0} \
                  /Descent {descent:.0} /CapHeight {ascent:.0} /FontFile2 8 0 R"
             ),

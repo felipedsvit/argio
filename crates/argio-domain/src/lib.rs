@@ -12,6 +12,7 @@ mod document;
 mod error;
 mod geometry;
 mod identity;
+mod title;
 
 pub use change::{Change, Replace};
 pub use component::Component;
@@ -26,3 +27,4 @@ pub use geometry::{MAX_COORDINATE, Point, Rotation};
 pub use identity::{
     Choice, ComponentId, Designation, JunctionId, Label, TerminalKey, TypeKey, WireId,
 };
+pub use title::{MAX_TITLE_CHARS, TitleBlock, TitleField};

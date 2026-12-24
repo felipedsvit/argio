@@ -82,6 +82,10 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             self.save_as();
         }
         ui.separator();
+        let editable = open && self.project().simulation().is_none();
+        if item(ui, editable, texts.sheet_data(), None) {
+            self.edit_sheet_data();
+        }
         let drawn = self.has_drawing();
         if item(ui, drawn, texts.export_pdf(), None) {
             self.export();

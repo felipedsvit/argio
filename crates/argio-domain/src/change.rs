@@ -1,4 +1,4 @@
-use crate::{Component, ComponentId, Junction, JunctionId, Wire, WireId};
+use crate::{Component, ComponentId, Junction, JunctionId, TitleBlock, Wire, WireId};
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 
@@ -24,13 +24,18 @@ pub struct Change {
     pub junctions: Vec<Replace<JunctionId, Junction>>,
     /// Fios alterados.
     pub wires: Vec<Replace<WireId, Wire>>,
+    /// O carimbo, antes e depois.
+    pub title: Option<(TitleBlock, TitleBlock)>,
 }
 
 impl Change {
     /// Se a mudança não altera nada.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.components.is_empty() && self.junctions.is_empty() && self.wires.is_empty()
+        self.components.is_empty()
+            && self.junctions.is_empty()
+            && self.wires.is_empty()
+            && self.title.is_none()
     }
 
     /// A mudança que equivale a aplicar esta e depois a outra.
@@ -58,6 +63,12 @@ impl Change {
             components: join(self.components, next.components),
             junctions: join(self.junctions, next.junctions),
             wires: join(self.wires, next.wires),
+            title: match (self.title, next.title) {
+                (Some((before, _)), Some((_, after))) => {
+                    (before != after).then_some((before, after))
+                }
+                (first, next) => first.or(next),
+            },
         }
     }
 
@@ -74,6 +85,7 @@ impl Change {
             components: swap(self.components),
             junctions: swap(self.junctions),
             wires: swap(self.wires),
+            title: self.title.map(|(before, after)| (after, before)),
         }
     }
 }

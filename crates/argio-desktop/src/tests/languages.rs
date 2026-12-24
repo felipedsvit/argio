@@ -308,6 +308,10 @@ pub(super) fn tour(
     let seal = screen.path("selo.aio");
     fs::write(&seal, SEAL).unwrap();
     screen.open(seal.clone());
+    screen.press(texts.menu_file());
+    screen.press(texts.sheet_data());
+    look(&mut screen, "carimbo");
+    screen.key(Modifiers::NONE, Key::Escape);
     for tool in [texts.kind("lamp.pilot"), texts.wire(), texts.junction()] {
         screen.press(tool);
         look(&mut screen, tool);

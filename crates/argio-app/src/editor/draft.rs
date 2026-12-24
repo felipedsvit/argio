@@ -7,7 +7,7 @@ use super::{Anchor, EditError, Selection};
 use argio_catalog::{CatalogError, correspondence, find, terminals};
 use argio_domain::{
     Change, Choice, Component, ComponentId, Delays, Designation, Document, DomainError, Endpoint,
-    Junction, JunctionId, Label, Point, Replace, TerminalKey, TypeKey, Wire, WireId,
+    Junction, JunctionId, Label, Point, Replace, TerminalKey, TitleBlock, TypeKey, Wire, WireId,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
@@ -70,6 +70,8 @@ pub(super) struct Draft<'a, F> {
     pub(super) wires: Layer<'a, WireId, Wire>,
     /// Tipo de condutor dos fios retirados, por ponta. O fio que religa a rede o herda.
     pub(super) inherited: BTreeMap<Endpoint, Choice>,
+    /// O carimbo, antes e depois, se a edição o mudou.
+    pub(super) title: Option<(TitleBlock, TitleBlock)>,
     new_id: &'a mut F,
 }
 
@@ -80,6 +82,7 @@ impl<'a, F: FnMut() -> Uuid> Draft<'a, F> {
             junctions: Layer::new(document.junctions()),
             wires: Layer::new(document.wires()),
             inherited: BTreeMap::new(),
+            title: None,
             new_id,
         }
     }
@@ -87,7 +90,8 @@ impl<'a, F: FnMut() -> Uuid> Draft<'a, F> {
     /// Retoma um rascunho já aplicado a uma cópia do documento.
     pub(super) fn resume(document: &'a Document, change: Change, new_id: &'a mut F) -> Self {
         let mut draft = Self::new(document, new_id);
-        let Change { components, junctions, wires } = change;
+        let Change { components, junctions, wires, title } = change;
+        draft.title = title;
         draft.components.changed =
             components.into_iter().map(|item| (item.id, item.after)).collect();
         draft.junctions.changed = junctions.into_iter().map(|item| (item.id, item.after)).collect();
@@ -102,6 +106,7 @@ impl<'a, F: FnMut() -> Uuid> Draft<'a, F> {
             junctions: Layer::new(self.junctions.base),
             wires: Layer::new(self.wires.base),
             inherited: BTreeMap::new(),
+            title: None,
             new_id: self.new_id,
         }
     }
@@ -111,6 +116,7 @@ impl<'a, F: FnMut() -> Uuid> Draft<'a, F> {
             components: self.components.finish(),
             junctions: self.junctions.finish(),
             wires: self.wires.finish(),
+            title: self.title,
         }
     }
 

@@ -2,7 +2,7 @@
 //! 20. Mudou o lugar dos terminais dos detectores de três e quatro fios, que `detectors.rs` ajusta
 //! na leitura das versões anteriores. As versões 22 e 23 só acrescentaram tipos.
 
-use super::{CURRENT, ReadError};
+use super::ReadError;
 use argio_domain::{
     Choice, Component, ComponentId, Delays, Designation, DisplayField, DisplayValues, Document,
     DomainError, Endpoint, Junction, JunctionId, Point, Rotation, TerminalKey, Wire, WireId,
@@ -30,7 +30,7 @@ struct File<'a> {
 /// explícito é erro. Os atrasos são em milissegundos.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Params<'a> {
+pub(super) struct Params<'a> {
     #[serde(
         default,
         borrow,
@@ -51,7 +51,7 @@ struct Params<'a> {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct FileComponent<'a> {
+pub(super) struct FileComponent<'a> {
     #[serde(borrow)]
     id: Cow<'a, str>,
     #[serde(borrow, rename = "type")]
@@ -77,7 +77,7 @@ fn present_number<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct FileJunction<'a> {
+pub(super) struct FileJunction<'a> {
     #[serde(borrow)]
     id: Cow<'a, str>,
     x: i32,
@@ -86,21 +86,21 @@ struct FileJunction<'a> {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct FilePoint {
+pub(super) struct FilePoint {
     x: i32,
     y: i32,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
-enum FileEnd<'a> {
+pub(super) enum FileEnd<'a> {
     Terminal { component: Cow<'a, str>, terminal: Cow<'a, str> },
     Junction { junction: Cow<'a, str> },
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct FileWire<'a> {
+pub(super) struct FileWire<'a> {
     #[serde(borrow)]
     id: Cow<'a, str>,
     from: FileEnd<'a>,
@@ -119,7 +119,7 @@ pub(super) fn read(bytes: &[u8]) -> Result<Document, ReadError> {
     Ok(Document::new(components, junctions, wires)?)
 }
 
-fn component(file: &FileComponent<'_>) -> Result<(ComponentId, Component), DomainError> {
+pub(super) fn component(file: &FileComponent<'_>) -> Result<(ComponentId, Component), DomainError> {
     let mut display = DisplayValues::default();
     for (field, value) in &file.params.display {
         let field = DisplayField::from_key(field).ok_or(DomainError::InvalidDisplayValue)?;
@@ -152,11 +152,11 @@ fn delays(params: &Params<'_>) -> Result<Option<Delays>, DomainError> {
     }
 }
 
-fn junction(file: &FileJunction<'_>) -> Result<(JunctionId, Junction), DomainError> {
+pub(super) fn junction(file: &FileJunction<'_>) -> Result<(JunctionId, Junction), DomainError> {
     Ok(((&*file.id).try_into()?, Junction { at: Point::new(file.x, file.y)? }))
 }
 
-fn wire(file: &FileWire<'_>) -> Result<(WireId, Wire), DomainError> {
+pub(super) fn wire(file: &FileWire<'_>) -> Result<(WireId, Wire), DomainError> {
     let points = file.points.iter().map(|p| Point::new(p.x, p.y)).collect::<Result<_, _>>()?;
     let conductor = file.conductor.as_deref().map(Choice::try_from).transpose()?;
     let (from, to) = (end(&file.from)?, end(&file.to)?);
@@ -172,8 +172,8 @@ fn end(file: &FileEnd<'_>) -> Result<Endpoint, DomainError> {
     })
 }
 
-pub(super) fn write(document: &Document) -> serde_json::Result<Vec<u8>> {
-    let mut out = format!(r#"{{"format":"aio","version":{CURRENT}"#).into_bytes();
+/// Escreve as entidades e fecha o objeto, depois do que `out` já tem.
+pub(super) fn write_entities(document: &Document, mut out: Vec<u8>) -> serde_json::Result<Vec<u8>> {
     let components = document.components().iter().map(|(id, c)| FileComponent {
         id: id.as_str().into(),
         kind: c.kind.as_str().into(),

@@ -163,3 +163,32 @@ fn ca_91_an_unconfirmed_file_should_not_be_replaced_and_giving_up_should_do_noth
     screen.settle();
     assert!(!other.exists());
 }
+
+#[test]
+fn ca_96_sheet_should_have_zones_and_the_title_block_typed_in_the_window() {
+    let mut screen = Screen::seal();
+    let texts = screen.harness.state().texts();
+    screen.press(texts.menu_file());
+    screen.press(texts.sheet_data());
+    // O foco começa no título, e o teclado basta para preencher.
+    for typed in ["Partida direta", "Oficina Alfa", "DE-001", "Ana", "Bruno", "Carla"] {
+        screen.harness.event(eframe::egui::Event::Text(typed.to_owned()));
+        screen.harness.run();
+        screen.key(Modifiers::NONE, Key::Tab);
+    }
+    screen.press(texts.sheet_apply());
+    assert!(screen.pending());
+
+    let words = written(&read_pdf(&export(&mut screen, "carimbo.pdf")));
+    let zones = ["A", "B", "C", "D", "E", "F", "G", "H", "1", "2", "3", "4", "5", "6"];
+    let fields = [texts.sheet_field_responsible(), texts.sheet_field_designer()];
+    let values = ["Partida direta", "Oficina Alfa", "DE-001", "Ana", "Bruno", "Carla"];
+    for expected in zones.into_iter().chain(fields).chain(values) {
+        assert!(words.iter().any(|word| word == expected), "{expected}: {words:?}");
+    }
+
+    // O carimbo é parte do projeto: desfazer o tira da folha.
+    screen.key(Modifiers::COMMAND, Key::Z);
+    let words = written(&read_pdf(&export(&mut screen, "sem.pdf")));
+    assert!(!words.iter().any(|word| word == "Bruno"), "{words:?}");
+}

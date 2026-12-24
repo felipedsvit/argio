@@ -20,15 +20,16 @@ use crate::canvas::{Canvas, Tool, UNIT};
 use crate::command::Mistake;
 use crate::i18n::{Choice, Language, Texts};
 use crate::log;
-use crate::pdf::Sheet;
+use crate::pdf::{Cell, Sheet, Value};
 use crate::symbol::{self, Ink, RenderMode, Standard, SymbolMetadata, ValidationStatus};
 use crate::view::{self, View};
 use argio_app::editor::{Edit, EditError, Selection};
 use argio_app::files::{Disk, EXTENSION, RealDisk, SaveError};
 use argio_app::model::{
     CONDUCTORS, Choice as Pick, Component, ComponentId, Delays, Designation, DisplayField,
-    Document, ElectricalRole, Endpoint, Label, MAX_DELAY_MS, Point, Rotation, TerminalKey, TypeKey,
-    WireId, correspondence, find, terminals, variations,
+    Document, ElectricalRole, Endpoint, Label, MAX_DELAY_MS, MAX_TITLE_CHARS, Point, Rotation,
+    TerminalKey, TitleBlock, TitleField, TypeKey, WireId, correspondence, find, terminals,
+    variations,
 };
 use argio_app::workspace::{Abandoned, ActiveProject, Event, Workspace};
 use argio_app::{Action, ActionError, VERSION, Version};
@@ -38,9 +39,9 @@ use argio_update::Updater;
 use assistant::Live;
 use console::{DOCK_COVERS, Entry};
 use eframe::egui::{
-    Button, CentralPanel, ComboBox, Context, DragValue, Frame, Id, Key, KeyboardShortcut, Modal,
-    Modifiers, PointerButton, Pos2, Rect, Response, RichText, ScrollArea, Sense, TextEdit, Ui,
-    ViewportCommand, vec2,
+    Button, CentralPanel, ComboBox, Context, DragValue, Frame, Grid, Id, Key, KeyboardShortcut,
+    Modal, Modifiers, PointerButton, Pos2, Rect, Response, RichText, ScrollArea, Sense, TextEdit,
+    Ui, ViewportCommand, vec2,
 };
 use families::Section;
 use focus::{Held, Region, picked};
@@ -83,6 +84,8 @@ pub enum Ask {
 #[derive(Debug, PartialEq, Eq)]
 enum Dialog {
     About,
+    /// Os campos do carimbo, na ordem de `TitleField::ALL`.
+    SheetData(Vec<String>),
     Licenses(String),
     Updates,
     Launching(Version),
@@ -328,6 +331,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             Dialog::Launching(_) => Dialog::Updates,
             Dialog::About
             | Dialog::Updates
+            | Dialog::SheetData(_)
             | Dialog::Licenses(_)
             | Dialog::Unsaved(_)
             | Dialog::Failure(..)
@@ -422,15 +426,52 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             let hidden = self.canvas.layers.count();
             // Quem recebe o papel precisa saber que falta algo nele.
             let hidden = (hidden > 0).then(|| texts.layers_hidden(&hidden.to_string()));
-            let notes: Vec<_> = hidden.into_iter().chain([format!("ArgIO {VERSION}")]).collect();
             let name = self.name();
             let name = name.strip_suffix(&format!(".{EXTENSION}")).unwrap_or(&name);
-            Sheet { shapes: &shapes, bounds, unit: UNIT, name, notes: &notes }.pdf()
+            let rows = title_rows(document.document().title_block(), name, texts);
+            let note = hidden.as_deref();
+            Sheet { shapes: &shapes, bounds, unit: UNIT, name, rows: &rows, note }.pdf()
         });
         if made.is_none() {
             self.status = Some(Texts::nothing_to_print);
         }
         made
+    }
+
+    /// Abre o diálogo com os campos do carimbo como estão no projeto.
+    fn edit_sheet_data(&mut self) {
+        let title = self.project().editor().document().document().title_block();
+        let typed = TitleField::ALL.map(|field| title.get(field).unwrap_or("").to_owned());
+        self.dialog = Some(Dialog::SheetData(typed.to_vec()));
+    }
+
+    /// Devolve `Some` quando a pessoa aplica ou desiste.
+    fn sheet_data(&mut self, ui: &mut Ui, typed: &mut [String]) -> Option<()> {
+        let texts = self.texts;
+        entitle(ui, texts.sheet_title());
+        ui.heading(texts.sheet_title());
+        Grid::new(Id::unique("carimbo")).num_columns(2).show(ui, |ui| {
+            for (field, typed) in TitleField::ALL.into_iter().zip(typed.iter_mut()) {
+                let label = ui.label(field_name(field, texts));
+                let input =
+                    TextEdit::singleline(typed).char_limit(MAX_TITLE_CHARS).desired_width(240.0);
+                let input = ui.add(input).labelled_by(label.id);
+                if field == TitleField::Title {
+                    start_at(&input);
+                }
+                ui.end_row();
+            }
+        });
+        let choice = buttons(ui, &[texts.sheet_apply(), texts.cancel()], usize::MAX)?;
+        if choice == 0 {
+            let mut title = TitleBlock::default();
+            let all = TitleField::ALL.into_iter().zip(typed.iter());
+            // O campo limita o tamanho e não aceita controles, então nada é recusado aqui.
+            if all.into_iter().try_for_each(|(field, text)| title.set(field, text)).is_ok() {
+                self.perform(&Action::Edit(Edit::TitleBlock(title)));
+            }
+        }
+        Some(())
     }
 
     /// Pede o destino do PDF.
@@ -1340,10 +1381,12 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
     /// Mostra um diálogo e devolve o que deve continuar aberto.
     fn dialog(&mut self, ui: &Ui, dialog: Dialog) -> Option<Dialog> {
         let texts = self.texts;
+        let mut dialog = dialog;
         let response = Modal::new(Id::unique("dialogo")).show(ui.ctx(), |ui| {
-            ui.set_max_width(380.0);
-            match &dialog {
+            ui.set_max_width(400.0);
+            match &mut dialog {
                 Dialog::About => self.about(ui),
+                Dialog::SheetData(typed) => self.sheet_data(ui, typed),
                 Dialog::Licenses(content) => self.licenses(ui, content),
                 Dialog::Updates => self.update_dialog(ui),
                 Dialog::Launching(_) => {
@@ -1583,6 +1626,52 @@ fn age(elapsed: Duration, texts: Texts) -> String {
         60..1440 => texts.hours_ago(minutes / 60),
         _ => texts.days_ago(minutes / 1440),
     }
+}
+
+/// O nome de um campo do carimbo.
+fn field_name(field: TitleField, texts: Texts) -> &'static str {
+    match field {
+        TitleField::Title => texts.sheet_field_title(),
+        TitleField::Client => texts.sheet_field_client(),
+        TitleField::Number => texts.sheet_field_number(),
+        TitleField::Designer => texts.sheet_field_designer(),
+        TitleField::Responsible => texts.sheet_field_responsible(),
+        TitleField::Approver => texts.sheet_field_approver(),
+        TitleField::Date => texts.sheet_field_date(),
+        TitleField::Revision => texts.sheet_field_revision(),
+    }
+}
+
+/// O carimbo da folha. Sem título no projeto, vale o nome do arquivo.
+fn title_rows(title: &TitleBlock, name: &str, texts: Texts) -> Vec<Vec<Cell>> {
+    let cell = |label: &str, value: Value, share: f32| Cell {
+        label: label.to_owned(),
+        value,
+        share,
+        heading: false,
+    };
+    let text = |field| Value::Text(title.get(field).unwrap_or("").to_owned());
+    let typed = |field, share| cell(field_name(field, texts), text(field), share);
+    let heading = title.get(TitleField::Title).unwrap_or(name).to_owned();
+    let program = Value::Text(format!("ArgIO {VERSION}"));
+    vec![
+        vec![
+            Cell { heading: true, ..cell(texts.sheet_field_title(), Value::Text(heading), 0.40) },
+            typed(TitleField::Client, 0.27),
+            typed(TitleField::Number, 0.19),
+            cell(texts.sheet_program(), program, 0.14),
+        ],
+        vec![
+            typed(TitleField::Designer, 0.19),
+            typed(TitleField::Responsible, 0.19),
+            typed(TitleField::Approver, 0.18),
+            typed(TitleField::Date, 0.12),
+            typed(TitleField::Revision, 0.09),
+            cell(texts.sheet_scale(), Value::Text(texts.sheet_no_scale().to_owned()), 0.08),
+            cell(texts.sheet_format(), Value::Paper, 0.07),
+            cell(texts.sheet_number(), Value::Text("1/1".to_owned()), 0.08),
+        ],
+    ]
 }
 
 /// Um atalho como aparece nos menus.

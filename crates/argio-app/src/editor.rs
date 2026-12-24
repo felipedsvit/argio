@@ -11,8 +11,8 @@ use crate::history::{History, Revision};
 use argio_catalog::{CatalogError, ChangeError, CheckedDocument, find};
 use argio_domain::{
     Change, Choice, Component, ComponentId, Delays, Designation, DisplayField, Document,
-    DomainError, Endpoint, JunctionId, Label, Point, Replace, Rotation, TerminalKey, TypeKey,
-    WireId,
+    DomainError, Endpoint, JunctionId, Label, Point, Replace, Rotation, TerminalKey, TitleBlock,
+    TypeKey, WireId,
 };
 use draft::Draft;
 use std::collections::{BTreeSet, HashSet};
@@ -42,6 +42,8 @@ pub enum Anchor {
 /// Uma operação de edição.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Edit {
+    /// Troca o carimbo da folha.
+    TitleBlock(TitleBlock),
     /// Coloca um componente. [`suggest_label`] fornece um rótulo livre.
     Insert {
         /// Tipo do catálogo.
@@ -399,6 +401,10 @@ fn plan<'a, F: FnMut() -> Uuid>(
 ) -> Result<Draft<'a, F>, EditError> {
     let mut draft = Draft::new(document.document(), new_id);
     match edit {
+        Edit::TitleBlock(title) => {
+            let current = document.document().title_block();
+            draft.title = (current != title).then(|| (current.clone(), title.clone()));
+        }
         Edit::Insert { kind, label, at, rotation } => {
             draft.require_free_label(label, None)?;
             let (kind, label) = (kind.clone(), label.clone());

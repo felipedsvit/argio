@@ -1,3 +1,4 @@
+use crate::TitleBlock;
 use crate::{
     Change, Component, ComponentId, DomainError, Endpoint, Junction, JunctionId, Replace, Wire,
     WireId,
@@ -24,6 +25,7 @@ pub struct Document {
     components: BTreeMap<ComponentId, Component>,
     junctions: BTreeMap<JunctionId, Junction>,
     wires: BTreeMap<WireId, Wire>,
+    title: TitleBlock,
 }
 
 impl Document {
@@ -41,6 +43,7 @@ impl Document {
             components: index(components, DomainError::DuplicateComponent)?,
             junctions: index(junctions, DomainError::DuplicateJunction)?,
             wires: index(wires, DomainError::DuplicateWire)?,
+            title: TitleBlock::default(),
         };
         document.verify()?;
         Ok(document)
@@ -64,6 +67,18 @@ impl Document {
         &self.wires
     }
 
+    /// O mesmo documento com o carimbo dado.
+    #[must_use]
+    pub fn with_title_block(self, title: TitleBlock) -> Self {
+        Self { title, ..self }
+    }
+
+    /// O carimbo da folha.
+    #[must_use]
+    pub fn title_block(&self) -> &TitleBlock {
+        &self.title
+    }
+
     /// Aplica uma mudança inteira. Em caso de erro, o documento permanece como estava.
     ///
     /// # Errors
@@ -74,6 +89,9 @@ impl Document {
         expect(&self.components, &change.components)?;
         expect(&self.junctions, &change.junctions)?;
         expect(&self.wires, &change.wires)?;
+        if change.title.as_ref().is_some_and(|(before, _)| *before != self.title) {
+            return Err(DomainError::StaleChange);
+        }
         self.write(change);
         self.verify().inspect_err(|_| self.write(&change.clone().inverse()))
     }
@@ -82,6 +100,9 @@ impl Document {
         write(&mut self.components, &change.components);
         write(&mut self.junctions, &change.junctions);
         write(&mut self.wires, &change.wires);
+        if let Some((_, after)) = &change.title {
+            self.title.clone_from(after);
+        }
     }
 
     fn verify(&self) -> Result<(), DomainError> {

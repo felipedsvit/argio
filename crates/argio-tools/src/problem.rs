@@ -303,6 +303,7 @@ impl Problem {
             DomainError::InvalidId
             | DomainError::InvalidChoice
             | DomainError::InvalidTerminal
+            | DomainError::InvalidTitle
             | DomainError::DuplicateComponent(_)
             | DomainError::DuplicateJunction(_)
             | DomainError::DuplicateWire(_)

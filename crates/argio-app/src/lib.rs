@@ -24,7 +24,8 @@ pub mod model {
     pub use argio_domain::{
         Change, Choice, Component, ComponentId, Delays, Designation, DisplayField, DisplayValues,
         Document, DomainError, Endpoint, Junction, JunctionId, Label, MAX_COORDINATE, MAX_DELAY_MS,
-        Point, Replace, Rotation, TerminalKey, TypeKey, Wire, WireId,
+        MAX_TITLE_CHARS, Point, Replace, Rotation, TerminalKey, TitleBlock, TitleField, TypeKey,
+        Wire, WireId,
     };
 }
 

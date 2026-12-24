@@ -2,7 +2,7 @@
 
 use argio_domain::{
     Component, Delays, Document, DomainError, Endpoint, Junction, MAX_COMPONENTS, MAX_COORDINATE,
-    MAX_DELAY_MS, MAX_JUNCTIONS, MAX_WIRES, Point, Rotation, Wire,
+    MAX_DELAY_MS, MAX_JUNCTIONS, MAX_WIRES, Point, Rotation, TitleBlock, TitleField, Wire,
 };
 use argio_storage::{MAX_BYTES, ReadError, read, write};
 
@@ -40,7 +40,7 @@ fn explicit_null_coil_should_be_malformed_but_absent_coil_is_accepted() {
 #[test]
 fn unknown_fields_and_parameters_should_be_malformed() {
     for text in [
-        altered(r#""version": 23"#, r#""version": 23, "extra": 0"#),
+        altered(r#""version": 24"#, r#""version": 24, "extra": 0"#),
         altered(r#""params": {}"#, r#""params": {"volts": 24}"#),
         altered(r#""terminal": "+""#, r#""terminal": "+", "junction": "x""#),
     ] {
@@ -60,19 +60,19 @@ fn display_values_should_be_read_since_version_20() {
 
 #[test]
 fn future_version_should_not_look_like_a_corrupted_file() {
-    let future = altered(r#""version": 23"#, r#""version": 24, "novo": {}"#);
-    assert!(matches!(read(future.as_bytes()), Err(ReadError::FutureVersion(24))));
+    let future = altered(r#""version": 24"#, r#""version": 25, "novo": {}"#);
+    assert!(matches!(read(future.as_bytes()), Err(ReadError::FutureVersion(25))));
 }
 
 #[test]
-fn older_projects_should_open_and_be_written_as_version_23() {
+fn older_projects_should_open_and_be_written_as_version_24() {
     let expected = read(SEAL.as_bytes()).unwrap();
     for version in 1..=20 {
-        let old = altered(r#""version": 23"#, &format!(r#""version": {version}"#));
+        let old = altered(r#""version": 24"#, &format!(r#""version": {version}"#));
         let document = read(old.as_bytes()).unwrap();
         assert_eq!(document, expected);
         let bytes = write(&document).unwrap();
-        assert!(bytes.starts_with(br#"{"format":"aio","version":23,"#));
+        assert!(bytes.starts_with(br#"{"format":"aio","version":24,"#));
         assert_eq!(read(&bytes).unwrap(), document);
     }
 }
@@ -88,7 +88,7 @@ fn ca_82_detector_project_should_round_trip_in_version_23() {
             .any(|part| part.kind == "detector.inductive.npn.no_nc".into())
     );
     let saved = write(&project).unwrap();
-    assert!(saved.starts_with(br#"{"format":"aio","version":23,"#));
+    assert!(saved.starts_with(br#"{"format":"aio","version":24,"#));
     assert_eq!(read(&saved).unwrap(), project);
 }
 
@@ -275,4 +275,18 @@ fn ca_86_a_full_wire_should_open_without_the_extra_vertex() {
     let points = vec![r#"{"x":9,"y":5}"#; argio_domain::MAX_POINTS_PER_WIRE].join(",");
     let full = altered_in(&old, r#""points":[]"#, &format!(r#""points":[{points}]"#));
     assert_eq!(vertices(&full).len(), argio_domain::MAX_POINTS_PER_WIRE);
+}
+
+#[test]
+fn ca_96_title_block_should_be_saved_and_read_back() {
+    let mut title = TitleBlock::default();
+    title.set(TitleField::Designer, " Ana ").unwrap();
+    title.set(TitleField::Date, "24/12/2026").unwrap();
+    let document = Document::default().with_title_block(title);
+    let bytes = write(&document).unwrap();
+    let text = std::str::from_utf8(&bytes).unwrap();
+    assert!(text.contains(r#""title_block":{"date":"24/12/2026","designer":"Ana"}"#), "{text}");
+    assert_eq!(read(&bytes).unwrap(), document);
+    // Sem nada preenchido, o campo não aparece.
+    assert!(!String::from_utf8(write(&Document::default()).unwrap()).unwrap().contains("title"));
 }

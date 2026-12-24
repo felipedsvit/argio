@@ -214,6 +214,9 @@ messages! {
         save_package saving_package package_manual
         menu_file new_project open save save_as quit
         export_pdf print exported print_opened print_failed nothing_to_print
+        sheet_data sheet_title sheet_apply sheet_field_title sheet_field_client sheet_field_number
+        sheet_field_designer sheet_field_responsible sheet_field_approver sheet_field_date
+        sheet_field_revision sheet_program sheet_scale sheet_no_scale sheet_format sheet_number
         menu_edit undo redo rotate remove reroute arrange_selection arrange_all
         menu_assistant menu_preferences menu_language follow_system show_numbers terminals_title variation_wires_removed
         menu_layers layers_colors layers_show_all layer_hidden

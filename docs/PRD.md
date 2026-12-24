@@ -109,6 +109,7 @@ Temporizadores, motores, proteções, eletrônica de potência, lógica program�
 | RF-52 | Comando, sinalização e sensores complementares | Alimentação + −, terra e transformador trifásico; parada de emergência, seletor de 2 e de 3 posições e fim de curso de alavanca; relé de impulsos, relé com contato, indicador, lâmpada intermitente, campainha, buzina, blocos retificadores e controladores CA e CC; fotoelétrico reflex, barreira em um componente e sensor de proximidade. |
 | RF-53 | Giro dos motores na tela | Na simulação, um motor girando mostra um anel de setas que roda no sentido dele, horário ou anti-horário, e inverte junto. O motor estrela-triângulo mostra `Y` ou `Δ` no símbolo, conforme a ligação. |
 | RF-54 | Faixa no padrão clássico | Cada grupo da faixa tem de um a três botões grandes, colunas de três miniaturas com o nome resumido ao lado e um menu com os demais. Quando a largura não basta, os grupos encolhem da direita para a esquerda, até virar um só botão. Nenhum item deixa de ser alcançável, e a miniatura mantém o nome inteiro na dica e no leitor de tela. |
+| RF-55 | Carimbo e zonas da folha | A folha impressa tem moldura com zonas, de `A` a `H` na horizontal e de `1` a `6` na vertical, e um carimbo embaixo com título, cliente, número do desenho, projetista, responsável técnico, quem aprovou, data, revisão, escala, formato e folha. A pessoa preenche os campos na janela, e eles são gravados no projeto. |
 
 ## Linha de comando e assistentes de IA
 
@@ -308,6 +309,7 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | CA-93 | Pulsar um relé de impulsos e um relé com contato. Levar um seletor de três posições a `I`, a `II` e a `0`. Pôr um motor no secundário de um transformador trifásico, trocando duas fases no primário e no secundário. Ligar cargas à alimentação + − com uma parada de emergência, à terra e a um bloco retificador, e usar uma barreira em um componente. | Cada pulso muda os contatos do relé de impulsos, e o relé com contato só fecha enquanto alimentado. O seletor fecha só o lado escolhido. O secundário mantém a ordem das fases do primário. A emergência abre enquanto acionada, a terra não alimenta, o bloco entrega corrente contínua, e a barreira fecha o contato ao detectar. |
 | CA-94 | Partir um motor em um sentido, inverter, e partir um motor em estrela-triângulo. Parar a simulação. | O anel roda no sentido horário à direita e no anti-horário à esquerda. O símbolo mostra `Y` na partida e `Δ` depois da troca. A janela só redesenha sozinha enquanto há um motor girando à vista. |
 | CA-95 | Abrir uma aba da faixa em uma janela larga e depois em uma mais estreita. Abrir o menu de um grupo e escolher um tipo que deixou de aparecer. | Na larga, o grupo mostra o botão grande e duas colunas de miniaturas. Na estreita, sobra uma coluna, o botão grande continua, e o tipo escolhido no menu fica na mão. |
+| CA-96 | Preencher os dados da folha só pelo teclado, exportar, desfazer e exportar de novo. Gravar e reabrir um projeto com o carimbo. | A folha tem as zonas e os campos preenchidos. Sem título, vale o nome do arquivo. Desfazer tira os dados. O projeto reaberto tem o mesmo carimbo, e um projeto sem carimbo não grava o campo. |
 | CA-61 | Energizar uma bobina com atraso de 1500 ms e um contato temporizado por ela. Apertar S1, esperar, soltar antes do fim do atraso e depois do fim. Repetir com atraso só para desenergizar e com os dois, em NA e em NF. Pedir atraso num tipo que não o aceita e um atraso acima de uma hora. | O contato só muda quando o tempo decorrido alcança o atraso, e soltar antes não muda nada. O atraso de desenergização segura o contato depois de a bobina cair. Sem atraso, o contato é igual ao auxiliar. Um laço temporizado pisca e não trava; sem atraso, oscila e para. O tipo sem atraso é recusado com `delay_not_accepted`, e o atraso acima de uma hora com `invalid_delay`. |
 
 ### Rastreabilidade
@@ -368,6 +370,7 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | RF-52 | CA-93 |
 | RF-53 | CA-94 |
 | RF-54 | CA-95 |
+| RF-55 | CA-96 |
 | Acessibilidade | CA-40 |
 | Desempenho | CA-13, CA-20 |
 | Distribuição | CA-29 |
