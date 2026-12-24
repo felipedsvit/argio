@@ -1,12 +1,12 @@
 //! Estruturas do arquivo na versão 20, separadas dos tipos do domínio. Acrescentou os valores de
-//! exibição de cada componente. A leitura das versões anteriores está em `v1.rs`.
+//! exibição de cada componente. Só leitura: `v21.rs` lê e grava a versão atual.
 
-use super::{CURRENT, ReadError};
+use super::{ReadError, detectors};
 use argio_domain::{
     Choice, Component, ComponentId, Delays, Designation, DisplayField, DisplayValues, Document,
     DomainError, Endpoint, Junction, JunctionId, Point, Rotation, TerminalKey, Wire, WireId,
 };
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
@@ -27,28 +27,23 @@ struct File<'a> {
 
 /// Os parâmetros de um componente, só nos tipos que os aceitam. Ausente é o padrão, e um `null`
 /// explícito é erro. Os atrasos são em milissegundos.
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Params<'a> {
-    #[serde(
-        default,
-        borrow,
-        deserialize_with = "present",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, borrow, deserialize_with = "present")]
     color: Option<Cow<'a, str>>,
-    #[serde(default, deserialize_with = "present_number", skip_serializing_if = "Option::is_none")]
+    #[serde(default, deserialize_with = "present_number")]
     on_ms: Option<u32>,
-    #[serde(default, deserialize_with = "present_number", skip_serializing_if = "Option::is_none")]
+    #[serde(default, deserialize_with = "present_number")]
     off_ms: Option<u32>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(default)]
     display: BTreeMap<Cow<'a, str>, Cow<'a, str>>,
     /// O número de exibição de cada terminal renomeado, por nome do catálogo.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(default)]
     terminals: BTreeMap<Cow<'a, str>, Cow<'a, str>>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FileComponent<'a> {
     #[serde(borrow)]
@@ -61,7 +56,7 @@ struct FileComponent<'a> {
     y: i32,
     rotation: u16,
     params: Params<'a>,
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(default, deserialize_with = "present")]
     coil: Option<Cow<'a, str>>,
 }
 
@@ -74,7 +69,7 @@ fn present_number<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u
     u32::deserialize(deserializer).map(Some)
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FileJunction<'a> {
     #[serde(borrow)]
@@ -83,21 +78,21 @@ struct FileJunction<'a> {
     y: i32,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FilePoint {
     x: i32,
     y: i32,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 enum FileEnd<'a> {
     Terminal { component: Cow<'a, str>, terminal: Cow<'a, str> },
     Junction { junction: Cow<'a, str> },
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FileWire<'a> {
     #[serde(borrow)]
@@ -105,7 +100,7 @@ struct FileWire<'a> {
     from: FileEnd<'a>,
     to: FileEnd<'a>,
     points: Vec<FilePoint>,
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(default, deserialize_with = "present")]
     conductor: Option<Cow<'a, str>>,
 }
 
@@ -114,7 +109,8 @@ pub(super) fn read(bytes: &[u8]) -> Result<Document, ReadError> {
     let components =
         file.components.iter().map(component).collect::<Result<Vec<_>, DomainError>>()?;
     let junctions = file.junctions.iter().map(junction).collect::<Result<Vec<_>, DomainError>>()?;
-    let wires = file.wires.iter().map(wire).collect::<Result<Vec<_>, DomainError>>()?;
+    let mut wires = file.wires.iter().map(wire).collect::<Result<Vec<_>, DomainError>>()?;
+    detectors::reconnect(&components, &junctions, &mut wires);
     Ok(Document::new(components, junctions, wires)?)
 }
 
@@ -169,73 +165,4 @@ fn end(file: &FileEnd<'_>) -> Result<Endpoint, DomainError> {
         }
         FileEnd::Junction { junction } => Endpoint::Junction((&**junction).try_into()?),
     })
-}
-
-pub(super) fn write(document: &Document) -> serde_json::Result<Vec<u8>> {
-    let mut out = format!(r#"{{"format":"aio","version":{CURRENT}"#).into_bytes();
-    let components = document.components().iter().map(|(id, c)| FileComponent {
-        id: id.as_str().into(),
-        kind: c.kind.as_str().into(),
-        label: c.label.as_str().into(),
-        x: c.at.x(),
-        y: c.at.y(),
-        rotation: c.rotation.degrees(),
-        params: Params {
-            color: c.color.as_ref().map(|color| color.as_str().into()),
-            on_ms: c.delays.map(Delays::on_ms),
-            off_ms: c.delays.map(Delays::off_ms),
-            display: c
-                .display
-                .iter()
-                .map(|(field, text)| (field.key().into(), text.into()))
-                .collect(),
-            terminals: c
-                .numbers
-                .iter()
-                .map(|(key, number)| (key.as_str().into(), number.as_str().into()))
-                .collect(),
-        },
-        coil: c.coil.as_ref().map(|coil| coil.as_str().into()),
-    });
-    lines(&mut out, "components", components)?;
-    let junctions = document.junctions().iter().map(|(id, j)| FileJunction {
-        id: id.as_str().into(),
-        x: j.at.x(),
-        y: j.at.y(),
-    });
-    lines(&mut out, "junctions", junctions)?;
-    let wires = document.wires().iter().map(|(id, w)| FileWire {
-        id: id.as_str().into(),
-        from: file_end(&w.from),
-        to: file_end(&w.to),
-        points: w.points.iter().map(|p| FilePoint { x: p.x(), y: p.y() }).collect(),
-        conductor: w.conductor.as_ref().map(|conductor| conductor.as_str().into()),
-    });
-    lines(&mut out, "wires", wires)?;
-    out.extend_from_slice(b"}\n");
-    Ok(out)
-}
-
-fn file_end(end: &Endpoint) -> FileEnd<'_> {
-    match end {
-        Endpoint::Terminal(component, terminal) => FileEnd::Terminal {
-            component: component.as_str().into(),
-            terminal: terminal.as_str().into(),
-        },
-        Endpoint::Junction(junction) => FileEnd::Junction { junction: junction.as_str().into() },
-    }
-}
-
-fn lines<T: Serialize>(
-    out: &mut Vec<u8>,
-    name: &str,
-    items: impl Iterator<Item = T>,
-) -> serde_json::Result<()> {
-    out.extend_from_slice(format!(",\n\"{name}\":[").as_bytes());
-    for (i, item) in items.enumerate() {
-        out.extend_from_slice(if i == 0 { b"\n" } else { b",\n" });
-        serde_json::to_writer(&mut *out, &item)?;
-    }
-    out.extend_from_slice(b"\n]");
-    Ok(())
 }

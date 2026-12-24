@@ -589,8 +589,10 @@ fn panels_should_have_names() {
     let expected = [
         "Abas de projeto",
         "Barra de estado",
+        "Barra de título",
         "Faixa de comandos",
         "Linha de comando",
+        "Menus",
         "Pendências",
         "Propriedades",
     ];
@@ -653,7 +655,7 @@ fn reader_should_use_the_tool_at_the_cursor() {
     screen.focus_drawing();
     screen.key(Modifiers::NONE, Key::C);
     let (x, y) = screen.harness.state().canvas().cursor().unwrap();
-    screen.ask("Catálogo", Action::Click);
+    screen.ask("Componentes", Action::Click);
     screen.ask("Lâmpada piloto", Action::Click);
     let here = format!("Posição {x}, {y}: vazio");
     assert_eq!(focused(&screen), here);

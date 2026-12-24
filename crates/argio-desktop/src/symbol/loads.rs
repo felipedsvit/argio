@@ -11,7 +11,7 @@ const RESISTOR_HALF_WIDTH: f32 = 0.4;
 const RESISTOR_HALF_HEIGHT: f32 = 1.0;
 
 /// Meio lado do corpo do emissor.
-const EMITTER_HALF_SIDE: f32 = 0.8;
+const EMITTER_HALF_SIDE: f32 = 0.95;
 
 /// Retângulo estreito entre os terminais, a forma geral do resistor. Com corrente, fica preenchido
 /// e ganha um traço no eixo.
@@ -43,8 +43,8 @@ pub(super) fn brake(pen: &Pen<'_>, active: bool, color: Color32) {
     pen.thick(&[(-x + 0.15, gap), (x - 0.15, gap)]);
 }
 
-/// Quadrado com duas setas que saem para a esquerda, a luz emitida, longe do rótulo. Alimentado,
-/// fica preenchido e as setas engrossam.
+/// Quadrado com a letra `E` e duas setas que saem dele, a luz emitida. Alimentado, fica preenchido
+/// e as setas engrossam.
 pub(super) fn emitter(pen: &Pen<'_>, active: bool, color: Color32) {
     let side = EMITTER_HALF_SIDE;
     let corners = [(-side, -side), (side, -side), (side, side), (-side, side)];
@@ -54,15 +54,12 @@ pub(super) fn emitter(pen: &Pen<'_>, active: bool, color: Color32) {
     pen.line(&[(0.0, -TERMINAL_Y), (0.0, -side)]);
     pen.line(&[(0.0, TERMINAL_Y), (0.0, side)]);
     pen.line(&[corners[0], corners[1], corners[2], corners[3], corners[0]]);
-    for y in [-0.35, 0.25] {
-        let (from, to) = ((-side - 0.15, y + 0.35), (-side - 0.75, y - 0.25));
-        let head = [(to.0 + 0.3, to.1), to, (to.0, to.1 + 0.3)];
+    pen.text((0.0, 0.0), "E", 1.0);
+    for y in [-0.35, 0.35] {
+        let (from, to) = ((side + 0.2, y), (side + 1.1, y));
+        pen.arrow(from, to);
         if active {
             pen.thick(&[from, to]);
-            pen.thick(&head);
-        } else {
-            pen.line(&[from, to]);
-            pen.line(&head);
         }
     }
 }

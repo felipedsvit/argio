@@ -254,7 +254,7 @@ fn ca_37_permission_should_be_given_with_the_keyboard() {
         let canvas = Canvas::id();
         assert!(screen.harness.ctx.memory(|memory| memory.has_focus(canvas)));
         screen.harness.run_steps(8);
-        for _ in 0..6 {
+        for _ in 0..9 {
             if focused(screen, "Permitir") || focused(screen, "Recusar") {
                 break;
             }

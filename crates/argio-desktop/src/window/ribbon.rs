@@ -1,314 +1,283 @@
-//! Faixa visual das ferramentas elétricas mais usadas.
+//! A faixa de componentes, gerada do catálogo: uma aba por seção e um bloco por grupo. Em cada
+//! grupo aparecem os tipos que couberem, e os demais ficam no menu dele. Em uma janela pequena, cada
+//! grupo é só um menu.
 
-use super::{ADVANCE, FamilyGroup, Next, SECOND, Window};
+use super::families::{Group, Section, short_name, types_in};
+use super::reader::entitle;
+use super::widgets::{back, galley};
+use super::{Window, follow_focus, picked};
 use crate::canvas::Tool;
-use argio_app::Action;
-use argio_app::editor::{Edit, Selection};
+use crate::icons::{self, Icon};
+use crate::theme::{self, RIBBON_TAB_HEIGHT, skin};
 use argio_app::files::Disk;
 use argio_app::model::{Rotation, TypeKey};
+use eframe::egui::text::LayoutJob;
 use eframe::egui::{
-    Button, CornerRadius, FontId, Frame, Rect, Response, RichText, Role, Sense, Stroke, StrokeKind,
-    Ui, WidgetInfo, pos2, vec2,
+    Align, FontId, Panel, Popup, Rect, Response, Role, ScrollArea, Sense, Ui, UiBuilder, Vec2,
+    WidgetInfo, pos2, vec2,
 };
 
-mod glyph;
+/// Altura do corpo da faixa: os botões e, embaixo, o nome do grupo.
+const BODY: f32 = 106.0;
+const GROUP_NAME: f32 = 18.0;
+const BUTTON: Vec2 = vec2(66.0, BODY - GROUP_NAME);
+/// Espaço do símbolo em um botão.
+const BUTTON_ICON: Vec2 = vec2(60.0, 50.0);
+/// Largura do botão que abre os demais tipos do grupo.
+const MORE: f32 = 20.0;
+/// Espaço em volta de um grupo, com a divisória.
+const GAP: f32 = 13.0;
+/// Uma linha do menu de um grupo.
+const ROW: Vec2 = vec2(290.0, 30.0);
 
-use glyph::Glyph;
-
-/// Lado do ícone de um comando, em pontos.
-const ICON: f32 = 16.0;
-
-/// Largura e altura de um botão grande: ícone acima, nome embaixo.
-const LARGE: f32 = 76.0;
-const LARGE_HEIGHT: f32 = 62.0;
-/// Lado do ícone de um botão grande.
-const ICON_LARGE: f32 = 28.0;
-
-/// Ação de um botão da barra rápida.
+/// O que um botão da faixa põe na mão.
 #[derive(Clone, Copy)]
-enum Quick {
-    New,
-    Open,
-    Save,
-    Undo,
-    Redo,
+enum Part {
+    Wire,
+    Junction,
+    Kind(&'static str),
+}
+
+impl Part {
+    fn tool(self) -> Tool {
+        match self {
+            Self::Wire => Tool::Wire(None),
+            Self::Junction => Tool::Join,
+            Self::Kind(key) => Tool::Insert(TypeKey::from(key), Rotation::R0),
+        }
+    }
+
+    /// As ferramentas de fio abrem os grupos a que pertencem.
+    fn of(group: Group) -> Vec<Self> {
+        let wire = (group == Group::Conductors).then_some(Self::Wire);
+        let junction = (group == Group::Joints).then_some(Self::Junction);
+        wire.into_iter()
+            .chain(junction)
+            .chain(types_in(group).iter().map(|key| Self::Kind(key)))
+            .collect()
+    }
+}
+
+/// Quantos tipos de cada grupo aparecem: um por grupo em cada volta, até acabar a largura.
+fn share(sizes: &[usize], width: f32) -> Vec<usize> {
+    let mut shown = vec![0; sizes.len()];
+    let mut left = width;
+    loop {
+        let before = left;
+        for (shown, size) in shown.iter_mut().zip(sizes) {
+            let first = *shown == 0;
+            if *shown < *size && (first || left >= BUTTON.x) {
+                *shown += 1;
+                left -= BUTTON.x;
+            }
+        }
+        if left >= before {
+            return shown;
+        }
+    }
 }
 
 impl<D: Disk + Send + Sync + 'static> Window<D> {
-    pub(super) fn quick_access(&mut self, ui: &mut Ui) {
-        let texts = self.texts;
-        ui.horizontal(|ui| {
-            ui.strong("ArgIO");
-            ui.separator();
-            let edit = !self.tabs.home && self.project().simulation().is_none();
-            for (action, glyph, name, enabled) in [
-                (Quick::New, Glyph::New, texts.new_project(), true),
-                (Quick::Open, Glyph::Open, texts.open(), true),
-                (Quick::Save, Glyph::Save, texts.save(), !self.tabs.home),
-                (
-                    Quick::Undo,
-                    Glyph::Undo,
-                    texts.undo(),
-                    edit && self.project().editor().can_undo(),
-                ),
-                (
-                    Quick::Redo,
-                    Glyph::Redo,
-                    texts.redo(),
-                    edit && self.project().editor().can_redo(),
-                ),
-            ] {
-                let button = ui
-                    .add_enabled(
-                        enabled,
-                        Button::new("")
-                            .min_size(vec2(30.0, 26.0))
-                            .corner_radius(crate::theme::RADIUS),
-                    )
-                    .on_hover_text(name);
-                let color = if enabled {
-                    ui.visuals().text_color()
-                } else {
-                    ui.visuals().weak_text_color()
-                };
-                let area = Rect::from_center_size(button.rect.center(), vec2(ICON, ICON));
-                glyph::paint(ui, glyph, area, color);
-                button.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
-                if button.clicked() {
-                    match action {
-                        Quick::New => self.request(Next::New),
-                        Quick::Open => self.request(Next::Open),
-                        Quick::Save => self.save(),
-                        Quick::Undo => self.perform(&Action::Undo),
-                        Quick::Redo => self.perform(&Action::Redo),
-                    }
-                }
-            }
-        });
-    }
-
-    pub(super) fn electrical_ribbon(&mut self, ui: &mut Ui) {
-        let texts = self.texts;
-        let running = self.project().simulation().is_some();
-        let edit = !running && !self.tabs.home;
-        ui.horizontal_top(|ui| {
-            deck(ui, texts.group_modify(), 124.0, false, |ui| {
-                let selected = edit && self.canvas.selection != Selection::default();
-                if command(ui, Glyph::Rotate, texts.rotate(), selected, false).clicked() {
-                    let result = self.canvas.rotate(self.workspace.project_mut());
-                    self.after(result);
-                }
-                if command(ui, Glyph::Remove, texts.remove(), selected, false).clicked() {
-                    let result = self.canvas.remove(self.workspace.project_mut());
-                    self.after(result);
-                }
-                if command(ui, Glyph::Reroute, texts.reroute(), edit, false).clicked() {
-                    let wires = self.document().wires().keys().cloned().collect();
-                    self.perform(&Action::Edit(Edit::Arrange(Selection {
-                        wires,
-                        ..Selection::default()
-                    })));
-                }
-                if command(ui, Glyph::Arrange, texts.arrange_all(), edit, false).clicked() {
-                    self.arrange();
-                }
-            });
-            deck(ui, texts.group_connections(), 168.0, false, |ui| {
-                let wiring = matches!(self.canvas.tool, Tool::Wire(_));
-                let joining = self.canvas.tool == Tool::Join;
-                ui.horizontal(|ui| {
-                    for (glyph, title, tool, chosen) in [
-                        (Glyph::Wire, texts.wire(), Tool::Wire(None), wiring),
-                        (Glyph::Junction, texts.junction(), Tool::Join, joining),
-                    ] {
-                        let response = large(ui, glyph, title, edit, chosen);
-                        self.take_up(ui, &response, chosen, tool);
+    pub(super) fn ribbon(&mut self, ui: &mut Ui) -> Response {
+        let sunken = skin(ui.visuals()).sunken;
+        let panel = Panel::top("faixa").show_separator_line(false).frame(theme::frame(sunken, 0));
+        let compact = self.is_compact(ui);
+        panel
+            .show(ui, |ui| {
+                entitle(ui, self.texts.menu_bar());
+                ui.spacing_mut().item_spacing = Vec2::ZERO;
+                ui.horizontal_wrapped(|ui| {
+                    ui.add_space(6.0);
+                    for section in Section::ALL {
+                        self.section_tab(ui, section);
                     }
                 });
-                if command(ui, Glyph::Catalog, texts.palette_toggle(), edit, false).clicked() {
-                    self.show_catalog(None);
-                }
-            });
-            for (group, width, keys) in [
-                (
-                    FamilyGroup::Supply,
-                    154.0,
-                    &["source.dc2", "source.dc.plus", "source.dc.minus", "source.battery"][..],
-                ),
-                (
-                    FamilyGroup::Controls,
-                    155.0,
-                    &["contact.aux.no", "button.momentary.no", "switch.maintained.no"][..],
-                ),
-                (
-                    FamilyGroup::Loads,
-                    203.0,
-                    &["coil.relay", "coil.latching", "lamp.pilot", "signal.pulse_counter"][..],
-                ),
-            ] {
-                let open = deck(ui, group.title(texts), width, edit, |ui| {
-                    for &key in keys {
-                        self.ribbon_part(ui, key, edit);
+                let fill = skin(ui.visuals()).panel;
+                theme::frame(fill, 0).show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    if self.tabs.home || self.project().simulation().is_some() {
+                        ui.disable();
                     }
-                });
-                if open {
-                    self.show_catalog(Some(group));
-                }
-            }
-            deck(ui, texts.menu_layers(), 92.0, false, |ui| {
-                self.layers_menu(ui);
-                ui.horizontal(|ui| {
-                    let enabled = self.canvas.layers.count() > 0;
-                    if large(ui, Glyph::ShowAll, texts.layers_show_all(), enabled, false).clicked()
-                    {
-                        self.canvas.layers.show_all();
-                    }
-                });
-            });
-            deck(ui, texts.group_simulation(), 160.0, false, |ui| {
-                let title = if running { texts.stop() } else { texts.simulate() };
-                let glyph = if running { Glyph::Stop } else { Glyph::Play };
-                ui.horizontal(|ui| {
-                    let response = large(ui, glyph, title, !self.tabs.home, false);
-                    if response.clicked() {
-                        if running {
-                            self.perform(&Action::Stop);
-                        } else {
-                            self.start();
-                        }
-                    }
-                    let properties = self.properties_open;
-                    if large(ui, Glyph::Properties, texts.properties(), true, properties).clicked()
-                    {
-                        self.properties_open = !self.properties_open;
-                    }
-                });
-                let advance = command(ui, Glyph::Advance, texts.advance_time(), running, false);
-                if advance.on_hover_text(super::keys(ui, ADVANCE)).clicked() {
-                    self.perform(&Action::Wait(SECOND));
-                }
-            });
-        });
-    }
-
-    fn ribbon_part(&mut self, ui: &mut Ui, key: &str, enabled: bool) {
-        let kind = TypeKey::from(key);
-        let selected = matches!(&self.canvas.tool, Tool::Insert(current, _) if current == &kind);
-        let result = ui.horizontal(|ui| {
-            let (icon, _) = ui.allocate_exact_size(vec2(19.0, 17.0), Sense::hover());
-            Self::palette_icon(ui, key, Rect::from_center_size(icon.center(), vec2(20.0, 18.0)));
-            ui.add_enabled(
-                enabled,
-                Button::new(self.texts.kind(key)).frame(false).selected(selected),
-            )
-        });
-        self.take_up(ui, &result.inner, selected, Tool::Insert(kind, Rotation::R0));
-    }
-}
-
-/// Botão grande da faixa, com o ícone acima e o nome embaixo, como na referência. O nome é o que o
-/// leitor de tela anuncia, e o ícone não tem texto próprio.
-fn large(ui: &mut Ui, glyph: Glyph, text: &str, enabled: bool, selected: bool) -> Response {
-    ui.add_enabled_ui(enabled, |ui| {
-        let (rect, response) = ui.allocate_exact_size(vec2(LARGE, LARGE_HEIGHT), Sense::click());
-        response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, text));
-        let visuals = ui.style().interact_selectable(&response, selected);
-        let radius = CornerRadius::same(crate::theme::RADIUS);
-        let accent = ui.visuals().selection.stroke.color;
-        let color = if !enabled {
-            ui.visuals().weak_text_color()
-        } else if selected {
-            accent
-        } else {
-            ui.visuals().text_color()
-        };
-        let painter = ui.painter();
-        if selected || response.hovered() {
-            painter.rect_filled(rect, radius, visuals.weak_bg_fill);
-        }
-        if response.has_focus() {
-            painter.rect_stroke(
-                rect.expand(1.0),
-                radius,
-                Stroke::new(1.5, accent),
-                StrokeKind::Outside,
-            );
-        }
-        let icon = Rect::from_center_size(
-            pos2(rect.center().x, rect.top() + 4.0 + ICON_LARGE / 2.0),
-            vec2(ICON_LARGE, ICON_LARGE),
-        );
-        glyph::paint(ui, glyph, icon, color);
-        let label = painter.layout(text.to_owned(), FontId::proportional(12.0), color, LARGE - 2.0);
-        let at = pos2(rect.center().x - label.size().x / 2.0, rect.top() + 36.0);
-        painter.galley(at, label, color);
-        response
-    })
-    .inner
-}
-
-/// Comando da faixa: ícone à esquerda e o nome do comando. O nome é o que o leitor de tela anuncia,
-/// e o ícone não tem texto próprio.
-fn command(ui: &mut Ui, glyph: Glyph, text: &str, enabled: bool, selected: bool) -> Response {
-    ui.horizontal(|ui| {
-        let (area, _) = ui.allocate_exact_size(vec2(ICON, 17.0), Sense::hover());
-        let color = if !enabled {
-            ui.visuals().weak_text_color()
-        } else if selected {
-            ui.visuals().selection.stroke.color
-        } else {
-            ui.visuals().text_color()
-        };
-        let icon = Rect::from_center_size(area.center(), vec2(ICON, ICON));
-        glyph::paint(ui, glyph, icon, color);
-        ui.add_enabled(
-            enabled,
-            Button::new(text)
-                .frame(false)
-                .selected(selected)
-                .corner_radius(crate::theme::RADIUS)
-                .wrap(),
-        )
-    })
-    .inner
-}
-
-fn deck(
-    ui: &mut Ui,
-    title: &str,
-    width: f32,
-    opens_catalog: bool,
-    content: impl FnOnce(&mut Ui),
-) -> bool {
-    let fill = ui.visuals().faint_bg_color;
-    let border = ui.visuals().window_stroke.color;
-    Frame::new()
-        .fill(fill)
-        .stroke(Stroke::new(1.0, border))
-        .corner_radius(crate::theme::RADIUS)
-        .inner_margin(4)
-        .show(ui, |ui| {
-            ui.vertical(|ui| {
-                ui.set_width(width);
-                ui.vertical(|ui| {
-                    ui.set_min_height(79.0);
-                    ui.spacing_mut().item_spacing.y = 1.0;
-                    ui.spacing_mut().interact_size.y = 18.0;
-                    content(ui);
-                });
-                ui.separator();
-                ui.vertical_centered(|ui| {
-                    let text = RichText::new(title).small();
-                    if opens_catalog {
-                        ui.add(Button::new(text).frame(false)).clicked()
+                    if compact {
+                        self.group_menus(ui);
                     } else {
-                        ui.label(text);
-                        false
+                        ui.add_space(4.0);
+                        ScrollArea::horizontal().show(ui, |ui| self.groups(ui));
                     }
-                })
-                .inner
+                });
             })
-            .inner
-        })
-        .inner
+            .response
+    }
+
+    fn section_tab(&mut self, ui: &mut Ui, section: Section) {
+        let title = section.title(self.texts);
+        let selected = self.section == section;
+        let color = skin(ui.visuals()).text;
+        let text = galley(ui, title, 13.0, color, f32::INFINITY, 1);
+        let margin = if self.is_compact(ui) { 14.0 } else { 24.0 };
+        let size = vec2(text.size().x + margin, RIBBON_TAB_HEIGHT);
+        let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+        response.widget_info(|| WidgetInfo::selected(Role::Tab, true, selected, title));
+        let skin = skin(ui.visuals());
+        if selected {
+            ui.painter().rect_filled(rect, 0, skin.panel);
+        } else if response.hovered() {
+            ui.painter().rect_filled(rect, 0, skin.hover);
+        }
+        ui.painter().galley(rect.center() - text.size() / 2.0, text, color);
+        if response.clicked() {
+            self.section = section;
+        }
+    }
+
+    fn groups(&mut self, ui: &mut Ui) {
+        let texts = self.texts;
+        let groups = self.section.groups();
+        let parts: Vec<_> = groups.iter().map(|group| Part::of(*group)).collect();
+        let sizes: Vec<_> = parts.iter().map(Vec::len).collect();
+        let frames: f32 = groups.iter().map(|_| GAP + MORE).sum();
+        let shown = share(&sizes, ui.available_width() - frames);
+        ui.horizontal_top(|ui| {
+            for ((group, parts), shown) in groups.iter().zip(parts).zip(shown) {
+                let (first, rest) = parts.split_at(shown);
+                ui.add_space(6.0);
+                ui.vertical(|ui| {
+                    let row = ui.horizontal(|ui| {
+                        for part in first {
+                            self.large(ui, *part);
+                        }
+                        if !rest.is_empty() {
+                            self.more(ui, *group, rest);
+                        }
+                    });
+                    let width = row.response.rect.width();
+                    let dim = skin(ui.visuals()).dim;
+                    let name = galley(ui, group.title(texts), 11.5, dim, width, 1);
+                    let (rect, _) = ui.allocate_exact_size(vec2(width, GROUP_NAME), Sense::hover());
+                    ui.painter().galley(rect.center() - name.size() / 2.0, name, dim);
+                });
+                ui.add_space(6.0);
+                let (line, _) = ui.allocate_exact_size(vec2(1.0, BODY), Sense::hover());
+                ui.painter().rect_filled(line, 0, skin(ui.visuals()).border);
+            }
+        });
+    }
+
+    fn part_name(&self, part: Part) -> &'static str {
+        match part {
+            Part::Wire => self.texts.wire(),
+            Part::Junction => self.texts.junction(),
+            Part::Kind(key) => self.texts.kind(key),
+        }
+    }
+
+    fn part_icon(ui: &Ui, part: Part, area: Rect) {
+        let color = skin(ui.visuals()).text;
+        let small = Rect::from_center_size(area.center(), area.size() * 0.55);
+        match part {
+            Part::Wire => icons::paint(ui.painter(), small, Icon::Wire, color),
+            Part::Junction => icons::paint(ui.painter(), small, Icon::Junction, color),
+            Part::Kind(key) => Self::palette_icon(ui, key, area),
+        }
+    }
+
+    /// Botão com o símbolo acima e o nome curto embaixo. A dica e o leitor de tela dizem o nome
+    /// inteiro.
+    fn large(&mut self, ui: &mut Ui, part: Part) {
+        let (name, tool) = (self.part_name(part), part.tool());
+        let chosen = self.has_in_hand(&tool);
+        let (rect, response) = ui.allocate_exact_size(BUTTON, Sense::click());
+        let enabled = ui.is_enabled();
+        response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, chosen, name));
+        back(ui, rect, chosen, response.hovered());
+        let icon = Rect::from_center_size(pos2(rect.center().x, rect.top() + 30.0), BUTTON_ICON);
+        let mut inside = ui.new_child(UiBuilder::new().max_rect(rect));
+        // Um símbolo largo não invade o botão ao lado.
+        inside.set_clip_rect(rect.intersect(ui.clip_rect()));
+        Self::part_icon(&inside, part, icon);
+        let color = skin(ui.visuals()).text;
+        let mut job = LayoutJob::simple(
+            short_name(name, self.texts),
+            FontId::proportional(10.5),
+            color,
+            rect.width() - 2.0,
+        );
+        job.halign = Align::Center;
+        job.wrap.max_rows = 2;
+        let text = ui.painter().layout_job(job);
+        ui.painter().galley(pos2(rect.center().x, rect.top() + 59.0), text, color);
+        let response = response.on_hover_text(name);
+        self.take_up(ui, &response, chosen, tool);
+    }
+
+    /// Os tipos do grupo que não couberam na faixa.
+    fn more(&mut self, ui: &mut Ui, group: Group, parts: &[Part]) {
+        let (rect, response) = ui.allocate_exact_size(vec2(MORE, BUTTON.y), Sense::click());
+        let name = self.texts.more_of(&parts.len().to_string(), group.title(self.texts));
+        let enabled = ui.is_enabled();
+        response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, &name));
+        back(ui, rect, false, response.hovered());
+        let icon = Rect::from_center_size(rect.center(), Vec2::splat(14.0));
+        icons::paint(ui.painter(), icon, Icon::ChevronDown, skin(ui.visuals()).text);
+        let response = response.on_hover_text(name);
+        Popup::menu(&response).show(|ui| self.rows(ui, parts));
+    }
+
+    /// A faixa de uma janela pequena: as ferramentas de fio e um menu por grupo.
+    fn group_menus(&mut self, ui: &mut Ui) {
+        ui.spacing_mut().item_spacing = vec2(4.0, 2.0);
+        ui.add_space(2.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.add_space(6.0);
+            for group in self.section.groups() {
+                let parts = Part::of(*group);
+                let (tools, kinds): (Vec<_>, Vec<_>) =
+                    parts.into_iter().partition(|part| !matches!(part, Part::Kind(_)));
+                for part in tools {
+                    let tool = part.tool();
+                    let chosen = self.has_in_hand(&tool);
+                    let response = ui.selectable_label(chosen, self.part_name(part));
+                    self.take_up(ui, &response, chosen, tool);
+                }
+                ui.menu_button(group.title(self.texts), |ui| self.rows(ui, &kinds));
+            }
+        });
+        ui.add_space(2.0);
+    }
+
+    fn rows(&mut self, ui: &mut Ui, parts: &[Part]) {
+        ui.set_min_width(ROW.x);
+        let height = (ui.ctx().content_rect().height() * 0.6).min(360.0);
+        ScrollArea::vertical().max_height(height).show(ui, |ui| {
+            for part in parts {
+                let (name, tool) = (self.part_name(*part), part.tool());
+                let chosen = self.has_in_hand(&tool);
+                let (rect, response) = ui.allocate_exact_size(ROW, Sense::click());
+                response.widget_info(|| WidgetInfo::selected(Role::Button, true, chosen, name));
+                follow_focus(&response);
+                back(ui, rect, chosen, response.hovered());
+                let icon = Rect::from_min_size(rect.min, Vec2::splat(ROW.y));
+                Self::part_icon(ui, *part, icon);
+                let color = skin(ui.visuals()).text;
+                let text = galley(ui, name, 12.0, color, ROW.x - ROW.y - 12.0, 1);
+                let at = pos2(icon.right() + 8.0, rect.center().y - text.size().y / 2.0);
+                ui.painter().galley(at, text, color);
+                if picked(&response) {
+                    self.take_up(ui, &response, chosen, tool);
+                }
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_group_should_show_something_and_the_rest_should_share_the_width() {
+        assert_eq!(share(&[10, 1, 5], BUTTON.x * 7.0), [3, 1, 3]);
+        assert_eq!(share(&[3, 2], 0.0), [1, 1]);
+        assert_eq!(share(&[3, 2], 5000.0), [3, 2]);
+    }
 }

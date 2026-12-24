@@ -8,13 +8,19 @@ use argio_app::files::{Disk, Preferences};
 use argio_app::workspace::{Event, Workspace};
 use argio_app::{Action, Version};
 use argio_tools::{Problem, Report};
-use eframe::egui::{Key, Modifiers, Panel, ScrollArea, Ui};
+use eframe::egui::{
+    Key, Modifiers, Panel, Rect, Response, Role, ScrollArea, Sense, Ui, Vec2, WidgetInfo, pos2,
+    vec2,
+};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use super::focus::Region;
 use super::reader::{announce, entitle};
+use super::widgets::{back, galley, icon_button};
+use crate::icons::{self, Icon};
+use crate::theme::{self, DOCUMENTS_HEIGHT, skin};
 
 const MAX_TABS: usize = 12;
 
@@ -431,75 +437,27 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 Some((id, title))
             })
             .collect();
-        let response = Panel::top("documentos")
+        let fill = skin(ui.visuals()).background;
+        let panel = Panel::top("documentos")
+            .show_separator_line(false)
+            .exact_size(DOCUMENTS_HEIGHT)
+            .frame(theme::frame(fill, 0));
+        let response = panel
             .show(ui, |ui| {
                 entitle(ui, texts.document_tabs());
-                ui.horizontal(|ui| {
-                    let start = ui.selectable_label(self.tabs.home, texts.start_page());
-                    if self.tabs.home {
-                        crate::theme::tab_bar(ui, start.rect);
-                    }
-                    if start.clicked() {
-                        self.show_start();
-                    }
-                    let add = ui.button("+").on_hover_text(texts.new_project());
-                    add.widget_info(|| {
-                        eframe::egui::WidgetInfo::labeled(
-                            eframe::egui::Role::Button,
-                            true,
-                            texts.new_project(),
-                        )
-                    });
-                    if add.clicked() {
-                        self.request(Next::New);
-                    }
-                    ScrollArea::horizontal().id_salt("documentos").show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            let mut move_to = None;
-                            let mut focus_ids = Vec::new();
-                            for (index, (id, name)) in rows.iter().enumerate() {
-                                let current = !self.tabs.home && *id == self.tabs.active;
-                                let tab = ui.selectable_label(current, name);
-                                if current {
-                                    crate::theme::tab_bar(ui, tab.rect);
-                                }
-                                focus_ids.push(tab.id);
-                                if tab.has_focus() {
-                                    if ui.input_mut(|input| {
-                                        input.consume_key(Modifiers::NONE, Key::ArrowLeft)
-                                    }) {
-                                        move_to = Some((index + rows.len() - 1) % rows.len());
-                                    } else if ui.input_mut(|input| {
-                                        input.consume_key(Modifiers::NONE, Key::ArrowRight)
-                                    }) {
-                                        move_to = Some((index + 1) % rows.len());
-                                    }
-                                }
-                                if tab.gained_focus() {
-                                    tab.scroll_to_me(None);
-                                }
-                                if tab.clicked() {
-                                    self.activate_tab(*id);
-                                }
-                                let close =
-                                    ui.button("×").on_hover_text(texts.close_document(name));
-                                close.widget_info(|| {
-                                    eframe::egui::WidgetInfo::labeled(
-                                        eframe::egui::Role::Button,
-                                        true,
-                                        texts.close_document(name),
-                                    )
-                                });
-                                if close.clicked() {
-                                    self.activate_tab(*id);
-                                    self.request(Next::CloseTab);
-                                }
-                            }
-                            if let Some(index) = move_to {
-                                self.activate_tab(rows[index].0);
-                                ui.memory_mut(|memory| memory.request_focus(focus_ids[index]));
-                            }
-                        });
+                ScrollArea::horizontal().id_salt("documentos").show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 2.0;
+                        ui.add_space(8.0);
+                        if self.document_tab(ui, texts.start_page(), self.tabs.home, 56.0).clicked()
+                        {
+                            self.show_start();
+                        }
+                        self.project_tabs(ui, &rows);
+                        let name = texts.new_project();
+                        if icon_button(ui, Icon::Plus, 24.0, true, name).clicked() {
+                            self.request(Next::New);
+                        }
                     });
                 });
             })
@@ -507,17 +465,86 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         self.region(Region::Documents, &response);
     }
 
+    /// Uma aba, com `margin` de espaço além do nome.
+    fn document_tab(&self, ui: &mut Ui, name: &str, current: bool, margin: f32) -> Response {
+        let skin = skin(ui.visuals());
+        let text = galley(ui, name, 13.0, skin.text, 260.0, 1);
+        let size = vec2(text.size().x + margin, DOCUMENTS_HEIGHT - 3.0);
+        let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+        response.widget_info(|| WidgetInfo::selected(Role::Tab, true, current, name));
+        let fill = if current {
+            skin.panel
+        } else if response.hovered() {
+            skin.hover
+        } else {
+            skin.sunken
+        };
+        ui.painter().rect_filled(rect, 3, fill);
+        let at = pos2(rect.left() + 12.0, rect.center().y - text.size().y / 2.0);
+        ui.painter().galley(at, text, skin.text);
+        if response.gained_focus() {
+            response.scroll_to_me(None);
+        }
+        response
+    }
+
+    fn project_tabs(&mut self, ui: &mut Ui, rows: &[(u64, String)]) {
+        let mut move_to = None;
+        let mut focus_ids = Vec::new();
+        for (index, (id, name)) in rows.iter().enumerate() {
+            let current = !self.tabs.home && *id == self.tabs.active;
+            let tab = self.document_tab(ui, name, current, 46.0);
+            focus_ids.push(tab.id);
+            if tab.has_focus() {
+                let pressed = |key| ui.input_mut(|input| input.consume_key(Modifiers::NONE, key));
+                if pressed(Key::ArrowLeft) {
+                    move_to = Some((index + rows.len() - 1) % rows.len());
+                } else if pressed(Key::ArrowRight) {
+                    move_to = Some((index + 1) % rows.len());
+                }
+            }
+            if tab.clicked() {
+                self.activate_tab(*id);
+            }
+            // O botão de fechar fica dentro da aba, à direita do nome.
+            let place = pos2(tab.rect.right() - 14.0, tab.rect.center().y);
+            let place = Rect::from_center_size(place, Vec2::splat(18.0));
+            let close = ui.interact(place, tab.id.with(id), Sense::click());
+            let title = self.texts.close_document(name);
+            close.widget_info(|| WidgetInfo::labeled(Role::Button, true, &title));
+            back(ui, place, false, close.hovered());
+            let color = skin(ui.visuals()).text;
+            icons::paint(ui.painter(), place.shrink(3.0), Icon::Close, color);
+            if close.on_hover_text(title).clicked() {
+                self.activate_tab(*id);
+                self.request(Next::CloseTab);
+            }
+        }
+        if let Some(index) = move_to {
+            self.activate_tab(rows[index].0);
+            ui.memory_mut(|memory| memory.request_focus(focus_ids[index]));
+        }
+    }
+
     pub(super) fn draw_home(&mut self, ui: &mut Ui) {
         let texts = self.texts;
         entitle(ui, texts.start_page());
-        ui.heading(texts.start_page());
         ui.horizontal(|ui| {
-            if ui.button(texts.new_project()).clicked() {
-                self.request(Next::New);
-            }
-            if ui.button(texts.open()).clicked() {
-                self.request(Next::Open);
-            }
+            let (logo, _) = ui.allocate_exact_size(Vec2::splat(72.0), Sense::hover());
+            icons::logo(ui.painter(), logo);
+            ui.add_space(8.0);
+            ui.vertical(|ui| {
+                ui.heading(texts.start_page());
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    if ui.button(texts.new_project()).clicked() {
+                        self.request(Next::New);
+                    }
+                    if ui.button(texts.open()).clicked() {
+                        self.request(Next::Open);
+                    }
+                });
+            });
         });
         ui.separator();
         ui.strong(texts.recent_projects());

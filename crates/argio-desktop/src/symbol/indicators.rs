@@ -22,29 +22,42 @@ pub(super) fn lamp(pen: &Pen<'_>, active: bool, color: Color32) {
     pen.line(&[(-DIAGONAL, DIAGONAL), (DIAGONAL, -DIAGONAL)]);
 }
 
-/// Buzina em trapézio. Tocando, fica preenchida e ganha os traços do som.
+/// Sirene: um corpo quadrado na linha dos terminais e a corneta à direita. Tocando, fica preenchida
+/// e ganha as ondas do som.
 pub(super) fn siren(pen: &Pen<'_>, active: bool, color: Color32) {
-    sounder(pen, &[(-0.4, -0.5), (0.8, -0.9), (0.8, 0.9), (-0.4, 0.5)], 0.63, active, color);
-}
-
-/// Meia-lua. Tocando, fica preenchida e ganha os traços do som.
-pub(super) fn buzzer(pen: &Pen<'_>, active: bool, color: Color32) {
-    let arc =
-        [(-0.3, -0.9), (0.2, -0.8), (0.55, -0.5), (0.7, 0.0), (0.55, 0.5), (0.2, 0.8), (-0.3, 0.9)];
-    sounder(pen, &arc, 0.84, active, color);
-}
-
-/// Corpo convexo entre os dois terminais. `edge` é a distância do centro ao contorno no eixo dos
-/// terminais.
-fn sounder(pen: &Pen<'_>, outline: &[(f32, f32)], edge: f32, active: bool, color: Color32) {
+    let (x, y) = (0.5, 0.6);
+    let body = [(-x, -y), (x, -y), (x, y), (-x, y)];
+    let horn = [(x, -0.3), (1.35, -1.0), (1.35, 1.0), (x, 0.3)];
     if active {
-        pen.fill(outline, color);
+        pen.fill(&body, color);
+        pen.fill(&horn, color);
+        pen.arc((1.35, 0.0), 0.5, -50.0, 50.0);
+        pen.arc((1.35, 0.0), 0.9, -50.0, 50.0);
+    }
+    pen.line(&[(0.0, -TERMINAL_Y), (0.0, -y)]);
+    pen.line(&[(0.0, TERMINAL_Y), (0.0, y)]);
+    pen.line(&[body[0], body[1], body[2], body[3], body[0]]);
+    pen.line(&horn);
+}
+
+/// Cigarra: meia-lua ligada pelo lado reto. Tocando, fica preenchida e ganha os traços do som.
+pub(super) fn buzzer(pen: &Pen<'_>, active: bool, color: Color32) {
+    const FLAT_X: f32 = 0.45;
+    let dome: Vec<_> = (0..=12u8)
+        .map(|step| {
+            let angle = f32::from(step).mul_add(15.0, -90.0).to_radians();
+            (angle.cos() + FLAT_X, angle.sin())
+        })
+        .collect();
+    if active {
+        pen.fill(&dome, color);
         for y in [-0.6, 0.0, 0.6] {
-            pen.line(&[(1.1, y), (1.6, y * 1.5)]);
+            pen.line(&[(1.65, y), (2.1, y * 1.4)]);
         }
     }
-    let closed: Vec<_> = outline.iter().chain(outline.first()).copied().collect();
-    pen.line(&closed);
-    pen.line(&[(0.0, -TERMINAL_Y), (0.0, -edge)]);
-    pen.line(&[(0.0, TERMINAL_Y), (0.0, edge)]);
+    pen.line(&dome);
+    pen.line(&[(FLAT_X, -1.0), (FLAT_X, 1.0)]);
+    for side in [-1.0, 1.0] {
+        pen.line(&[(0.0, side * TERMINAL_Y), (0.0, side * 0.6), (FLAT_X, side * 0.6)]);
+    }
 }

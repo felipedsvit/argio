@@ -215,19 +215,19 @@ messages! {
         menu_file new_project open save save_as quit
         menu_edit undo redo rotate remove reroute arrange_selection arrange_all
         menu_assistant menu_preferences menu_language follow_system show_numbers terminals_title variation_wires_removed
-        menu_layers layers_conductors layers_colors layers_show_all layer_hidden
+        menu_layers layers_colors layers_show_all layer_hidden
         command_line command_label command_hint command_done command_help command_empty
         show_all simulate stop simulating
-        components wire junction properties nothing_selected label coil no_coil color conductor default_color plain_wire
+        wire junction properties nothing_selected label coil no_coil color conductor default_color plain_wire
         unlinked energized lit locked
         drawing open_state closed pressed released not_energized unlit sounding silent actuated at_rest blown intact switched_on switched_off detected undetected conducting not_conducting emitting not_emitting tripped
         symbol_heading iec_60617 status_draft status_review status_verified pending none_given
         unconnected a_junction a_wire nothing_here simulation_started simulation_stopped
         menu_bar status_bar problem_list
-        group_connections group_supply group_controls group_loads group_general group_time
-        show_grid snap_always hidden_selection palette_toggle display_values show_values
+        group_general group_time
+        show_grid snap_always hidden_selection display_values show_values
         document_tabs start_page tab_limit open_in_other_tab recent_projects no_recent_projects
-        theme_menu theme_dark theme_light group_modify group_simulation
+        theme_menu theme_dark theme_light
         variation_values_removed variation_wires_and_values_removed
         ready no_problems
         hint_insert hint_wire_start hint_wire_end hint_join hint_press hint_select
@@ -245,7 +245,18 @@ messages! {
         turning_right turning_left turning stopped star delta
         fault_missing_phase fault_repeated_phase fault_winding fault_unearthed
         fault_missing_field fault_both_windings fault_rotor_open fault_missing_capacitor
-        speed_low speed_high brake_released brake_applied;
+        speed_low speed_high brake_released brake_applied
+        section_supply section_protection section_switching section_components
+        section_sensors group_ac group_dc group_conductors group_joints group_terminals
+        group_fuses group_disconnectors group_breakers group_motor_protection
+        group_surge group_contactors group_switches group_contacts group_actuators
+        group_motors group_coils group_signals group_power group_inductive
+        group_capacitive group_photoelectric group_magnetic group_physical short_names
+        title_bar menu_titles close_window maximize restore minimize list_commands
+        open_preferences open_library search_symbol library nothing_found side_panel
+        minimize_console fit_drawing zoom_in zoom_out mode_edit mode_simulation
+        chip_grid chip_snap chip_numbers chip_values view_top view_top_fit world_axes
+        north south east west axis_x axis_y;
     filled:
         installed_version(version) update_last(time) offer_version(size, version) download_progress(percent)
         package_saved(path)
@@ -256,7 +267,7 @@ messages! {
         close_document(name) active_document(name) grid_coordinates(x, y) command_unknown(word) command_not_number(word) command_usage(usage)
         permission_to_edit(name) permission_to_save(name) assistant_connected(name)
         elapsed(time)
-        counter_value(count) steps_at(count);
+        counter_value(count) steps_at(count) more_of(count, group) zoom_reset(percent);
     counted:
         problems minutes_ago hours_ago days_ago;
 }

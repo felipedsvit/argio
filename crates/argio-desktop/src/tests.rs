@@ -255,21 +255,44 @@ impl Screen {
     /// Clica em um comando da janela.
     fn press(&mut self, label: &str) {
         let texts = self.harness.state().texts();
-        if self.harness.query_all_by_label(label).next().is_none() {
-            if label == texts.wire() || label == texts.junction() {
-                self.press(texts.menu_edit());
-            } else if argio_app::model::palette_types().iter().any(|key| texts.kind(key) == label) {
-                self.press(texts.menu_edit());
-                self.press(texts.palette_toggle());
-            }
+        let mut types = argio_app::model::definitions().iter();
+        if types.any(|definition| texts.kind(definition.key) == label) {
+            return self.press_type(label);
         }
-        // O nome de um tipo também aparece nas propriedades, à direita.
         let nodes = self
             .harness
             .get_all_by_label(label)
             .filter(|node| node.accesskit_node().bounding_box().is_some());
         let first = nodes.min_by(|a, b| a.rect().left().total_cmp(&b.rect().left()));
         first.unwrap().click();
+        self.harness.run();
+    }
+
+    /// Clica em um tipo na faixa ou, se ele não estiver nela, na biblioteca.
+    fn press_type(&mut self, name: &str) {
+        // O nome também aparece nas propriedades, como texto.
+        let role = eframe::egui::accesskit::Role::Button;
+        if self.harness.query_all_by_role_and_label(role, name).next().is_none() {
+            self.search(name);
+        }
+        let found =
+            self.harness.query_all_by_role_and_label(role, name).next().map(|it| it.click());
+        if found.is_none() {
+            // Na menor janela, a lista rola e o tipo pode não estar à vista.
+            self.key(Modifiers::NONE, Key::Enter);
+        }
+        self.harness.run();
+    }
+
+    /// Procura um tipo na biblioteca, pelo nome.
+    fn search(&mut self, name: &str) {
+        let texts = self.harness.state().texts();
+        if self.harness.query_all_by_label(texts.search_symbol()).next().is_none() {
+            self.press(texts.library());
+        }
+        self.press(texts.search_symbol());
+        self.key(COMMAND, Key::A);
+        self.harness.event(Event::Text(name.to_owned()));
         self.harness.run();
     }
 
@@ -433,6 +456,52 @@ fn ca_01_reference_exercise_should_be_built_with_the_mouse() {
     assert_eq!(screen.active(), labels(&[]));
     screen.key(Modifiers::SHIFT, Key::F5);
     assert_eq!(screen.active(), None);
+}
+
+/// Arrasta um tipo da biblioteca e o solta no desenho. Fora dele, nada é inserido.
+#[test]
+fn ca_87_type_should_be_dragged_from_the_library_to_the_drawing() {
+    let mut screen = Screen::empty();
+    screen.press("Biblioteca");
+    let cell = |screen: &Screen| {
+        // Na faixa, o mesmo tipo está mais à esquerda.
+        let role = eframe::egui::accesskit::Role::Button;
+        let nodes = screen.harness.query_all_by_role_and_label(role, "Alimentação L");
+        nodes.map(|node| node.rect().center()).max_by(|a, b| a.x.total_cmp(&b.x)).unwrap()
+    };
+    let (from, to) = (cell(&screen), screen.at(4, 6));
+    screen.drag(from, to);
+    let inserted = screen.document().components().values().next().unwrap();
+    assert_eq!((inserted.kind.as_str(), inserted.at.x(), inserted.at.y()), ("source.ac.l", 4, 6));
+    screen.drag(from, from + Vec2::new(0.0, 90.0));
+    assert_eq!(screen.document().components().len(), 1);
+    assert_eq!(screen.harness.state().canvas().tool, crate::canvas::Tool::Select);
+}
+
+#[test]
+fn ca_87_panels_should_open_and_close_and_the_scale_should_change() {
+    let mut screen = Screen::seal();
+    for (button, inside) in [("Painel lateral", "Biblioteca"), ("Linha de comando", "Comando:")] {
+        assert!(screen.harness.query_all_by_label(inside).next().is_some());
+        let press = |screen: &mut Screen| {
+            let role = eframe::egui::accesskit::Role::Button;
+            screen.harness.get_by_role_and_label(role, button).click();
+            screen.harness.run();
+        };
+        press(&mut screen);
+        assert!(screen.harness.query_all_by_label(inside).next().is_none(), "{button}");
+        press(&mut screen);
+        assert!(screen.harness.query_all_by_label(inside).next().is_some(), "{button}");
+    }
+    let before = screen.harness.state().canvas().magnification();
+    screen.press("Ampliar");
+    assert!(screen.harness.state().canvas().magnification() > before);
+    screen.harness.get_by_label_contains("Voltar a 100%").click();
+    screen.harness.run();
+    assert!((screen.harness.state().canvas().magnification() - 1.0).abs() < 0.001);
+    screen.press("Enquadrar o desenho");
+    let window = screen.harness.state();
+    assert!(window.canvas().shows_all(window.document()));
 }
 
 #[test]
@@ -664,7 +733,8 @@ fn ca_53_edge_of_the_actuator_should_operate_the_control() {
         ("switch.maintained.no", 1.8),
         ("button.mushroom.no", 2.0),
         ("switch.limit.no", 2.0),
-        ("detector.magnetic.2w.no", 2.5),
+        ("detector.pressure.no", 2.5),
+        ("detector.magnetic.2w.no", 1.9),
     ] {
         let mut screen = circuit_with(kind);
         screen.press("Simular");
@@ -1339,6 +1409,12 @@ fn ca_35_wire_drawn_with_corners_should_keep_them() {
     }
     let [from, corner, to] = [(0, 8), (10, 12), (20, 8)].map(|(x, y)| screen.at(x, y));
     screen.click(from);
+    println!(
+        "T {:?} {:?} {from:?} {:?}",
+        screen.harness.state().canvas().tool,
+        screen.document().components().values().map(|c| c.at).collect::<Vec<_>>(),
+        screen.at(0, 8)
+    );
     screen.click(corner);
     assert_eq!(screen.document().wires().len(), 0, "o fio ainda está em andamento");
     screen.click(to);

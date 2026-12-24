@@ -40,6 +40,12 @@ Os registros abaixo propõem uma arquitetura para essa primeira versão. O repos
 | [026](#adr-026--número-de-exibição-dos-terminais) | Número de exibição dos terminais | Proposta |
 | [027](#adr-027--variações-de-um-componente) | Variações de um componente | Proposta |
 | [028](#adr-028--camadas-por-condutor-e-por-cor) | Camadas por condutor e por cor | Proposta |
+| [029](#adr-029--faixa-de-comandos-e-área-de-desenho) | Faixa de comandos e área de desenho | Proposta, substituída em parte pela 034 |
+| [030](#adr-030--detectores-de-quatro-fios) | Detectores de quatro fios | Proposta |
+| [031](#adr-031--abas-de-esquemas-na-janela) | Abas de esquemas na janela | Proposta |
+| [032](#adr-032--valores-de-exibição) | Valores de exibição | Proposta |
+| [033](#adr-033--desenho-dos-símbolos-e-terminais-dos-detectores) | Desenho dos símbolos e terminais dos detectores | Proposta |
+| [034](#adr-034--janela-no-estilo-de-um-programa-de-cad) | Janela no estilo de um programa de CAD | Proposta |
 
 Uma ADR aceita não muda de conteúdo: uma nova a substitui e as duas passam a se referenciar. Correções de texto são permitidas.
 
@@ -135,7 +141,7 @@ A ausência de `coil` representa uma associação pendente e impede apenas a sim
 
 **Identificadores** — São únicos por tipo de entidade: um componente e um fio podem ter o mesmo texto, pois `ComponentId` e `WireId` são tipos distintos. Itens novos recebem um UUID v4 em texto, sem reutilizar o de itens removidos. O gerador é injetado, para que os testes usem sequências fixas. Arquivos com outros identificadores que respeitem o esquema continuam válidos.
 
-**Geometria** — Coordenadas são inteiros em unidades de grade, com `y` crescendo para baixo. O catálogo define o deslocamento de cada terminal em relação à origem do componente, e a rotação é horária em torno dela. Nos tipos de dois terminais, o primeiro terminal (`+`, `1`, `A1`, `X1`, `BN`) fica em `(0, −2)` e o segundo (`−`, `2`, `A2`, `X2`, `BU`) em `(0, 2)`. Os polos avulsos `source.dc.plus` e `source.dc.minus` têm um terminal só, em `(0, 2)`. Um dispositivo de vários polos põe cada polo em uma coluna, a 2 unidades da vizinha, com os terminais de cima em `y = −2` e os de baixo em `y = 2`, numerados em sequência (`1` e `2` no primeiro polo, `3` e `4` no segundo) e com o neutro em `N1` e `N2`. Um contato comutado tem o comum `11` embaixo, em `(0, 2)`, e `12` e `14` em cima, em `(−1, −2)` e `(1, −2)`. O detector de três fios tem `BN` e `BU` à esquerda e a saída `BK` ao lado, em cima se comuta o negativo e embaixo se comuta o positivo. O corpo do símbolo cobre a largura dos terminais de cima e de baixo, e um terminal ao lado fica fora dele. `points` guarda apenas os vértices intermediários do fio. Um fio editado só tem trechos horizontais e verticais e não passa sobre componentes ([ADR-003](#adr-003--edição-por-comandos-e-sessão-de-simulação-isolada)). O formato não exige isso: um arquivo com fios inclinados abre e não muda até ser editado. Coordenadas são `i32`. Produtos de coordenadas, usados em cruzamentos e distâncias, são calculados em `i64`, pois podem exceder `i32` dentro dos limites do formato.
+**Geometria** — Coordenadas são inteiros em unidades de grade, com `y` crescendo para baixo. O catálogo define o deslocamento de cada terminal em relação à origem do componente, e a rotação é horária em torno dela. Nos tipos de dois terminais, o primeiro terminal (`+`, `1`, `A1`, `X1`, `BN`) fica em `(0, −2)` e o segundo (`−`, `2`, `A2`, `X2`, `BU`) em `(0, 2)`. Os polos avulsos `source.dc.plus` e `source.dc.minus` têm um terminal só, em `(0, 2)`. Um dispositivo de vários polos põe cada polo em uma coluna, a 2 unidades da vizinha, com os terminais de cima em `y = −2` e os de baixo em `y = 2`, numerados em sequência (`1` e `2` no primeiro polo, `3` e `4` no segundo) e com o neutro em `N1` e `N2`. Um contato comutado tem o comum `11` embaixo, em `(0, 2)`, e `12` e `14` em cima, em `(−1, −2)` e `(1, −2)`. O detector de três fios tem `BN` em `(0, −2)`, `BU` em `(0, 2)` e a saída `BK` à direita, em `(2, 0)`, seja qual for o polo que ela comuta. O de quatro fios tem as saídas `BK` em `(2, −1)` e `WH` em `(2, 1)`. Até a versão 20 do formato, `BN` e `BU` ficavam em `x = −1` e a saída mudava de altura com o polo ([ADR-033](#adr-033--desenho-dos-símbolos-e-terminais-dos-detectores)). O corpo do símbolo cobre a largura dos terminais de cima e de baixo, e um terminal ao lado fica fora dele. `points` guarda apenas os vértices intermediários do fio. Um fio editado só tem trechos horizontais e verticais e não passa sobre componentes ([ADR-003](#adr-003--edição-por-comandos-e-sessão-de-simulação-isolada)). O formato não exige isso: um arquivo com fios inclinados abre e não muda até ser editado. Coordenadas são `i32`. Produtos de coordenadas, usados em cruzamentos e distâncias, são calculados em `i64`, pois podem exceder `i32` dentro dos limites do formato.
 
 **Alternativas e consequências** — Inferir vínculos pelo nome ou pela coincidência de coordenadas simplificaria a inserção inicial. Também permitiria que uma renomeação ou um arraste alterasse o circuito. Com referências explícitas, o editor precisa criar junções intencionalmente e restaurar os mesmos identificadores ao desfazer uma exclusão.
 
@@ -871,7 +877,7 @@ O formato sobe para a versão 10, com `on_ms` e `off_ms` em `params` da bobina. 
 - **Edição** — `Edit::Retype` troca o tipo em uma etapa do histórico. Mantém posição, rotação, rótulo, vínculo com a bobina, cor admitida pelo tipo novo e os números dos terminais que seguem. Os fios dos terminais com correspondente vão para o terminal novo e são retraçados. Os dos terminais sem correspondente são desligados, como em `Disconnect`: o resto da rede continua ligado entre si. Desfazer restaura tudo. Um tipo que não é variação do atual é recusado como `not_a_variation`, sem mudar nada.
 - **Decisão sobre fios que perdem o terminal** — O fio é apagado e a janela avisa, e não a troca recusada: quem escolhe 2 fios em um sensor de 3 fios já sabe que o terminal `BU` some, e desfazer devolve o fio. A operação das ferramentas não tem aviso e usa a mesma regra.
 - **Ferramentas** — A operação `retype` recebe o rótulo e o tipo novo. O `catalog` traz, em `variations`, os tipos em que cada um troca, por aspecto.
-- **Janela** — Um campo por aspecto no painel de propriedades, com o nome do aspecto e a opção atual, alcançável pelo teclado. O painel rola, e cada campo segue o foco. A paleta mostra uma entrada por família: o primeiro tipo na ordem do catálogo é a escolha inicial, e as demais opções são alcançadas pelas propriedades.
+- **Janela** — Um campo por aspecto no painel de propriedades, com o nome do aspecto e a opção atual, alcançável pelo teclado. O painel rola, e cada campo segue o foco. A faixa e a biblioteca mostram todos os tipos ([ADR-034](#adr-034--janela-no-estilo-de-um-programa-de-cad)), e trocar pelas propriedades evita refazer o desenho.
 
 **Verificação** — [CA-80](PRD.md#cenários-de-aceite) cobre a troca que mantém fios e vínculo, a que desliga fios, a dos sensores, a recusa e o desfazer. As ferramentas ficam em `argio-tools/tests/desk.rs`, a regra de correspondência em `argio-catalog/src/variants.rs` e a janela em `argio-desktop/src/tests.rs`.
 
@@ -889,6 +895,8 @@ O formato sobe para a versão 10, com `on_ms` e `off_ms` em `params` da bobina. 
 **Verificação** — [CA-81](PRD.md#cenários-de-aceite) confere o desenho, o mouse, a simulação e o teclado, e `layers/tests.rs` confere o mapa das camadas com o catálogo.
 
 ## ADR-029 — Faixa de comandos e área de desenho
+
+**Ver também** — A [ADR-034](#adr-034--janela-no-estilo-de-um-programa-de-cad) refaz a faixa, os menus, o catálogo e as cores. A linha de comando, as coordenadas e os grupos de propriedades descritos aqui continuam valendo.
 
 **Proposta** — Organizar a janela com uma faixa de abas, desenho ao centro, propriedades à direita e linha de comando sobre a barra de estado (#20). A faixa substitui o menu principal. Arquivo, Editar, Assistente, Preferências e Ajuda mostram seus comandos ao selecionar a aba. Ver tudo e Simular/Parar executam a ação direto na faixa.
 
@@ -927,3 +935,62 @@ As quantidades usam texto decimal canônico com unidade, como `0.75 kW`, a faixa
 usa `4..6 A` e a observação admite até 512 caracteres. Os valores ficam no
 painel e no leitor de tela. Mostrar valores desenha os dados técnicos perto
 do rótulo. O documento continua elétrico e o motor ignora esses dados.
+
+## ADR-033 — Desenho dos símbolos e terminais dos detectores
+
+**Proposta** — Os 167 tipos seguem o desenho da [biblioteca visual](simbolos.md), com
+os terminais do catálogo. A caneta ganha arcos, setas e letras. As letras são nomes de
+terminais e siglas da norma, ficam de pé em qualquer rotação e não passam pelo catálogo
+de textos. O desenho continua a mostrar o estado durante a simulação.
+
+O detector de três fios passa a ter o positivo em cima, o negativo embaixo e a saída à
+direita, alinhada ao centro. No de quatro fios, só a alimentação muda de lugar. Isso muda
+o ponto em que o fio chega, então o formato sobe para a versão 21, com a mesma estrutura
+da 20. Na leitura das versões 1 a 20, cada fio ligado a um terminal que mudou ganha um
+vértice no lugar antigo. O componente não se move, as ligações são as mesmas e o traçado
+da pessoa é mantido. O vértice é dispensado quando o fio já segue pela mesma reta, e
+também quando o arquivo está no limite de vértices: nesse caso o último trecho pode ficar
+inclinado até a próxima edição.
+
+A leitura fica em `argio-storage`, que não conhece o catálogo. Por isso os deslocamentos
+antigos e novos desses detectores estão escritos em `format/detectors.rs`, e não mudam
+com o catálogo. Uma nova mudança de terminais precisa de outra versão.
+
+**Alternativa recusada** — Deslocar o componente uma unidade manteria os fios da
+alimentação, mas poderia pô-lo sobre um vizinho.
+
+**Verificação** — [CA-86](PRD.md#cenários-de-aceite) e o teste
+`every_lead_should_end_on_a_terminal`, que confere cada traço com o seu terminal.
+
+## ADR-034 — Janela no estilo de um programa de CAD
+
+**Proposta** — A janela é refeita com a aparência do protótipo: barra de título própria, menus,
+faixa de componentes em cinco abas, abas de projeto, painel lateral, console e barra de estado.
+Substitui, da [ADR-029](#adr-029--faixa-de-comandos-e-área-de-desenho), a faixa, os menus, o catálogo
+e as cores. O projeto, o formato, as ferramentas e a simulação não mudam.
+
+- **Só o que funciona aparece** — O protótipo tem botões sem ação no ArgIO, como imprimir, usuário e
+  os modos `POLAR` ou `OTRACK`. Eles ficam de fora até existirem. O encaixe na grade é mostrado como
+  informação, e não como botão, porque o esquema só usa coordenadas inteiras.
+- **Barra de título** — A janela abre sem a decoração do sistema. `window/title.rs` desenha a logo, o
+  acesso rápido, o nome do projeto, a procura e os controles, e trata de mover e redimensionar.
+- **Faixa gerada do catálogo** — `window/families.rs` põe cada tipo em um grupo pela chave, e um
+  teste confere que todos têm lugar. Cada grupo mostra os tipos que couberem, com o desenho real do
+  símbolo, e os demais ficam no menu dele. Abaixo de 1000 × 640, cada grupo é só um menu, e o console
+  mostra só a linha.
+- **Biblioteca** — Fica no painel lateral, junto das propriedades. A procura ignora maiúsculas e
+  acentos. `A` ou `Insert` leva a ela, e `Enter` pega o primeiro resultado. Depois da escolha, o
+  painel volta ao que mostrava. Um tipo também pode ser arrastado para o desenho.
+- **Área de desenho** — A bússola e os eixos ficam atrás do desenho. O centro da bússola enquadra o
+  desenho, e ela some quando há algo no lugar, para não tapar nem roubar o clique.
+- **Cores** — O tema escuro usa o azul-carvão do protótipo, e o claro, tons equivalentes. O console é
+  claro nos dois. Onde a cor do protótipo não passa no contraste do PRD, vale o contraste.
+- **Ícones** — São desenhados em código, com a cor do tema. As máscaras da Microsoft saíram, e com
+  elas o aviso de licença. A logo do pacote é a mesma da janela.
+
+**Consequências** — Sem a decoração do sistema, a janela perde o menu dela e, em alguns ambientes, o
+encaixe nas bordas da tela. Os atalhos do sistema para mover e fechar continuam. Isso só foi
+conferido em Linux com X11. Falta conferir em Wayland, Windows e macOS.
+
+**Verificação** — [CA-83 e CA-87](PRD.md#cenários-de-aceite), o percurso da janela nos três idiomas,
+em três tamanhos, e o contraste nos dois temas.

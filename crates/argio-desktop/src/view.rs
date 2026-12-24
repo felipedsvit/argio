@@ -74,9 +74,10 @@ impl View {
         self.center = fixed - (at - self.area.center()) / self.scale;
     }
 
-    /// Mostra um único símbolo, na origem do desenho.
-    pub fn center_on(&mut self, scale: f32) {
-        (self.center, self.scale) = (Vec2::ZERO, scale);
+    /// Mostra uma área do desenho no maior tamanho que couber, até `scale`.
+    pub fn show_box(&mut self, bounds: Rect, scale: f32) {
+        let fits = (self.area.width() / bounds.width()).min(self.area.height() / bounds.height());
+        (self.center, self.scale) = (bounds.center().to_vec2(), fits.min(scale));
     }
 
     /// Mostra o desenho inteiro.
@@ -129,12 +130,22 @@ impl Spot {
     }
 }
 
-fn bounds(document: &Document) -> Option<Rect> {
+/// Se há algo do desenho nesta área. Compara pontos, com folga para os símbolos e os textos deles.
+pub fn touches(document: &Document, area: Rect) -> bool {
+    let area = area.expand(3.0);
+    points(document).any(|at| area.contains(at))
+}
+
+/// Os componentes, as junções e os vértices.
+fn points(document: &Document) -> impl Iterator<Item = Pos2> {
     let components = document.components().values().map(|component| component.at);
     let junctions = document.junctions().values().map(|junction| junction.at);
     let bends = document.wires().values().flat_map(|wire| wire.points.iter().copied());
-    let mut all =
-        components.chain(junctions).chain(bends).map(|at| vec((at.x(), at.y())).to_pos2());
+    components.chain(junctions).chain(bends).map(|at| vec((at.x(), at.y())).to_pos2())
+}
+
+fn bounds(document: &Document) -> Option<Rect> {
+    let mut all = points(document);
     let first = all.next()?;
     Some(all.fold(Rect::from_min_max(first, first), |mut bounds, at| {
         bounds.extend_with(at);
@@ -176,6 +187,11 @@ pub fn position(document: &Document, end: &Endpoint) -> Option<Xy> {
             found.find(|(terminal, _)| *terminal == name.as_str()).map(|(_, at)| at)
         }
     }
+}
+
+/// Onde ficam os terminais de um componente.
+pub fn ends_of(component: &Component) -> impl Iterator<Item = (f32, f32)> {
+    terminals(component).map(|(_, at)| (vec(at).x, vec(at).y))
 }
 
 /// Os terminais de um componente, com a posição de cada um.

@@ -98,9 +98,11 @@ Temporizadores, motores, proteções, eletrônica de potência, lógica program�
 | RF-41 | Trocar um componente por uma variação do mesmo tipo | O painel de propriedades e as ferramentas trocam um contato, botão, sensor ou dispositivo multipolar por uma variação dele, como NA por NF, NPN por PNP ou 1 por 3 polos, mantendo posição, rótulo, vínculo com a bobina e os fios dos terminais que existem nos dois tipos. O fio de um terminal que some é desligado, na mesma etapa, e desfazer o devolve. |
 | RF-42 | Esconder o desenho por camada | A janela esconde e mostra, por camada, os fios de cada tipo de condutor e os componentes de cada cor, sem mudar o projeto nem a simulação. O que está escondido não responde ao mouse, segue alcançável pelo teclado e é anunciado como oculto, e a barra de estado diz quantas camadas estão escondidas. |
 | RF-43 | Detector com saídas complementares | Detectores NPN e PNP de quatro fios comutam as saídas NA e NF juntas. |
-| RF-44 | Faixa de comandos | As abas dão acesso às ações e às famílias do catálogo. A janela agrupa propriedades, aceita edições pela linha de comando e mostra coordenadas e grade. |
+| RF-44 | Faixa de componentes e linha de comando | Os menus dão acesso às ações, e cinco abas da faixa, a todos os tipos do catálogo, em grupos. A janela agrupa propriedades, aceita edições pela linha de comando e mostra coordenadas e grade. |
 | RF-45 | Abas de projeto | Editar, salvar, recuperar e simular projetos independentes na mesma janela. |
 | RF-46 | Valores de exibição | Guardar e editar valores e observações do esquema sem alterar o comportamento elétrico. |
+| RF-47 | Símbolos alinhados aos fios | Cada terminal fica na ponta de um traço do símbolo, na grade. O detector de três fios tem o positivo em cima, o negativo embaixo e a saída à direita. Projetos anteriores abrem com as mesmas ligações. |
+| RF-48 | Biblioteca, painéis e escala | Procurar um tipo pelo nome, sem acentos, e inseri-lo com um clique, arrastando ou pelo teclado. Abrir e fechar o painel lateral e o console. Ampliar, reduzir e enquadrar o desenho pela barra de estado. |
 
 ## Linha de comando e assistentes de IA
 
@@ -286,9 +288,11 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | CA-80 | Em um esquema ligado, trocar um botão NA pelo NF, um contato NA+NF pelo NF, um sensor NPN pelo PNP e pelo de 2 fios, e um contato com bobina pelo NF. Tentar trocar um botão por um contato, por um tipo inexistente e por ele mesmo. Desfazer cada troca. | Os fios dos terminais que existem nos dois tipos seguem, o rótulo, a posição e a bobina ficam, e a simulação já usa o tipo novo. O fio de um terminal que some é desligado e o resto da rede segue ligado. Os tipos que não são variação são recusados como `not_a_variation`, sem mudar nada. Cada desfazer devolve o desenho anterior. |
 | CA-81 | Em um esquema com sinalizadores de cores diferentes e fios positivo e negativo, esconder a cor vermelha e o condutor positivo pelo menu de Preferências. Clicar onde estavam, simular, depois mostrar tudo. Repetir só com o teclado. | Os escondidos saem do desenho e não respondem ao mouse, a barra de estado diz `Camadas ocultas: 2`, o projeto continua igual e sem alterações pendentes, e a simulação acende o sinalizador escondido. Pelo teclado, o componente escondido é alcançado e anunciado como oculto. `Mostrar todas` devolve tudo. |
 | CA-82 | Simular as duas saídas dos oito detectores de quatro fios com uma carga em cada saída. Interromper WH e, em outro ensaio, ligar BK ao polo oposto ao comutado. | Só a carga de WH acende em repouso. A detecção acende só a de BK. Soltar restaura o repouso. O fio interrompido é diagnosticado antes de simular e o curto aparece ao detectar. |
-| CA-83 | Inserir, ligar, mover, girar e remover pela linha de comando. Tentar comando inválido, desfazer e alternar a grade pelo teclado. Percorrer a faixa, o catálogo e os grupos de propriedades nos três idiomas. | Cada edição bem-sucedida ocupa uma etapa no histórico. A recusa é anunciada e mantém o texto. A grade pode sumir, e as coordenadas continuam inteiras. Os controles têm foco visível e nomes acessíveis. |
+| CA-83 | Inserir, ligar, mover, girar e remover pela linha de comando. Tentar comando inválido, desfazer e alternar a grade pelo teclado. Percorrer os menus, a faixa, a biblioteca e os grupos de propriedades nos três idiomas. | Cada edição bem-sucedida ocupa uma etapa no histórico. A recusa é anunciada e mantém o texto. A grade pode sumir, e as coordenadas continuam inteiras. Os controles têm foco visível e nomes acessíveis. |
 | CA-84 | Abrir dois projetos, iniciar uma simulação e trocar de aba enquanto a primeira grava. | A gravação, o histórico e o tempo continuam pertencendo ao projeto de origem. |
 | CA-85 | Anotar uma fonte e um sensor, desfazer a edição e salvar em formato v20. | O valor com unidade pode ser descrito, reaberto e desfeito. A simulação tem o mesmo resultado. |
+| CA-86 | Abrir projetos das versões 19 e 20 com detectores de três e quatro fios, em várias rotações, e simulá-los. | Os fios chegam aos terminais novos por trechos retos, sem mudar as ligações, a posição dos componentes nem o traçado anterior. A simulação responde à detecção. O projeto é gravado na versão 21. |
+| CA-87 | Procurar um tipo na biblioteca e arrastá-lo para o desenho. Soltá-lo fora do desenho. Fechar e reabrir o painel lateral e o console. Ampliar, voltar a 100% e enquadrar. | O tipo é inserido no ponto da grade em que foi solto, e fora do desenho nada muda. Cada painel volta com o mesmo conteúdo. A escala mostrada acompanha o desenho, que fica inteiro à vista ao enquadrar. |
 | CA-61 | Energizar uma bobina com atraso de 1500 ms e um contato temporizado por ela. Apertar S1, esperar, soltar antes do fim do atraso e depois do fim. Repetir com atraso só para desenergizar e com os dois, em NA e em NF. Pedir atraso num tipo que não o aceita e um atraso acima de uma hora. | O contato só muda quando o tempo decorrido alcança o atraso, e soltar antes não muda nada. O atraso de desenergização segura o contato depois de a bobina cair. Sem atraso, o contato é igual ao auxiliar. Um laço temporizado pisca e não trava; sem atraso, oscila e para. O tipo sem atraso é recusado com `delay_not_accepted`, e o atraso acima de uma hora com `invalid_delay`. |
 
 ### Rastreabilidade
@@ -341,6 +345,8 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | RF-44 | CA-83 |
 | RF-45 | CA-84 |
 | RF-46 | CA-85 |
+| RF-47 | CA-86 |
+| RF-48 | CA-87 |
 | Acessibilidade | CA-40 |
 | Desempenho | CA-13, CA-20 |
 | Distribuição | CA-29 |

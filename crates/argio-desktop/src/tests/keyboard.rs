@@ -1,9 +1,10 @@
 //! Uso completo só com o teclado (RF-09).
 
 use super::*;
+use crate::canvas::Tool;
 use crate::i18n::Language;
 use crate::view::position;
-use argio_app::model::{Rotation, palette_types};
+use argio_app::model::Rotation;
 use argio_tools::Code;
 use eframe::egui::Popup;
 use egui_kittest::kittest::NodeT;
@@ -110,16 +111,12 @@ impl Keyboard {
         focused_name(&self.0)
     }
 
-    /// Insere um componente pelo catálogo e o deixa em `to`. O cursor está em `from`.
+    /// Insere um componente pela procura da biblioteca e o deixa em `to`. O cursor está em `from`.
     fn insert(&mut self, name: &str, from: &mut (i32, i32), to: (i32, i32)) {
         self.key(Key::A);
-        for _ in 0..20 {
-            if self.focused() == name {
-                break;
-            }
-            self.key(Key::ArrowDown);
-        }
-        assert_eq!(self.focused(), name);
+        assert_eq!(self.focused(), self.0.harness.state().texts().search_symbol());
+        self.0.harness.event(Event::Text(name.to_owned()));
+        self.0.harness.run();
         self.key(Key::Enter);
         assert!(self.on_canvas());
         self.go(from, to);
@@ -452,8 +449,6 @@ fn f6_and_tab_should_reach_everything_and_come_back() {
     keys.with(Modifiers::SHIFT, Key::F5);
     keys.reach("Pronto para simular");
     keys.key(Key::Enter);
-    keys.reach("Catálogo");
-    keys.key(Key::Enter);
     keys.reach_canvas();
 
     // `F6` passa por todos os painéis e volta, nos dois sentidos.
@@ -469,7 +464,16 @@ fn f6_and_tab_should_reach_everything_and_come_back() {
         }
     };
     let forward = around(Modifiers::NONE);
-    assert_eq!(forward, ["Rótulo", "Comando:", "Mostrar grade", "Arquivo", "Início", "Fonte CC"]);
+    let panels = [
+        "Propriedades",
+        "Comando:",
+        "Mostrar grade",
+        "Novo (Ctrl+N)",
+        "Arquivo",
+        "Alimentação e ligações",
+        "Início",
+    ];
+    assert_eq!(forward, panels);
     let mut back = around(Modifiers::SHIFT);
     back.reverse();
     assert_eq!(back, forward);
@@ -477,7 +481,7 @@ fn f6_and_tab_should_reach_everything_and_come_back() {
     // `Tab` sai do desenho? Não: ele percorre componentes e terminais. `F6` sai, e fora do desenho
     // o `Tab` passa por todos os comandos.
     keys.key(Key::F6);
-    while keys.focused() != "Arquivo" {
+    while keys.focused() != "Novo (Ctrl+N)" {
         keys.key(Key::F6);
     }
     let mut seen = vec![];
@@ -495,10 +499,19 @@ fn f6_and_tab_should_reach_everything_and_come_back() {
         "Ver tudo",
         "Simular",
         "Fonte CC",
-        "Contato NA",
-        "Botão NA",
-        "Bobina de relé",
-        "Lâmpada piloto",
+        "Bateria",
+        "Proteção",
+        "Sensores",
+        "Mais em Bornes: 4",
+        "Procurar símbolo",
+        "Abrir as preferências",
+        "Minimizar",
+        "Propriedades",
+        "Biblioteca",
+        "Minimizar o console",
+        "Ampliar",
+        "Enquadrar o desenho",
+        "Painel lateral",
         "Fio (W)",
         "Junção (J)",
         "Rótulo",
@@ -707,7 +720,16 @@ fn buttons_should_be_chosen_with_the_keyboard_during_the_simulation() {
         seen.push(keys.focused());
         assert!(seen.len() < 12, "{seen:?}");
     }
-    assert_eq!(seen, ["Comando:", "Mostrar grade", "Arquivo", "Início"]);
+    let panels = [
+        "Propriedades",
+        "Comando:",
+        "Mostrar grade",
+        "Novo (Ctrl+N)",
+        "Arquivo",
+        "Alimentação e ligações",
+        "Início",
+    ];
+    assert_eq!(seen, panels);
     // O `A` de antes não ficou guardado para quando a simulação terminasse.
     keys.with(Modifiers::SHIFT, Key::F5);
     assert!(keys.on_canvas() && keys.0.active().is_none());
@@ -752,9 +774,16 @@ fn every_command_should_be_reachable_at_200_percent_in_every_language() {
             problem("K1.1"),
             problem("K1.2"),
         ];
-        wanted.extend(palette_types().iter().map(|key| texts.kind(key).to_owned()));
-        keys.key(Key::A);
-        assert_eq!(keys.focused(), texts.kind("source.dc2"));
+        let sections = [
+            texts.section_supply(),
+            texts.section_protection(),
+            texts.section_switching(),
+            texts.section_components(),
+            texts.section_sensors(),
+        ];
+        wanted.extend(sections.map(str::to_owned));
+        let groups = [texts.group_ac(), texts.group_dc(), texts.group_conductors()];
+        wanted.extend(groups.map(str::to_owned));
 
         keys.ribbon(texts.menu_file());
         let mut seen = vec![];
@@ -780,9 +809,9 @@ fn every_command_should_be_reachable_at_200_percent_in_every_language() {
             keys.ribbon(menu);
             keys.key(Key::Enter);
             keys.tab_to(item);
+            keys.key(Key::Escape);
             assert!(!Popup::is_any_open(&keys.0.harness.ctx));
         }
-        // A faixa mantém os comandos da aba selecionada.
         keys.ribbon(texts.menu_edit());
         keys.key(Key::Enter);
         keys.tab_to(texts.undo());
@@ -797,6 +826,33 @@ fn every_command_should_be_reachable_at_200_percent_in_every_language() {
         keys.key(Key::Enter);
         assert!(keys.0.shows("File"));
         assert!(!Popup::is_any_open(&keys.0.harness.ctx));
+    }
+}
+
+/// A procura por cada nome é conferida em `window/library.rs`. Aqui, um tipo de cada seção.
+#[test]
+fn ca_87_types_should_be_found_and_taken_with_the_keyboard_in_every_language() {
+    for tag in ["pt", "es", "en"] {
+        let mut screen = Screen::empty();
+        screen.harness = window_in(Some(tag), &screen.folder, TestDisk::default());
+        let mut keys = Keyboard::new(screen);
+        let texts = keys.0.harness.state().texts();
+        for key in [
+            "source.battery",
+            "protection.mcb.iii",
+            "contactor.iii",
+            "motor.ac.3ph",
+            "detector.inductive.pnp.no",
+        ] {
+            keys.key(Key::A);
+            keys.0.harness.event(Event::Text(texts.kind(key).to_owned()));
+            keys.0.harness.run();
+            keys.key(Key::Enter);
+            let tool = Tool::Insert(key.into(), Rotation::R0);
+            assert_eq!(keys.0.harness.state().canvas().tool, tool);
+            assert!(keys.on_canvas());
+            keys.key(Key::Escape);
+        }
     }
 }
 
@@ -848,6 +904,8 @@ fn every_recovery_copy_should_be_reachable_in_the_smallest_window() {
             keys.key(Key::Enter);
         }
         keys.key(Key::A);
+        keys.0.harness.event(Event::Text("Fonte CC".to_owned()));
+        keys.0.harness.run();
         keys.key(Key::Enter);
         keys.key(Key::Enter);
         keys.0.harness.state_mut().pass(COPY_INTERVAL);

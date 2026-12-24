@@ -35,16 +35,25 @@ use argio_app::model::{
 };
 use blocks::{block, socket, through};
 use coils::{coil, counter, latch};
-use contacts::{common, contacts};
+use contacts::{common, contactor_mark, contacts};
 use eframe::egui::{Color32, Painter};
 use indicators::{buzzer, lamp, siren};
 use loads::{brake, emitter, resistor};
 use motors::motor;
 use pen::Pen;
-use protection::{Column, Mark, breaker, fuse, overload, poles, surge};
-use sensors::{dual_sensor, sensor};
+use protection::{Column, Mark, fuse, motor_breaker, overload, poles, residual, surge};
+use sensors::{dual_sensor, is_boxed, sensor, two_wire};
 use sources::{battery, mains, single_pole, source};
 use transformers::{autotransformer, resistors, transformer};
+
+/// Começo da chave dos polos de contator, que levam a marca da função no contato fixo.
+const CONTACTOR: &str = "contactor.";
+
+/// Começo da chave dos disjuntores-motores, que mostram os dois disparadores.
+const MOTOR_BREAKER: &str = "protection.motor_breaker.";
+
+/// O terminal de cima do polo de neutro.
+const NEUTRAL_POLE: &str = "N1";
 
 /// Desenha um componente.
 pub fn draw(painter: &Painter, view: &View, component: &Component, mode: RenderMode, ink: Ink) {
@@ -53,6 +62,9 @@ pub fn draw(painter: &Painter, view: &View, component: &Component, mode: RenderM
     let pen = Pen::paint(painter, view, at, component.rotation, ink.line);
     let active = tinted(definition, component, ink);
     shape(&pen, definition, mode.state(component), active);
+    if let Some(delays) = component.delays {
+        coils::delays(&pen, delays.on_ms() > 0, delays.off_ms() > 0);
+    }
 }
 
 /// O preenchimento de uma carga ligada: o do componente, se ele tem cor, ou o padrão.
@@ -77,6 +89,9 @@ fn shape(pen: &Pen<'_>, definition: &Definition, state: State, active: Color32) 
         ElectricalRole::Contact { timing, .. } => {
             let columns = columns(definition.role, state);
             contacts(pen, &columns);
+            if definition.key.starts_with(CONTACTOR) {
+                contactor_mark(pen, &columns);
+            }
             if let Some(first) = columns.first() {
                 contacts::delay(pen, timing, first.x, first.crossing());
             }
@@ -120,7 +135,12 @@ fn columns(role: ElectricalRole, state: State) -> Vec<Column> {
         .map(|path| {
             let at = pins.iter().find(|pin| pin.name == path.ends[0]).map_or(0, |pin| pin.at.0);
             let x = f32::from(i16::try_from(at).unwrap_or(0));
-            Column { x, rest: path.rest, closed: (path.rest == ContactState::Closed) != operated }
+            Column {
+                x,
+                rest: path.rest,
+                closed: (path.rest == ContactState::Closed) != operated,
+                neutral: path.ends[0] == NEUTRAL_POLE,
+            }
         })
         .collect()
 }
@@ -146,11 +166,15 @@ fn button(pen: &Pen<'_>, definition: &Definition, actuator: Actuator, state: Sta
             dual_sensor(pen, detects, negative, [open.closed, closed.closed]);
         }
         Actuator::Detector(detects) if role.pins().count() == 3 => {
-            // A saída fica à direita: em cima, o detector comuta o negativo.
-            let negative = role.pins().any(|pin| pin.at.0 > 1 && pin.at.1 < 0);
+            let negative = role.paths().iter().any(|path| path.ends.contains(&"BU"));
             let first = columns.first();
             let (rest, closed) = first.map_or((ContactState::Open, false), |c| (c.rest, c.closed));
             sensor(pen, detects, negative, (rest, closed));
+        }
+        Actuator::Detector(detects) if is_boxed(detects) => {
+            let first = columns.first();
+            let (rest, closed) = first.map_or((ContactState::Open, false), |c| (c.rest, c.closed));
+            two_wire(pen, detects, rest, closed);
         }
         Actuator::Push
         | Actuator::Rotary
@@ -172,8 +196,11 @@ fn button(pen: &Pen<'_>, definition: &Definition, actuator: Actuator, state: Sta
         }
         Actuator::Disconnector => poles(pen, &columns, Mark::Bar),
         Actuator::FuseDisconnector => poles(pen, &columns, Mark::Body),
-        Actuator::Breaker => breaker(pen, &columns, false),
-        Actuator::Residual => breaker(pen, &columns, true),
+        Actuator::Breaker if definition.key.starts_with(MOTOR_BREAKER) => {
+            motor_breaker(pen, &columns);
+        }
+        Actuator::Breaker => poles(pen, &columns, Mark::Cross),
+        Actuator::Residual => residual(pen, &columns),
         Actuator::Overload => overload(pen, &columns),
         Actuator::Surge => surge(pen, &columns),
     }

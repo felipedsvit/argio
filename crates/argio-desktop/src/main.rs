@@ -6,6 +6,7 @@
 mod canvas;
 mod command;
 mod i18n;
+mod icons;
 mod layers;
 mod log;
 mod symbol;
@@ -114,6 +115,7 @@ impl eframe::App for App {
         while let Ok((ask, path)) = self.picked.try_recv() {
             self.window.picked(&ask, path);
         }
+        window::resize_borders(ui.ctx());
         self.window.show(ui);
         if let Some(ask) = self.window.next_ask() {
             self.choose(ask, ui.ctx(), frame);
@@ -138,7 +140,8 @@ fn main() -> eframe::Result {
     let viewport = ViewportBuilder::default()
         .with_app_id("argio")
         .with_icon(icon)
-        .with_inner_size([1222.0, 800.0])
+        .with_decorations(false)
+        .with_inner_size([1400.0, 860.0])
         .with_min_inner_size([720.0, 480.0]);
     let result = eframe::run_native(
         "ArgIO",

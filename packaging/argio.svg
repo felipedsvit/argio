@@ -1,9 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
-  <rect x="8" y="8" width="240" height="240" rx="52" fill="#12324a"/>
-  <g fill="none" stroke="#ffffff" stroke-width="18" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M92 40v52M92 216v-52L50 96"/>
-    <path d="M92 40h80v48M92 216h80v-48"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="-52 22 1130 1130">
+  <defs>
+    <linearGradient id="bolt" gradientUnits="userSpaceOnUse" x1="400" y1="34" x2="200" y2="1141">
+      <stop offset="0" stop-color="#d41436"/><stop offset="0.3" stop-color="#ca1234"/><stop offset="1" stop-color="#a30e2d"/>
+    </linearGradient>
+    <linearGradient id="shine" gradientUnits="userSpaceOnUse" x1="315" y1="40" x2="385" y2="180">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.28"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="leg" gradientUnits="userSpaceOnUse" x1="490" y1="150" x2="850" y2="900">
+      <stop offset="0" stop-color="#860a28"/><stop offset="0.35" stop-color="#ba1134"/><stop offset="1" stop-color="#d21336"/>
+    </linearGradient>
+    <linearGradient id="fold" gradientUnits="userSpaceOnUse" x1="380" y1="850" x2="680" y2="850">
+      <stop offset="0" stop-color="#be1034"/><stop offset="1" stop-color="#760a24"/>
+    </linearGradient>
+  </defs>
+  <g stroke="#ae1033" stroke-width="5" stroke-linejoin="miter">
+    <polygon points="587,681 691,924 365,924" fill="url(#fold)"/>
+    <polygon points="28,757 328,34 569,34 321,648 511,648 60,1141 259,757" fill="url(#bolt)"/>
+    <polygon points="569,34 998,1093 758,1093 446,342" fill="url(#leg)"/>
   </g>
-  <circle cx="172" cy="128" r="40" fill="#ffc933"/>
-  <path d="M150 106l44 44M194 106l-44 44" stroke="#12324a" stroke-width="12" stroke-linecap="round"/>
+  <polygon points="28,757 328,34 569,34 321,648 511,648 60,1141 259,757" fill="url(#shine)"/>
+  <g fill="none" stroke="#e8788a" stroke-width="5" stroke-linecap="round">
+    <path d="M707 950H770M868 924V978Q868 1003 843 1003H775M775 1047H867"/>
+    <circle cx="787" cy="944" r="17"/><circle cx="865" cy="907" r="17"/><circle cx="884" cy="1046" r="17"/>
+  </g>
 </svg>

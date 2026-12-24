@@ -2,10 +2,12 @@
 
 mod keys;
 pub mod reader;
+mod scenery;
 
 use crate::i18n::Texts;
 use crate::layers::Layers;
 use crate::symbol::{self, Ink, RenderMode, State};
+use crate::theme::skin;
 use crate::tint;
 use crate::view::{self, Hit, Spot, View, Xy, vec};
 use argio_app::editor::{Anchor, Edit, Selection, suggest_label};
@@ -187,6 +189,7 @@ struct Palette {
     line: Color32,
     weak: Color32,
     grid: Color32,
+    grid_major: Color32,
     accent: Color32,
     problem: Color32,
     active: Color32,
@@ -203,7 +206,8 @@ impl Palette {
         Self {
             line: visuals.strong_text_color(),
             weak: visuals.text_color(),
-            grid: visuals.weak_text_color().gamma_multiply(0.18),
+            grid: skin(visuals).grid_minor,
+            grid_major: skin(visuals).grid_major,
             accent: accent(visuals),
             problem: visuals.error_fg_color,
             dark: visuals.dark_mode,
@@ -253,6 +257,30 @@ impl Canvas {
         if matches!(self.tool, Tool::Wire(Some(_))) {
             self.tool = Tool::Wire(None);
         }
+    }
+
+    /// Se um ponto da tela está sobre o desenho.
+    pub fn covers(&self, at: Pos2) -> bool {
+        self.view.area().contains(at)
+    }
+
+    /// Solta no desenho o tipo que está na mão, vindo da biblioteca. Fora do desenho, larga-o.
+    pub fn drop_at(&mut self, project: &mut ActiveProject, at: Pos2) -> Result<(), ActionError> {
+        if self.covers(at) && matches!(self.tool, Tool::Insert(..)) {
+            return self.act(project, self.view.spot(at), false);
+        }
+        self.tool = Tool::Select;
+        Ok(())
+    }
+
+    /// Amplia ou reduz em torno do meio da área visível.
+    pub fn zoom(&mut self, factor: f32) {
+        self.view.zoom(self.view.area().center(), factor);
+    }
+
+    /// A ampliação em relação à inicial.
+    pub fn magnification(&self) -> f32 {
+        self.view.scale() / View::default().scale()
     }
 
     /// Mostra o desenho inteiro no próximo quadro.
@@ -606,10 +634,11 @@ impl Canvas {
     fn paint(&mut self, ui: &Ui, response: &Response, project: &mut ActiveProject, texts: Texts) {
         let painter = ui.painter_at(self.view.area());
         let palette = Palette::new(ui.visuals());
-        painter.rect_filled(self.view.area(), 0, ui.visuals().extreme_bg_color);
+        painter.rect_filled(self.view.area(), 0, skin(ui.visuals()).viewport);
         if !self.hide_grid {
             self.paint_grid(&painter, &palette);
         }
+        self.scenery(ui, project.editor().document().document(), texts);
         if project.simulation().is_some() {
             let document = project.editor().document().document();
             self.paint_wires(&painter, &palette, document, texts);
@@ -697,7 +726,7 @@ impl Canvas {
         );
         let stroke = |line: f32| {
             let major = line.rem_euclid(5.0) == 0.0;
-            Stroke::new(1.0, palette.grid.gamma_multiply(if major { 1.0 } else { 0.42 }))
+            Stroke::new(1.0, if major { palette.grid_major } else { palette.grid })
         };
         let lines = |from: f32, to: f32| {
             (view::round(from).div_euclid(step)..=view::round(to).div_euclid(step))
@@ -943,11 +972,14 @@ impl Canvas {
             let stroke = Stroke::new(2.0, palette.accent);
             painter.circle_stroke(self.view.to_screen(vec(at)), radius, stroke);
         };
+        if response.contains_pointer() {
+            scenery::crosshair(painter, at, palette.weak);
+            ui.set_cursor_icon(CursorIcon::None);
+        }
         match &self.tool {
-            Tool::Insert(..) => ui.set_cursor_icon(CursorIcon::Crosshair),
+            Tool::Insert(..) => {}
             Tool::Wire(_) | Tool::Join => {
                 ring(view::anchor(document, self.view.spot(at), &self.layers).1);
-                ui.set_cursor_icon(CursorIcon::Crosshair);
             }
             Tool::Select => {
                 if self.gesture.is_none()

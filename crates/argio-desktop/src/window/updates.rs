@@ -3,7 +3,7 @@ use super::{Ask, Dialog, Next, Window, announce, buttons, entitle, start_at};
 use crate::i18n::Texts;
 use argio_app::{VERSION, files::Disk};
 use argio_update::{InstalledPackage, UpdateError, UpdateState, Wake};
-use eframe::egui::{ColorImage, Context, ScrollArea, TextEdit, Ui, vec2};
+use eframe::egui::{Context, ScrollArea, Sense, TextEdit, Ui, vec2};
 use std::sync::Arc;
 
 use argio_app::files::{NOTICE, draft_license, notices};
@@ -57,20 +57,9 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
     pub(super) fn about(&mut self, ui: &mut Ui) -> Option<()> {
         let t = self.texts;
         entitle(ui, t.about());
-        if self.logo.is_none()
-            && let Ok(icon) =
-                eframe::icon_data::from_png_bytes(include_bytes!("../../../../packaging/argio.png"))
-        {
-            let rgba = ColorImage::from_rgba_unmultiplied(
-                [icon.width as usize, icon.height as usize],
-                &icon.rgba,
-            );
-            self.logo = Some(ui.ctx().load_texture("ArgIO", rgba, Default::default()));
-        }
         ui.horizontal(|ui| {
-            if let Some(logo) = &self.logo {
-                ui.image((logo.id(), vec2(48.0, 48.0)));
-            }
+            let (logo, _) = ui.allocate_exact_size(vec2(48.0, 48.0), Sense::hover());
+            crate::icons::logo(ui.painter(), logo);
             ui.vertical(|ui| {
                 ui.heading(t.about());
                 ui.label(t.installed_version(VERSION));

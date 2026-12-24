@@ -1,7 +1,7 @@
 //! Leitura das versões 1 a 19 do arquivo. Cada versão de formato tem a sua estrutura: a 20 está em
-//! `v20.rs`, e uma mudança nova ganha outro arquivo, sem alterar este.
+//! `v20.rs`, a atual, em `v21.rs`, e uma mudança nova ganha outro arquivo, sem alterar este.
 
-use super::ReadError;
+use super::{ReadError, detectors};
 use argio_domain::{
     Choice, Component, ComponentId, Delays, Designation, Document, DomainError, Endpoint, Junction,
     JunctionId, Point, Rotation, TerminalKey, Wire, WireId,
@@ -107,7 +107,8 @@ pub(super) fn read(bytes: &[u8]) -> Result<Document, ReadError> {
     let components =
         file.components.iter().map(component).collect::<Result<Vec<_>, DomainError>>()?;
     let junctions = file.junctions.iter().map(junction).collect::<Result<Vec<_>, DomainError>>()?;
-    let wires = file.wires.iter().map(wire).collect::<Result<Vec<_>, DomainError>>()?;
+    let mut wires = file.wires.iter().map(wire).collect::<Result<Vec<_>, DomainError>>()?;
+    detectors::reconnect(&components, &junctions, &mut wires);
     Ok(Document::new(components, junctions, wires)?)
 }
 

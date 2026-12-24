@@ -156,7 +156,9 @@ fn texts_and_symbols_should_have_enough_contrast_in_both_themes() {
             let canvas = screen.harness.state().canvas().area();
             for (what, found, area) in paint.lines {
                 let grid = area.width() >= canvas.width() || area.height() >= canvas.height();
-                let exempt = grid || what.starts_with(&border);
+                // A logo é uma marca, com o nome do programa ao lado.
+                let logo = what.starts_with(&format!("fio {:?}", crate::icons::LOGO_EDGE));
+                let exempt = grid || logo || what.starts_with(&border);
                 if canvas.contains_rect(area) && !exempt && found < 3.0 {
                     low.insert(format!("{theme:?} {place}: {what}: {found:.2}"));
                 }

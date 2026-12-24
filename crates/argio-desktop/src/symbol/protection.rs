@@ -11,6 +11,8 @@ pub(super) struct Column {
     pub(super) x: f32,
     pub(super) rest: ContactState,
     pub(super) closed: bool,
+    /// Se é o polo do neutro, que abre junto e não tem proteção.
+    pub(super) neutral: bool,
 }
 
 impl Column {
@@ -29,10 +31,15 @@ pub(super) fn join(pen: &Pen<'_>, columns: &[Column]) {
     }
 }
 
-/// Os polos de uma seccionadora ou fusível seccionável, ligados por um tracejado.
+/// Os polos de uma seccionadora, fusível seccionável ou disjuntor, ligados por um tracejado. O do
+/// neutro leva a letra `N` e não tem a marca da proteção.
 pub(super) fn poles(pen: &Pen<'_>, columns: &[Column], mark: Mark) {
     for column in columns {
-        pole(&pen.shifted(column.x), mark, column.closed);
+        let at = pen.shifted(column.x);
+        pole(&at, if column.neutral { mark.unprotected() } else { mark }, column.closed);
+        if column.neutral {
+            at.text((0.5, 0.0), "N", 0.7);
+        }
     }
     join(pen, columns);
 }
@@ -44,10 +51,20 @@ pub(super) enum Mark {
     Plain,
     /// Barra no contato fixo: seccionadora (07-13-06).
     Bar,
-    /// Corpo do fusível ao longo da lâmina: fusível seccionável (07-21-07).
+    /// Barra e corpo do fusível ao longo da lâmina: fusível seccionável (07-21-08).
     Body,
     /// Cruz no contato fixo: disjuntor (07-13-05).
     Cross,
+}
+
+impl Mark {
+    /// A marca do polo de neutro do mesmo dispositivo.
+    fn unprotected(self) -> Self {
+        match self {
+            Self::Body | Self::Bar => Self::Bar,
+            Self::Cross | Self::Plain => Self::Plain,
+        }
+    }
 }
 
 /// Fusível (07-21-01): linha dentro de um retângulo. Queimado, a linha se interrompe no meio.
@@ -69,12 +86,9 @@ pub(super) fn pole(pen: &Pen<'_>, mark: Mark, closed: bool) {
     pen.line(&[(0.0, -TERMINAL_Y), (0.0, -CONTACT_Y)]);
     pen.line(&[(0.0, TERMINAL_Y), (0.0, CONTACT_Y)]);
     match mark {
-        Mark::Bar => pen.line(&[(-0.28, -CONTACT_Y), (0.28, -CONTACT_Y)]),
-        Mark::Cross => {
-            pen.line(&[(-0.22, -1.02), (0.22, -0.58)]);
-            pen.line(&[(-0.22, -0.58), (0.22, -1.02)]);
-        }
-        Mark::Body | Mark::Plain => {}
+        Mark::Bar | Mark::Body => pen.line(&[(-0.28, -CONTACT_Y), (0.28, -CONTACT_Y)]),
+        Mark::Cross => cross(pen, -CONTACT_Y),
+        Mark::Plain => {}
     }
     let tip = contact_tip(ContactState::Open, closed);
     if closed {
@@ -101,43 +115,114 @@ pub(super) fn pole(pen: &Pen<'_>, mark: Mark, closed: bool) {
     }
 }
 
-/// Disjuntor termomagnético (07-13-05): polos com cruz, ligados por um tracejado ao elemento
-/// térmico e ao disparador eletromagnético (02-13-25 e 02-13-24). O diferencial residual leva
-/// ainda um anel em volta de cada condutor.
-pub(super) fn breaker(pen: &Pen<'_>, columns: &[Column], residual: bool) {
+/// A cruz do disjuntor, no contato fixo à altura `y`.
+fn cross(pen: &Pen<'_>, y: f32) {
+    pen.line(&[(-0.22, y - 0.22), (0.22, y + 0.22)]);
+    pen.line(&[(-0.22, y + 0.22), (0.22, y - 0.22)]);
+}
+
+/// Polo curto, com o contato entre `y - half` e `y + half`, para os dispositivos que têm mais
+/// alguma coisa embaixo. Devolve onde a lâmina cruza a altura `y`.
+fn short_pole(pen: &Pen<'_>, column: Column, y: f32, half: f32, next: f32) -> f32 {
+    let at = pen.shifted(column.x);
+    let scale = half / CONTACT_Y;
+    let tip = contact_tip(ContactState::Open, column.closed);
+    at.line(&[(0.0, -TERMINAL_Y), (0.0, y - half)]);
+    at.line(&[(0.0, y + half), (0.0, next)]);
+    let blade = [(0.0, y + half), (tip.0 * scale, tip.1.mul_add(scale, y))];
+    if column.closed {
+        at.thick(&blade);
+    } else {
+        at.line(&blade);
+    }
+    link_x(tip).mul_add(scale, column.x)
+}
+
+/// Disjuntor-motor: polos com cruz e, embaixo, os disparadores térmico (02-13-25) e magnético
+/// (`I>`), ligados ao acionamento manual por um tracejado.
+pub(super) fn motor_breaker(pen: &Pen<'_>, columns: &[Column]) {
+    const POLE_Y: f32 = -1.05;
+    const HALF: f32 = 0.45;
+    let (top, middle, bottom) = (-0.25, 0.5, 1.3);
+    let mut links = Vec::new();
     for column in columns {
-        pole(&pen.shifted(column.x), Mark::Cross, column.closed);
-        if residual {
-            pen.circle((column.x, -1.5), 0.3);
+        links.push(short_pole(pen, *column, POLE_Y, HALF, top));
+        let at = pen.shifted(column.x);
+        if column.neutral {
+            at.line(&[(0.0, top), (0.0, TERMINAL_Y)]);
+            at.text((0.5, POLE_Y), "N", 0.7);
+            continue;
+        }
+        cross(&at, POLE_Y - HALF);
+        at.line(&[(0.0, top), (0.0, -0.05), (0.3, -0.05), (0.3, 0.3), (0.0, 0.3), (0.0, middle)]);
+        at.text((0.0, 0.9), "I>", 0.65);
+        at.line(&[(0.0, bottom), (0.0, TERMINAL_Y)]);
+    }
+    let mut guarded = columns.iter().filter(|column| !column.neutral);
+    let Some(first) = guarded.next() else { return };
+    let last = guarded.next_back().unwrap_or(first);
+    let (left, right) = (first.x - 0.5, last.x + 0.55);
+    for (above, below) in [(top, middle), (middle, bottom)] {
+        pen.line(&[(left, above), (right, above), (right, below), (left, below), (left, above)]);
+    }
+    let x = first.x - 1.3;
+    let end = links.last().copied().unwrap_or(first.x);
+    pen.dashed((x, POLE_Y), (end, POLE_Y));
+    pen.line(&[(x, POLE_Y - 0.4), (x, POLE_Y + 0.4)]);
+    pen.dashed((x, POLE_Y + 0.4), (x, 0.9));
+    pen.dashed((x, 0.9), (left, 0.9));
+}
+
+/// Diferencial residual: os polos e, embaixo, o anel em volta de todos os condutores, que comanda
+/// o disparador `IΔ`.
+pub(super) fn residual(pen: &Pen<'_>, columns: &[Column]) {
+    const POLE_Y: f32 = -0.75;
+    const RING_Y: f32 = 0.95;
+    const RING: f32 = 0.33;
+    let mut links = Vec::new();
+    for column in columns {
+        links.push(short_pole(pen, *column, POLE_Y, 0.6, TERMINAL_Y));
+        if column.neutral {
+            pen.shifted(column.x).text((0.5, POLE_Y), "N", 0.7);
         }
     }
     let (Some(first), Some(last)) = (columns.first(), columns.last()) else { return };
-    let x = first.x - 1.35;
-    pen.dashed((x, 0.0), (last.crossing(), 0.0));
-    pen.line(&[(x, -0.9), (x, -0.63), (x + 0.3, -0.63), (x + 0.3, -0.27), (x, -0.27), (x, 0.0)]);
-    let bump: Vec<_> = (0..=10u8)
-        .map(|step| {
-            let angle = f32::from(step).mul_add(18.0, -90.0).to_radians();
-            (0.2f32.mul_add(angle.cos(), x), 0.45 + 0.2 * angle.sin())
-        })
-        .collect();
-    pen.line(&[(x, 0.0), (x, 0.25)]);
-    pen.line(&bump);
-    pen.line(&[(x, 0.65), (x, 0.9)]);
+    oval(pen, (first.x, last.x), RING_Y, RING);
+    let (left, right) = (first.x - 1.75, first.x - 0.85);
+    let (above, below) = (RING_Y - 0.42, RING_Y + 0.42);
+    pen.line(&[(left, above), (right, above), (right, below), (left, below), (left, above)]);
+    let x = f32::midpoint(left, right);
+    pen.text((x, RING_Y), "IΔ", 0.6);
+    pen.dashed((right, RING_Y), (first.x - RING, RING_Y));
+    pen.dashed((x, above), (x, POLE_Y));
+    pen.dashed((x, POLE_Y), (links.last().copied().unwrap_or(first.x), POLE_Y));
 }
 
-/// Três elementos térmicos e dois contatos auxiliares, com acionamento mecânico comum.
+/// Um anel achatado em volta dos condutores de `from` a `to`.
+pub(super) fn oval(pen: &Pen<'_>, (from, to): (f32, f32), y: f32, radius: f32) {
+    pen.arc((from, y), radius, 90.0, 270.0);
+    pen.arc((to, y), radius, -90.0, 90.0);
+    pen.line(&[(from, y - radius), (to, y - radius)]);
+    pen.line(&[(from, y + radius), (to, y + radius)]);
+}
+
+/// Relé térmico: uma caixa com um elemento térmico por fase (02-13-25) e dois contatos auxiliares,
+/// com acionamento mecânico comum. Disparado, os elementos aparecem interrompidos.
 pub(super) fn overload(pen: &Pen<'_>, columns: &[Column]) {
     let [first, second, third, nc, no] = columns else { return };
+    let (bend, half) = (0.35, 0.35);
     for column in [first, second, third] {
         let at = pen.shifted(column.x);
-        pole(&at, Mark::Plain, column.closed);
-        at.line(&[(-0.2, -1.58), (0.32, -1.58), (0.32, -1.18), (-0.2, -1.18)]);
+        let gap = if column.closed { 0.0 } else { 0.2 };
+        at.line(&[(0.0, -TERMINAL_Y), (0.0, -half), (bend, -half), (bend, -gap)]);
+        at.line(&[(0.0, TERMINAL_Y), (0.0, half), (bend, half), (bend, gap)]);
     }
+    let (left, right) = (first.x - 0.35, third.x + 0.6);
+    pen.line(&[(left, -0.75), (right, -0.75), (right, 0.75), (left, 0.75), (left, -0.75)]);
     for column in [nc, no] {
         contact(&pen.shifted(column.x), column.rest, column.closed);
     }
-    join(pen, &[Column { rest: ContactState::Open, ..*first }, *no]);
+    pen.dashed((right, 0.0), (no.crossing(), 0.0));
 }
 
 /// Limitador de sobretensão: um varistor por condutor, cada um entre o terminal e uma barra ligada

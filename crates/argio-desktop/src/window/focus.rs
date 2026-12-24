@@ -10,13 +10,14 @@ use eframe::egui::{
 /// O que o `F6` percorre, na ordem em que aparece na tela.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Region {
+    Title,
     Menus,
+    Ribbon,
     Permission,
     Documents,
     Start,
-    Catalog,
     Canvas,
-    Properties,
+    Side,
     Problems,
     Command,
     Status,
@@ -48,20 +49,17 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         let usable = widgets(ui.ctx());
         let focused = ui.memory(|memory| memory.focused());
         let place = usable.iter().find(|(id, _)| Some(*id) == focused).map(|(_, rect)| *rect);
-        let (names, regions): (Vec<_>, Vec<_>) = self.regions.iter().unzip();
-        let within = |region: &Rect, rect: &Rect| region.contains(rect.center());
-        let current =
-            place.and_then(|place| regions.iter().position(|region| within(region, &place)));
+        let regions: Vec<_> = self.regions.values().copied().collect();
+        // Em uma janela muito baixa, um painel pode passar por baixo dos que vêm depois dele.
+        let owner = |rect: &Rect| regions.iter().rposition(|region| region.contains(rect.center()));
+        let current = place.and_then(|place| owner(&place)).unwrap_or_default();
         let count = regions.len();
         let next = (1..=count).find_map(|step| {
             let step = if back { count - step } else { step };
-            let region = regions.get((current.unwrap_or_default() + step) % count)?;
-            let found = usable.iter().find(|(_, rect)| within(region, rect))?;
-            Some((*names.get((current.unwrap_or_default() + step) % count)?, found))
+            let wanted = (current + step) % count;
+            usable.iter().find(|(_, rect)| owner(rect) == Some(wanted))
         });
-        // O catálogo rola. Entra-se nele pelo primeiro tipo, e não pelo que estiver à vista.
-        self.enter_catalog |= matches!(next, Some((Region::Catalog, _)));
-        let next = next.map_or_else(Canvas::id, |(_, (id, _))| *id);
+        let next = next.map_or_else(Canvas::id, |(id, _)| *id);
         if next == Canvas::id() {
             self.canvas.use_keys();
         }
@@ -106,7 +104,14 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         }
         if let Some(response) = ui.ctx().read_response(id) {
             let painter = ui.ctx().layer_painter(LayerId::new(Order::Tooltip, Id::unique("foco")));
-            let stroke = Stroke::new(2.0, accent(ui.visuals()));
+            // O console é claro também no tema escuro.
+            let console = self.regions.get(&Region::Command);
+            let color = if console.is_some_and(|area| area.contains(response.rect.center())) {
+                crate::theme::CONSOLE_FOCUS
+            } else {
+                accent(ui.visuals())
+            };
+            let stroke = Stroke::new(2.0, color);
             painter.rect_stroke(response.interact_rect, 3, stroke, StrokeKind::Outside);
         }
     }

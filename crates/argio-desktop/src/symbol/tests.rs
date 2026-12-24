@@ -1,10 +1,14 @@
 use super::bounds::{SymbolBounds, bounds};
 use super::contacts::{contact_tip, link_x};
-use super::dimensions::{BODY_HALF_WIDTH, CONTACT_Y, DETECTOR_RADIUS, LINE_WIDTH};
-use super::{ValidationStatus, metadata, sensitive};
+use super::dimensions::{BODY_HALF_WIDTH, CONTACT_Y, DETECTOR_RADIUS, LINE_WIDTH, TERMINAL_Y};
+use super::pen::Pen;
+use super::state::State;
+use super::{ValidationStatus, metadata, sensitive, shape};
 use argio_app::model::{
     Component, ContactState, Label, Point, Rotation, TypeKey, definitions, terminals,
 };
+use eframe::egui::Color32;
+use std::cell::RefCell;
 
 fn sample(key: &str, rotation: Rotation) -> Component {
     let label = Label::try_from("X").unwrap();
@@ -38,6 +42,31 @@ fn every_terminal_should_be_on_the_drawing() {
         places.sort_unstable();
         places.dedup();
         assert_eq!(places.len(), found.len(), "{}", definition.key);
+    }
+}
+
+/// Cada terminal do catálogo tem um traço que acaba exatamente nele, em qualquer estado, e nenhum
+/// traço que chega à altura dos terminais acaba fora de um. É o que alinha o fio ao símbolo.
+#[test]
+fn every_lead_should_end_on_a_terminal() {
+    for definition in definitions() {
+        #[expect(clippy::cast_precision_loss, reason = "o deslocamento do catálogo é pequeno")]
+        let places: Vec<_> = terminals(&sample(definition.key, Rotation::R0))
+            .map(|(name, (x, y))| (name, (x as f32, y as f32)))
+            .collect();
+        let near = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() + (a.1 - b.1).abs() < 1e-4;
+        for state in State::every() {
+            let ends = RefCell::new(Vec::new());
+            shape(&Pen::trace(&ends), definition, state, Color32::TRANSPARENT);
+            let ends = ends.into_inner();
+            for (name, place) in &places {
+                assert!(ends.iter().any(|end| near(*end, *place)), "{}.{name}", definition.key);
+            }
+            for end in ends.iter().filter(|(_, y)| (y.abs() - TERMINAL_Y).abs() < 1e-4) {
+                let found = places.iter().any(|(_, place)| near(*end, *place));
+                assert!(found, "{}: ponta solta em {end:?}", definition.key);
+            }
+        }
     }
 }
 
@@ -95,7 +124,7 @@ fn sensitive_area_should_cover_the_drawing() {
 /// A medida vem do desenho: o detector vai até a ponta esquerda do losango.
 #[test]
 fn measured_bounds_should_follow_the_drawing() {
-    let drawn = bounds("detector.inductive.2w.no").unwrap();
+    let drawn = bounds("detector.pressure.no").unwrap();
     let corner = super::dimensions::ACTUATOR_X - 2.0 * DETECTOR_RADIUS;
     assert!((drawn.min_x - (corner - LINE_WIDTH / 2.0)).abs() < 1e-4, "{drawn:?}");
     // A lâmpada acesa ganha raios dos dois lados.

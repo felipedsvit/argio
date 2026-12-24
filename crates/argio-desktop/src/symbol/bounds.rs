@@ -69,7 +69,13 @@ pub fn bounds(kind: &str) -> Option<SymbolBounds> {
 /// Área sensível, sem rotação. Na largura, cobre o desenho e o acionamento, com um mínimo. Na
 /// altura, para antes dos terminais, que continuam o fio e têm área própria.
 pub fn sensitive(component: &Component) -> SymbolBounds {
-    let drawn = bounds(component.kind.as_str());
+    let mut drawn = bounds(component.kind.as_str());
+    // As marcas de atraso só existem na bobina que tem atraso.
+    if let (Some(drawn), Some(delays)) = (&mut drawn, component.delays) {
+        let reached = Cell::new(*drawn);
+        super::coils::delays(&Pen::measure(&reached), delays.on_ms() > 0, delays.off_ms() > 0);
+        *drawn = reached.get();
+    }
     SymbolBounds {
         min_x: drawn.map_or(-BODY_HALF_WIDTH, |drawn| drawn.min_x.min(-BODY_HALF_WIDTH)),
         min_y: -BODY_HALF_HEIGHT,

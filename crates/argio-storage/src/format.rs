@@ -1,5 +1,7 @@
+mod detectors;
 mod v1;
 mod v20;
+mod v21;
 
 use argio_domain::{Document, DomainError};
 use serde::Deserialize;
@@ -8,7 +10,7 @@ use serde::Deserialize;
 pub const MAX_BYTES: usize = 16 * 1024 * 1024;
 
 /// Versão de formato que este aplicativo grava.
-const CURRENT: u64 = 20;
+const CURRENT: u64 = 21;
 
 /// Motivo pelo qual um arquivo foi recusado.
 #[derive(Debug, thiserror::Error)]
@@ -62,6 +64,8 @@ pub fn read(bytes: &[u8]) -> Result<Document, ReadError> {
         1..=19 => v1::read(bytes),
         // A versão 20 acrescentou os valores de exibição, e tem DTO próprio.
         20 => v20::read(bytes),
+        // A versão 21 mudou o lugar dos terminais dos detectores de três e quatro fios.
+        21 => v21::read(bytes),
         newer => Err(ReadError::FutureVersion(newer)),
     }
 }
@@ -74,5 +78,5 @@ pub fn read(bytes: &[u8]) -> Result<Document, ReadError> {
 ///
 /// [`WriteError`] se a serialização falhar.
 pub fn write(document: &Document) -> Result<Vec<u8>, WriteError> {
-    Ok(v20::write(document)?)
+    Ok(v21::write(document)?)
 }

@@ -19,6 +19,27 @@ pub(super) fn coil(pen: &Pen<'_>, active: bool, color: Color32) {
     }
 }
 
+/// Largura de cada marca de atraso.
+const DELAY_WIDTH: f32 = 0.6;
+
+/// As marcas de atraso, encostadas à esquerda da bobina: um X no atraso ao energizar (07-15-08) e
+/// um bloco cheio no atraso ao desenergizar (07-15-07).
+pub(super) fn delays(pen: &Pen<'_>, on: bool, off: bool) {
+    let y = COIL_HEIGHT / 2.0;
+    let mut right = -COIL_WIDTH / 2.0;
+    if on {
+        let left = right - DELAY_WIDTH;
+        pen.line(&[(right, -y), (left, -y), (left, y), (right, y)]);
+        pen.line(&[(left, -y), (right, y)]);
+        pen.line(&[(left, y), (right, -y)]);
+        right = left;
+    }
+    if off {
+        let left = right - DELAY_WIDTH;
+        pen.solid(&[(left, -y), (right, -y), (right, y), (left, y)]);
+    }
+}
+
 /// Meia largura do retângulo das bobinas com dois pares de terminais, que ficam nas colunas ±1.
 const PAIR_HALF_WIDTH: f32 = 1.6;
 

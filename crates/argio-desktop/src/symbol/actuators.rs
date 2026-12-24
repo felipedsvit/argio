@@ -3,8 +3,11 @@
 use super::detectors::detector;
 use super::dimensions::{ACTUATOR_HALF_HEIGHT, ACTUATOR_X, DETECTOR_RADIUS, OPERATED_ACTUATOR_X};
 use super::pen::Pen;
-use super::protection::{Column, Mark, poles};
+use super::protection::{Column, Mark, pole};
 use argio_app::model::Actuator;
+
+/// Raio do rolete de um fim de curso.
+const ROLLER_RADIUS: f32 = 0.3;
 
 /// Cabeça do acionamento e o tracejado até a lâmina, que termina onde ela cruza o eixo.
 pub(super) fn head(pen: &Pen<'_>, actuator: Actuator, operated: bool, link: f32) {
@@ -22,10 +25,8 @@ pub(super) fn head(pen: &Pen<'_>, actuator: Actuator, operated: bool, link: f32)
         | Actuator::Overload
         | Actuator::Surge => {}
         Actuator::Limit => {
-            // Alavanca com rolete, acionada pelo movimento.
-            pen.line(&[(x + 0.45, 0.0), (x, 0.0)]);
-            pen.line(&[(x, 0.0), (x - 0.35, -0.55)]);
-            pen.circle((x - 0.35, -0.55), 0.22);
+            // Rolete, acionado pelo movimento (02-13-15).
+            pen.circle((x - ROLLER_RADIUS, 0.0), ROLLER_RADIUS);
         }
         Actuator::Detector(detects) => detector(pen, x, detects),
         // Perfil em E aberto para o contato (02-13-05).
@@ -51,13 +52,14 @@ pub(super) fn head(pen: &Pen<'_>, actuator: Actuator, operated: bool, link: f32)
     }
 }
 
-/// Interruptor manual (07-13-01): polos com o acionamento rotativo ligado às lâminas por um
-/// tracejado.
+/// Interruptor manual (07-13-01): polos com o acionamento manual geral (02-13-01) ligado às
+/// lâminas por um tracejado.
 pub(super) fn manual(pen: &Pen<'_>, columns: &[Column]) {
-    poles(pen, columns, Mark::Plain);
+    for column in columns {
+        pole(&pen.shifted(column.x), Mark::Plain, column.closed);
+    }
     let (Some(first), Some(last)) = (columns.first(), columns.last()) else { return };
-    let x = first.x - 1.4;
-    let half = ACTUATOR_HALF_HEIGHT;
+    let x = first.x + ACTUATOR_X;
     pen.dashed((x, 0.0), (last.crossing(), 0.0));
-    pen.line(&[(x - 0.35, half), (x, half), (x, -half), (x + 0.35, -half)]);
+    pen.line(&[(x, -ACTUATOR_HALF_HEIGHT), (x, ACTUATOR_HALF_HEIGHT)]);
 }

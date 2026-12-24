@@ -5,7 +5,7 @@ use super::bounds::SymbolBounds;
 use super::dimensions::{DASH_LENGTH, LINE_WIDTH, THICK_LINE_FACTOR};
 use crate::view::View;
 use argio_app::model::Rotation;
-use eframe::egui::{Color32, Painter, Pos2, Shape, Stroke, Vec2, vec2};
+use eframe::egui::{Align2, Color32, FontId, Painter, Pos2, Shape, Stroke, Vec2, vec2};
 use std::cell::Cell;
 
 /// Para onde vão os traços.
@@ -17,7 +17,13 @@ enum Sink<'a> {
     },
     /// Só os limites, sem rotação nem posição.
     Measure(&'a Cell<SymbolBounds>),
+    /// As pontas de cada traço, para os testes conferirem com os terminais.
+    #[cfg(test)]
+    Trace(&'a std::cell::RefCell<Vec<(f32, f32)>>),
 }
+
+/// Menor letra que ainda se lê, em pontos. Abaixo disso o texto não é desenhado.
+const SMALLEST_TEXT: f32 = 5.0;
 
 #[derive(Clone, Copy)]
 pub(super) struct Pen<'a> {
@@ -64,6 +70,30 @@ impl<'a> Pen<'a> {
         }
     }
 
+    /// Uma caneta que só guarda as pontas dos traços.
+    #[cfg(test)]
+    pub(super) fn trace(ends: &'a std::cell::RefCell<Vec<(f32, f32)>>) -> Self {
+        Self {
+            sink: Sink::Trace(ends),
+            at: Vec2::ZERO,
+            rotation: Rotation::R0,
+            shift: 0.0,
+            stroke: Stroke::new(1.0, Color32::TRANSPARENT),
+            width: LINE_WIDTH,
+        }
+    }
+
+    /// Se o componente está deitado, com os terminais dos lados.
+    pub(super) fn is_sideways(&self) -> bool {
+        matches!(self.rotation, Rotation::R90 | Rotation::R270)
+    }
+
+    /// A mesma caneta sem a rotação do componente, para o que precisa ficar de pé no centro do
+    /// símbolo, como a letra de um motor e a marca embaixo dela.
+    pub(super) fn upright(&self) -> Self {
+        Self { rotation: Rotation::R0, ..*self }
+    }
+
     /// A mesma caneta, com o desenho `dx` unidades de grade à direita, para o polo seguinte de um
     /// dispositivo multipolar.
     pub(super) fn shifted(&self, dx: f32) -> Self {
@@ -104,6 +134,11 @@ impl<'a> Pen<'a> {
                 let moved: Vec<_> = points.iter().map(|at| self.moved(*at)).collect();
                 Self::reach(bounds, &moved, self.width / 2.0);
             }
+            #[cfg(test)]
+            Sink::Trace(ends) => {
+                let both = points.first().into_iter().chain(points.last());
+                ends.borrow_mut().extend(both.map(|at| self.moved(*at)));
+            }
         }
     }
 
@@ -122,6 +157,8 @@ impl<'a> Pen<'a> {
             Sink::Measure(bounds) => {
                 Self::reach(bounds, &[self.moved(from), self.moved(to)], self.width / 2.0);
             }
+            #[cfg(test)]
+            Sink::Trace(ends) => ends.borrow_mut().extend([self.moved(from), self.moved(to)]),
         }
     }
 
@@ -135,6 +172,8 @@ impl<'a> Pen<'a> {
                 let moved: Vec<_> = corners.iter().map(|at| self.moved(*at)).collect();
                 Self::reach(bounds, &moved, 0.0);
             }
+            #[cfg(test)]
+            Sink::Trace(_) => {}
         }
     }
 
@@ -147,6 +186,8 @@ impl<'a> Pen<'a> {
             Sink::Measure(bounds) => {
                 Self::reach(bounds, &[self.moved(center)], radius + self.width / 2.0);
             }
+            #[cfg(test)]
+            Sink::Trace(_) => {}
         }
     }
 
@@ -156,6 +197,57 @@ impl<'a> Pen<'a> {
                 painter.circle_filled(self.place(view, center), radius * view.scale(), color);
             }
             Sink::Measure(bounds) => Self::reach(bounds, &[self.moved(center)], radius),
+            #[cfg(test)]
+            Sink::Trace(_) => {}
+        }
+    }
+
+    /// Preenche com a cor do traço.
+    pub(super) fn solid(&self, corners: &[(f32, f32)]) {
+        self.fill(corners, self.stroke.color);
+    }
+
+    /// Um arco de círculo de `from` a `to` graus. Zero aponta para a direita, e 90, para baixo.
+    pub(super) fn arc(&self, (cx, cy): (f32, f32), radius: f32, from: f32, to: f32) {
+        let points: Vec<_> = (0..=12u8)
+            .map(|step| {
+                let angle = (from + (to - from) * f32::from(step) / 12.0).to_radians();
+                (radius.mul_add(angle.cos(), cx), radius.mul_add(angle.sin(), cy))
+            })
+            .collect();
+        self.line(&points);
+    }
+
+    /// Uma seta de `from` a `to`, com a ponta em `to`.
+    pub(super) fn arrow(&self, from: (f32, f32), to: (f32, f32)) {
+        const HEAD: f32 = 0.3;
+        self.line(&[from, to]);
+        let back = (from.1 - to.1).atan2(from.0 - to.0);
+        let side = |turn: f32| {
+            let angle = back + turn;
+            (HEAD.mul_add(angle.cos(), to.0), HEAD.mul_add(angle.sin(), to.1))
+        };
+        self.line(&[side(-0.5), to, side(0.5)]);
+    }
+
+    /// Uma letra ou sigla centrada em `center`, com `size` unidades de grade de altura. Fica de pé
+    /// em qualquer rotação. Só entram nomes de terminal e siglas da norma, que não se traduzem.
+    pub(super) fn text(&self, center: (f32, f32), text: &str, size: f32) {
+        match self.sink {
+            Sink::Paint { painter, view } => {
+                let height = size * view.scale();
+                if height >= SMALLEST_TEXT {
+                    let font = FontId::proportional(height);
+                    let at = self.place(view, center);
+                    painter.text(at, Align2::CENTER_CENTER, text, font, self.stroke.color);
+                }
+            }
+            Sink::Measure(bounds) => {
+                let letters = f32::from(u8::try_from(text.chars().count()).unwrap_or(u8::MAX));
+                Self::reach(bounds, &[self.moved(center)], size * letters.mul_add(0.3, 0.1));
+            }
+            #[cfg(test)]
+            Sink::Trace(_) => {}
         }
     }
 }

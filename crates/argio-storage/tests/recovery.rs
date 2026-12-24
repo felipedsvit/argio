@@ -116,7 +116,7 @@ fn invalid_copies_should_be_reported_without_hiding_the_good_one() {
     alter("c-futura", r#""version":1"#, r#""version":2,"novo":0"#);
     alter("d-de-outra-sessao", "d-de-outra-sessao", "a-boa");
     alter("e-campo-extra", r#""version":1"#, r#""version":1,"novo":0"#);
-    alter("f-projeto", r#""aio","version":20"#, r#""aio","version":21"#);
+    alter("f-projeto", r#""aio","version":21"#, r#""aio","version":22"#);
     let large = fs::File::create(folder.join("g-grande.aio-recovery")).unwrap();
     large.set_len(1 << 32).unwrap();
     fs::write(folder.join("nome inválido.aio-recovery"), "").unwrap();
@@ -130,7 +130,7 @@ fn invalid_copies_should_be_reported_without_hiding_the_good_one() {
     assert!(matches!(error(2), RecoveryError::FutureVersion(2)));
     assert!(matches!(error(3), RecoveryError::NotACopy));
     assert!(matches!(error(4), RecoveryError::Malformed(_)));
-    assert!(matches!(error(5), RecoveryError::Content(ReadError::FutureVersion(21))));
+    assert!(matches!(error(5), RecoveryError::Content(ReadError::FutureVersion(22))));
     assert!(matches!(error(6), RecoveryError::TooLarge));
 }
 

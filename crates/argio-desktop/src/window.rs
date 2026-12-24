@@ -1,80 +1,52 @@
 //! A janela: menus, painéis, diálogos e o andamento dos pedidos.
 
 mod assistant;
+mod console;
+mod families;
 mod focus;
+mod library;
+mod menus;
 mod reader;
 mod ribbon;
+mod status;
 mod tabs;
+mod title;
 mod updates;
+mod widgets;
 
 use crate::canvas::reader::list;
 use crate::canvas::{Canvas, Tool};
-use crate::command::{self, Mistake};
+use crate::command::Mistake;
 use crate::i18n::{Choice, Language, Texts};
-use crate::layers::{Layer, Layers};
 use crate::log;
 use crate::symbol::{self, Ink, RenderMode, Standard, SymbolMetadata, ValidationStatus};
-use crate::view::View;
+use crate::view::{self, View};
 use argio_app::editor::{Edit, EditError, Selection};
 use argio_app::files::{Disk, EXTENSION, RealDisk, SaveError};
 use argio_app::model::{
     CONDUCTORS, Choice as Pick, Component, ComponentId, Delays, Designation, DisplayField,
     Document, ElectricalRole, Endpoint, Label, MAX_DELAY_MS, Point, Rotation, TerminalKey, TypeKey,
-    WireId, correspondence, find, palette_types, terminals, variations,
+    WireId, correspondence, find, terminals, variations,
 };
 use argio_app::workspace::{Abandoned, ActiveProject, Event, Workspace};
 use argio_app::{Action, ActionError, Version};
 use argio_tools::live::Host;
 use argio_tools::{Code, Element, Problem, Report, check, problems};
-use argio_update::{UpdateState, Updater};
+use argio_update::Updater;
 use assistant::Live;
 use eframe::egui::{
     Button, CentralPanel, ComboBox, Context, DragValue, Frame, Id, Key, KeyboardShortcut, Modal,
-    Modifiers, Panel, PointerButton, Rect, Response, RichText, ScrollArea, Sense, TextEdit, Ui,
-    ViewportCommand, vec2,
+    Modifiers, Panel, PointerButton, Pos2, Rect, Response, RichText, ScrollArea, Sense, TextEdit,
+    Ui, ViewportCommand, vec2,
 };
+use families::Section;
 use focus::{Held, Region, picked};
+use library::Side;
 use reader::{Voice, announce, entitle};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Tab {
-    File,
-    Edit,
-    Assistant,
-    Preferences,
-    Help,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum FamilyGroup {
-    Connections,
-    Supply,
-    Controls,
-    Loads,
-}
-
-impl FamilyGroup {
-    fn title(self, texts: Texts) -> &'static str {
-        match self {
-            Self::Connections => texts.group_connections(),
-            Self::Supply => texts.group_supply(),
-            Self::Controls => texts.group_controls(),
-            Self::Loads => texts.group_loads(),
-        }
-    }
-
-    fn of(key: &str) -> Self {
-        match key.split('.').next() {
-            Some("terminal_block" | "cable" | "connector") => Self::Connections,
-            Some("source" | "supply" | "protection") => Self::Supply,
-            Some("button" | "contact" | "contactor" | "detector" | "switch") => Self::Controls,
-            _ => Self::Loads,
-        }
-    }
-}
+pub use title::resize_borders;
 
 /// O que o usuário pediu e que substitui ou fecha o projeto atual.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -188,15 +160,18 @@ pub struct Window<D = RealDisk> {
     /// Onde cada painel está, para o `F6`.
     regions: BTreeMap<Region, Rect>,
     held: Held,
-    /// Se o catálogo deve receber o foco quando for desenhado.
-    enter_catalog: bool,
-    tab: Tab,
-    catalog_open: bool,
-    properties_open: bool,
-    catalog_group: Option<FamilyGroup>,
+    /// A aba da faixa.
+    section: Section,
+    sidebar_open: bool,
+    side: Side,
+    console_open: bool,
+    /// O que se procura na biblioteca, e se a procura deve receber o foco quando for desenhada.
+    search: String,
+    enter_search: bool,
+    /// O que o painel lateral mostrava antes de uma procura, para voltar depois da escolha.
+    lent: Option<Side>,
     voice: Voice,
     updates: Updater,
-    logo: Option<eframe::egui::TextureHandle>,
 }
 
 const fn shortcut(modifiers: Modifiers, key: Key) -> KeyboardShortcut {
@@ -251,18 +226,19 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             language,
             texts: language.texts(),
             updates: Updater::new(preferences.as_ref().and_then(|p| p.parent()).map(PathBuf::from)),
-            logo: None,
             preferences,
             closing: false,
             closed: false,
             shown_title: String::new(),
             regions: BTreeMap::new(),
             held: Held::default(),
-            enter_catalog: false,
-            tab: Tab::Edit,
-            catalog_open: false,
-            properties_open: true,
-            catalog_group: None,
+            section: Section::Supply,
+            sidebar_open: true,
+            side: Side::Properties,
+            console_open: true,
+            search: String::new(),
+            enter_search: false,
+            lent: None,
             voice: Voice::default(),
         }
     }
@@ -454,80 +430,6 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         }
     }
 
-    /// A linha de comando: um texto curto que vira as operações de `argio edit`.
-    fn command_line(&mut self, ui: &mut Ui) {
-        let texts = self.texts;
-        entitle(ui, texts.command_line());
-        if ui.available_height() >= 54.0 && !self.tabs.history.is_empty() {
-            ScrollArea::vertical().id_salt("retorno").max_height(42.0).stick_to_bottom(true).show(
-                ui,
-                |ui| {
-                    for line in &self.tabs.history {
-                        ui.label(RichText::new(line).monospace().small());
-                    }
-                },
-            );
-        }
-        ui.horizontal(|ui| {
-            let label = ui.label(texts.command_label());
-            let field = TextEdit::singleline(&mut self.command)
-                .hint_text(texts.command_hint())
-                .char_limit(4096)
-                .desired_width(f32::INFINITY);
-            let response = ui.add(field).labelled_by(label.id);
-            let sent = response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
-            if sent {
-                self.run_command();
-                response.request_focus();
-            }
-        });
-        let reply = match &self.reply {
-            None => None,
-            Some(Reply::Done) => Some(texts.command_done().to_owned()),
-            Some(Reply::Mistake(mistake)) => Some(match mistake {
-                Mistake::Empty => texts.command_empty().to_owned(),
-                Mistake::Help => texts.command_help().to_owned(),
-                Mistake::Unknown(word) => texts.command_unknown(word),
-                Mistake::Number(word) => texts.command_not_number(word),
-                Mistake::Usage(verb) => texts.command_usage(texts.command_form(*verb)),
-            }),
-        };
-        if let Some(reply) = reply {
-            announce(&ui.label(reply));
-        }
-    }
-
-    /// Executa o que está na linha de comando. Em uma etapa do histórico, ou em nenhuma.
-    fn run_command(&mut self) {
-        let text = std::mem::take(&mut self.command);
-        if !text.trim().is_empty() {
-            if self.tabs.history.len() == 32 {
-                self.tabs.history.pop_front();
-            }
-            self.tabs.history.push_back(format!("› {text}"));
-        }
-        match command::parse(&text, self.texts) {
-            Err(mistake) => {
-                // O que não foi entendido fica na linha, para a pessoa corrigir.
-                if mistake != Mistake::Empty && mistake != Mistake::Help {
-                    self.command = text;
-                }
-                self.reply = Some(Reply::Mistake(mistake));
-            }
-            Ok(operations) => match argio_tools::edit(self.workspace.project_mut(), &operations) {
-                Ok(_) => {
-                    self.refused.clear();
-                    self.reply = Some(Reply::Done);
-                }
-                Err(problem) => {
-                    self.command = text;
-                    self.reply = None;
-                    self.refuse(vec![problem]);
-                }
-            },
-        }
-    }
-
     /// Trata o que chegou da thread de entrada e saída.
     fn poll(&mut self) {
         self.poll_tabs();
@@ -634,12 +536,17 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         }
         self.update_report();
         self.regions.clear();
-        let menus = Panel::top("faixa").show(ui, |ui| self.ribbon(ui)).response;
+        self.title_bar(ui);
+        let menus = self.menu_bar(ui);
         self.region(Region::Menus, &menus);
+        let ribbon = self.ribbon(ui);
+        self.region(Region::Ribbon, &ribbon);
         self.permission(ui);
         self.draw_tabs(ui);
         if self.tabs.home && !self.closing {
-            let home = CentralPanel::default().show(ui, |ui| self.draw_home(ui)).response;
+            let home = CentralPanel::default()
+                .frame(crate::theme::frame(crate::theme::skin(ui.visuals()).viewport, 24));
+            let home = home.show(ui, |ui| self.draw_home(ui)).response;
             self.region(Region::Start, &home);
             self.dialogs(ui);
             self.show_focus(ui);
@@ -651,18 +558,16 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             }
             return;
         }
-        let status = Panel::bottom("estado").show(ui, |ui| self.status_bar(ui)).response;
+        let status = self.status_bar(ui);
         self.region(Region::Status, &status);
-        if self.properties_open {
-            let width = if ui.available_width() >= 1000.0 { 248.0 } else { 210.0 };
-            let properties = Panel::right("propriedades").resizable(false).exact_size(width);
-            let properties = properties
-                .show(ui, |ui| ScrollArea::vertical().show(ui, |ui| self.properties(ui)))
-                .response;
-            self.region(Region::Properties, &properties);
+        if self.console_open {
+            let console = self.console(ui);
+            self.region(Region::Command, &console);
         }
-        let command = Panel::bottom("comando").show(ui, |ui| self.command_line(ui)).response;
-        self.region(Region::Command, &command);
+        if self.sidebar_open {
+            let side = self.side_panel(ui);
+            self.region(Region::Side, &side);
+        }
         if self.show_problems {
             // Uma altura que a pessoa mudasse só com o mouse ficaria fora do alcance do teclado.
             let remaining = ui.available_height();
@@ -670,12 +575,6 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             let problems = Panel::bottom("problemas").resizable(false).exact_size(height);
             let problems = problems.show(ui, |ui| self.problem_list(ui)).response;
             self.region(Region::Problems, &problems);
-        }
-        if self.catalog_open {
-            let catalog = Panel::left("componentes").resizable(false).exact_size(180.0);
-            let catalog =
-                catalog.show(ui, |ui| ScrollArea::vertical().show(ui, |ui| self.catalog(ui)));
-            self.region(Region::Catalog, &catalog.response);
         }
         let canvas = CentralPanel::no_frame().show(ui, |ui| {
             let simulating = self.project().simulation().map(|found| found.number());
@@ -758,9 +657,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             if self.project().simulation().is_none()
                 && (pressed(INSERT) || (drawing && pressed(INSERT_LETTER)))
             {
-                self.catalog_open = true;
-                self.catalog_group = None;
-                self.enter_catalog = true;
+                self.look_up();
             }
             if pressed(REDO) {
                 self.perform(&Action::Redo);
@@ -768,6 +665,12 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 self.perform(&Action::Undo);
             }
         }
+    }
+
+    /// Uma janela pequena mostra a faixa só com menus e o console só com a linha.
+    fn is_compact(&self, ui: &Ui) -> bool {
+        let size = ui.ctx().content_rect().size();
+        size.x < 1000.0 || size.y < 640.0
     }
 
     fn report_is_old(&self) -> bool {
@@ -780,252 +683,6 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             self.report = Some((self.project().version(), report));
             // O que estava apontado pode já estar resolvido.
             self.canvas.marked.clear();
-        }
-    }
-
-    fn ribbon(&mut self, ui: &mut Ui) {
-        let running = self.project().simulation().is_some();
-        let editor = self.project().editor();
-        let (can_undo, can_redo) = (!running && editor.can_undo(), !running && editor.can_redo());
-        let some = !running && self.canvas.selection != Selection::default();
-        let texts = self.texts;
-        entitle(ui, texts.menu_bar());
-        let wide = ui.available_width() >= 1120.0;
-        if wide {
-            self.quick_access(ui);
-        }
-        ui.horizontal_wrapped(|ui| {
-            for (tab, title) in [
-                (Tab::File, texts.menu_file()),
-                (Tab::Edit, texts.menu_edit()),
-                (Tab::Assistant, texts.menu_assistant()),
-                (Tab::Preferences, texts.menu_preferences()),
-                (Tab::Help, texts.menu_help()),
-            ] {
-                let response = ui.selectable_label(self.tab == tab, title);
-                if self.tab == tab {
-                    crate::theme::tab_bar(ui, response.rect);
-                }
-                if response.clicked() {
-                    self.tab = tab;
-                }
-            }
-            if ui.button(texts.show_all()).clicked() {
-                self.canvas.fit();
-            }
-            let (action, shortcut) =
-                if running { (texts.stop(), STOP) } else { (texts.simulate(), START) };
-            if ui
-                .add_enabled(!self.tabs.home, Button::new(action))
-                .on_hover_text(keys(ui, shortcut))
-                .clicked()
-            {
-                if running {
-                    self.perform(&Action::Stop);
-                } else {
-                    self.start();
-                }
-            }
-        });
-        ui.separator();
-        if self.tab != Tab::Edit || !wide {
-            ui.horizontal_wrapped(|ui| {
-                let item =
-                    |ui: &mut Ui, enabled, text: &str, shortcut: Option<KeyboardShortcut>| {
-                        let hint = shortcut.map(|shortcut| keys(ui, shortcut));
-                        let button = Button::new(text);
-                        // Um atalho vazio deixaria um espaço no fim do nome lido pelo leitor de tela.
-                        let button = match hint {
-                            Some(hint) => button.shortcut_text(hint),
-                            None => button,
-                        };
-                        picked(&ui.add_enabled(enabled, button))
-                    };
-                match self.tab {
-                    Tab::File => {
-                        if item(ui, true, texts.new_project(), Some(NEW)) {
-                            self.request(Next::New);
-                        }
-                        if item(ui, true, texts.open(), Some(OPEN)) {
-                            self.request(Next::Open);
-                        }
-                        if item(ui, !self.tabs.home, texts.save(), Some(SAVE)) {
-                            self.save();
-                        }
-                        if item(ui, !self.tabs.home, texts.save_as(), Some(SAVE_AS)) {
-                            self.save_as();
-                        }
-                        if item(ui, true, texts.quit(), None) {
-                            self.request(Next::Close);
-                        }
-                    }
-                    Tab::Edit if !wide => {
-                        if item(ui, can_undo, texts.undo(), Some(UNDO)) {
-                            self.perform(&Action::Undo);
-                        }
-                        if item(ui, can_redo, texts.redo(), Some(REDO)) {
-                            self.perform(&Action::Redo);
-                        }
-                        if item(ui, some, texts.rotate(), Some(shortcut(Modifiers::NONE, Key::R))) {
-                            let result = self.canvas.rotate(self.workspace.project_mut());
-                            self.after(result);
-                        }
-                        if item(
-                            ui,
-                            some,
-                            texts.remove(),
-                            Some(shortcut(Modifiers::NONE, Key::Delete)),
-                        ) {
-                            let result = self.canvas.remove(self.workspace.project_mut());
-                            self.after(result);
-                        }
-                        if item(ui, !running, texts.reroute(), None) {
-                            let wires = self.document().wires().keys().cloned().collect();
-                            let all = Selection { wires, ..Selection::default() };
-                            self.perform(&Action::Edit(Edit::Arrange(all)));
-                        }
-                        let arrange =
-                            if some { texts.arrange_selection() } else { texts.arrange_all() };
-                        if item(ui, !running, arrange, None) {
-                            self.arrange();
-                        }
-                    }
-                    Tab::Edit => {}
-                    Tab::Assistant => self.assistant_controls(ui),
-                    Tab::Preferences => self.preferences_controls(ui),
-                    Tab::Help => {
-                        if item(ui, true, texts.about(), None) {
-                            self.dialog = Some(Dialog::About);
-                        }
-                        if item(ui, true, texts.menu_update(), None) {
-                            self.updates.check(updates::wake(ui.ctx()));
-                            self.dialog = Some(Dialog::Updates);
-                        }
-                    }
-                }
-            });
-        }
-        if self.tab == Tab::Edit && wide {
-            self.electrical_ribbon(ui);
-        }
-        if self.tab == Tab::Edit && !wide {
-            ui.horizontal_wrapped(|ui| {
-                let wiring = matches!(self.canvas.tool, Tool::Wire(_));
-                let joining = self.canvas.tool == Tool::Join;
-                for (title, tool, chosen) in [
-                    (texts.wire(), Tool::Wire(None), wiring),
-                    (texts.junction(), Tool::Join, joining),
-                ] {
-                    let response = ui.add_enabled(!running, Button::new(title).selected(chosen));
-                    self.take_up(ui, &response, chosen, tool);
-                }
-                let all = self.catalog_open && self.catalog_group.is_none();
-                if ui
-                    .add_enabled(!running, Button::new(texts.palette_toggle()).selected(all))
-                    .clicked()
-                {
-                    self.show_catalog(None);
-                }
-                for (group, key) in [
-                    (FamilyGroup::Connections, "terminal_block.round.2"),
-                    (FamilyGroup::Supply, "source.dc2"),
-                    (FamilyGroup::Controls, "contact.aux.no"),
-                    (FamilyGroup::Loads, "coil.relay"),
-                ] {
-                    let open = self.catalog_open && self.catalog_group == Some(group);
-                    let title = group.title(texts);
-                    let font = eframe::egui::TextStyle::Button.resolve(ui.style());
-                    let label = ui.painter().layout_no_wrap(
-                        title.to_owned(),
-                        font,
-                        ui.visuals().text_color(),
-                    );
-                    let size = vec2(label.size().x + 45.0, 22.0);
-                    let response =
-                        ui.add_enabled(!running, Button::new(title).selected(open).min_size(size));
-                    let area = Rect::from_center_size(
-                        response.rect.left_center() + vec2(12.0, 0.0),
-                        vec2(18.0, 18.0),
-                    );
-                    Self::palette_icon(ui, key, area);
-                    if response.clicked() {
-                        self.show_catalog(Some(group));
-                    }
-                }
-                self.layers_menu(ui);
-                if running {
-                    ui.strong(texts.simulating());
-                }
-            });
-        }
-        self.connected(ui);
-    }
-
-    fn show_catalog(&mut self, group: Option<FamilyGroup>) {
-        self.catalog_open = !self.catalog_open || self.catalog_group != group;
-        self.catalog_group = group;
-        self.enter_catalog = self.catalog_open;
-    }
-
-    /// Mostra ou esconde fios por tipo de condutor e componentes por cor. Só muda o desenho.
-    fn layers_menu(&mut self, ui: &mut Ui) {
-        let texts = self.texts;
-        ui.menu_button(texts.menu_layers(), |ui| {
-            let layers = Layers::all();
-            let (conductors, colors): (Vec<Layer>, Vec<Layer>) =
-                layers.into_iter().partition(|layer| matches!(layer, Layer::Conductor(_)));
-            let groups = [(texts.layers_conductors(), conductors), (texts.layers_colors(), colors)];
-            for (title, group) in groups {
-                ui.label(RichText::new(title).weak());
-                for layer in &group {
-                    let name = match layer {
-                        Layer::Conductor(key) => texts.conductor_name(key),
-                        Layer::Color(key) => texts.color_name(key),
-                    };
-                    let mut shown = !self.canvas.layers.is_hidden(*layer);
-                    if picked(&ui.checkbox(&mut shown, name)) {
-                        self.canvas.layers.toggle(*layer);
-                    }
-                }
-            }
-            ui.add_space(4.0);
-            let any = self.canvas.layers.count() > 0;
-            if picked(&ui.add_enabled(any, Button::new(texts.layers_show_all()))) {
-                self.canvas.layers.show_all();
-            }
-        });
-    }
-
-    fn preferences_controls(&mut self, ui: &mut Ui) {
-        self.layers_menu(ui);
-        ui.menu_button(self.texts.theme_menu(), |ui| {
-            let current = self.tabs.settings.theme.as_deref().unwrap_or("dark");
-            for (key, title) in [
-                ("dark", self.texts.theme_dark()),
-                ("light", self.texts.theme_light()),
-                ("system", self.texts.follow_system()),
-            ] {
-                if picked(&ui.radio(current == key, title)) {
-                    self.tabs.settings.theme = Some(key.to_owned());
-                    crate::theme::choose(ui.ctx(), Some(key));
-                    self.save_settings();
-                    break;
-                }
-            }
-        });
-        ui.checkbox(&mut self.canvas.show_values, self.texts.show_values());
-        ui.menu_button(self.texts.menu_language(), |ui| {
-            let languages = Language::ALL.map(|language| (Some(language), language.name()));
-            for (manual, name) in [(None, self.texts.follow_system())].into_iter().chain(languages)
-            {
-                if picked(&ui.radio(self.language.manual == manual, name)) {
-                    self.choose_language(manual);
-                }
-            }
-        });
-        if picked(&ui.checkbox(&mut self.canvas.numbers, self.texts.show_numbers())) {
-            // A opção só muda o desenho: o que está na tela precisa ser redesenhado.
-            ui.ctx().request_repaint();
         }
     }
 
@@ -1043,81 +700,6 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         }
     }
 
-    fn status_bar(&mut self, ui: &mut Ui) {
-        let texts = self.texts;
-        entitle(ui, texts.status_bar());
-        // Em uma janela estreita, o que não cabe desce para outra linha.
-        ui.horizontal_wrapped(|ui| {
-            let coordinates = self.canvas.coordinates(ui, self.document()).map_or_else(
-                || texts.grid_coordinates("—", "—"),
-                |(x, y)| texts.grid_coordinates(&x.to_string(), &y.to_string()),
-            );
-            ui.label(coordinates);
-            let mut shown = !self.canvas.hide_grid;
-            if ui.checkbox(&mut shown, texts.show_grid()).changed() {
-                self.canvas.hide_grid = !shown;
-            }
-            ui.label(texts.snap_always());
-            let running = self.project().simulation().is_some();
-            let count = self.report.as_ref().map_or(0, |(_, report)| report.problems.len());
-            let text = match count {
-                0 => texts.ready().to_owned(),
-                count => texts.problems(count),
-            };
-            if ui.selectable_label(self.show_problems, text).clicked() {
-                self.show_problems = !self.show_problems;
-            }
-            let hidden = self.canvas.layers.count();
-            if hidden > 0 {
-                ui.label(texts.layers_hidden(&hidden.to_string()));
-            }
-            if running {
-                let elapsed = self.project().simulation().map_or(0, |found| found.elapsed_ms());
-                ui.label(texts.elapsed(&elapsed.to_string()));
-                if ui.button(texts.advance_time()).on_hover_text(keys(ui, ADVANCE)).clicked() {
-                    self.perform(&Action::Wait(SECOND));
-                }
-                ui.separator();
-            }
-            let (pointer, keys) = match &self.canvas.tool {
-                Tool::Insert(..) => (texts.hint_insert(), texts.hint_insert_keys()),
-                Tool::Wire(None) => (texts.hint_wire_start(), texts.hint_wire_start_keys()),
-                Tool::Wire(Some(_)) => (texts.hint_wire_end(), texts.hint_wire_end_keys()),
-                Tool::Join => (texts.hint_join(), texts.hint_join_keys()),
-                Tool::Select if running => (texts.hint_press(), texts.hint_press_keys()),
-                Tool::Select => (texts.hint_select(), texts.hint_select_keys()),
-            };
-            let keyed = self.canvas.is_keyed();
-            let hint = ui.label(if keyed { keys } else { pointer });
-            // Com uma ferramenta na mão, a dica diz o que fazer em seguida.
-            if keyed && self.canvas.tool != Tool::Select {
-                announce(&hint);
-            }
-            if matches!(
-                self.updates.state(),
-                UpdateState::Available(_) | UpdateState::Ready(_) | UpdateState::Manual { .. }
-            ) && !matches!(self.dialog, Some(Dialog::Updates | Dialog::Launching(_)))
-            {
-                let button = ui.button(texts.available());
-                announce(&button);
-                if button.clicked() {
-                    self.dialog = Some(Dialog::Updates);
-                }
-            }
-            let status = if self.workspace.is_saving() {
-                Some(texts.saving())
-            } else if self.workspace.is_opening() {
-                Some(texts.opening())
-            } else {
-                self.status.map(|status| status(texts))
-            };
-            if let Some(status) = status {
-                ui.separator();
-                announce(&ui.label(status));
-            }
-        });
-    }
-
     fn problem_list(&mut self, ui: &mut Ui) {
         entitle(ui, self.texts.problem_list());
         let (problems, warnings) = self
@@ -1128,7 +710,8 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         // Uma recusa ao iniciar repete o que a verificação já mostra.
         let refused = self.refused.iter().filter(|problem| !problems.contains(problem));
         let all: Vec<_> = refused.chain(&problems).chain(&warnings).cloned().collect();
-        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+        let area = ScrollArea::vertical().min_scrolled_height(24.0).auto_shrink(false);
+        area.show(ui, |ui| {
             if all.is_empty() {
                 ui.label(self.texts.no_problems());
             }
@@ -1143,44 +726,9 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         });
     }
 
-    fn catalog(&mut self, ui: &mut Ui) {
-        ui.add_space(4.0);
-        entitle(ui, self.texts.components());
-        ui.strong(
-            self.catalog_group.map_or(self.texts.components(), |group| group.title(self.texts)),
-        );
-        if self.project().simulation().is_some() {
-            ui.disable();
-        }
-        static PALETTE: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
-        for &key in PALETTE.get_or_init(palette_types) {
-            if self.catalog_group.is_some_and(|group| FamilyGroup::of(key) != group) {
-                continue;
-            }
-            let kind = TypeKey::from(key);
-            let chosen = matches!(&self.canvas.tool, Tool::Insert(current, _) if *current == kind);
-            let name = self.texts.kind(key);
-            let icon = vec2(30.0, 34.0);
-            let response = ui
-                .horizontal(|ui| {
-                    let (area, _) = ui.allocate_exact_size(icon, Sense::hover());
-                    Self::palette_icon(ui, key, area);
-                    ui.add(Button::new(name).selected(chosen).wrap())
-                })
-                .inner;
-            if std::mem::take(&mut self.enter_catalog) {
-                response.request_focus();
-            }
-            self.take_up(ui, &response, chosen, Tool::Insert(kind, Rotation::R0));
-        }
-    }
-
     /// O mesmo símbolo acompanha a família na faixa e o tipo no catálogo.
     fn palette_icon(ui: &Ui, key: &str, area: Rect) {
         if let Ok(label) = Label::try_from("X") {
-            let mut view = View::default();
-            view.set_area(area);
-            view.center_on(area.height() / 5.0);
             let at = Point::default();
             let sample = Component {
                 kind: TypeKey::from(key),
@@ -1193,6 +741,15 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 display: Default::default(),
                 numbers: std::collections::BTreeMap::new(),
             };
+            // O desenho inteiro cabe na área, sem que um símbolo pequeno fique grande demais.
+            let ends = view::ends_of(&sample).map(Pos2::from);
+            let bounds = ends.fold(view::body(&sample), |mut bounds, end| {
+                bounds.extend_with(end);
+                bounds
+            });
+            let mut view = View::default();
+            view.set_area(area);
+            view.show_box(bounds.expand(0.3), area.height() / 5.0);
             let line = ui.visuals().text_color();
             let ink = Ink { line, active: line, dark: false };
             symbol::draw(ui.painter(), &view, &sample, RenderMode::Technical, ink);
@@ -1204,17 +761,11 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         follow_focus(response);
         if response.clicked() {
             let keyed = !response.clicked_by(PointerButton::Primary);
-            self.canvas.take_up(if chosen { Tool::Select } else { tool }, keyed);
-            // O desenho vem depois neste quadro, e o mesmo `Enter` já usaria a ferramenta.
-            ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
-            ui.memory_mut(|memory| memory.request_focus(Canvas::id()));
+            self.pick_up(ui, if chosen { Tool::Select } else { tool }, keyed);
         }
     }
 
     fn properties(&mut self, ui: &mut Ui) {
-        ui.add_space(4.0);
-        entitle(ui, self.texts.properties());
-        ui.strong(self.texts.properties());
         let Selection { components, junctions, wires } = &self.canvas.selection;
         let mut chosen = components.iter();
         let (Some(id), None) = (chosen.next().cloned(), chosen.next()) else {
@@ -1243,8 +794,14 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         if self.project().simulation().is_some() {
             ui.disable();
         }
+        ui.horizontal(|ui| {
+            let (icon, _) = ui.allocate_exact_size(vec2(44.0, 44.0), Sense::hover());
+            Self::palette_icon(ui, component.kind.as_str(), icon);
+            let name = RichText::new(self.texts.kind(component.kind.as_str())).strong();
+            ui.add(eframe::egui::Label::new(name).wrap());
+        });
+        ui.add_space(4.0);
         property_section(ui, self.texts.group_general());
-        ui.label(self.texts.kind(component.kind.as_str()));
         ui.add_space(6.0);
         property_row(ui, self.texts.label(), |ui, name| {
             self.label_field(ui, name, &id, component.label.as_str());

@@ -2698,3 +2698,42 @@ fn ca_80_a_swap_that_is_not_a_variation_should_be_refused_and_change_nothing() {
     assert_eq!(editor.can_undo(), undo_before);
     assert_eq!(editor.document().document(), &before);
 }
+
+/// Os projetos anteriores à versão 21 abrem com os fios retos até os terminais que mudaram de
+/// lugar, e com o mesmo resultado na simulação. A leitura de cada caso está em
+/// `argio-storage/tests/format.rs`.
+#[test]
+fn ca_86_projects_with_detectors_from_older_versions_should_stay_connected_and_straight() {
+    for seed in [
+        include_str!("../../../fuzz/seeds/aio-v19-detector.aio"),
+        include_str!("../../../fuzz/seeds/aio-v20-values.aio"),
+        include_str!("../../../fuzz/seeds/aio-v20-sensor.aio"),
+    ] {
+        let document = read(seed.as_bytes()).unwrap();
+        let place = |end: &Endpoint| match end {
+            Endpoint::Junction(id) => {
+                let at = document.junctions()[id].at;
+                (at.x(), at.y())
+            }
+            Endpoint::Terminal(id, name) => {
+                let component = &document.components()[id];
+                let mut found = argio_catalog::terminals(component);
+                found.find(|(key, _)| *key == name.as_str()).unwrap().1
+            }
+        };
+        for (id, wire) in document.wires() {
+            let mut line = vec![place(&wire.from)];
+            line.extend(wire.points.iter().map(|at| (at.x(), at.y())));
+            line.push(place(&wire.to));
+            for pair in line.windows(2) {
+                let [a, b] = pair else { unreachable!() };
+                assert!(a != b && (a.0 == b.0 || a.1 == b.1), "{}: {line:?}", id.as_str());
+            }
+        }
+        let (rest, detected) = (check(document.clone()).unwrap(), check(document).unwrap());
+        let detector = rest.document().components().iter();
+        let detector = detector.filter(|(_, part)| part.kind.as_str().starts_with("detector."));
+        let detector = detector.map(|(id, _)| id.as_str().to_owned()).next().unwrap();
+        assert_ne!(run(&rest, &[]).unwrap(), run(&detected, &[&detector]).unwrap());
+    }
+}

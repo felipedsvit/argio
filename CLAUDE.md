@@ -46,7 +46,7 @@ Ler a parte relevante antes de mudar comportamento, e atualizá-la na mesma muda
 - `docs/DDD.md`: modelo de domínio, invariantes e etapas de validação.
 - `docs/FERRAMENTAS.md`: ferramentas de toda mudança, de entrega e de diagnóstico por sintoma.
 - `docs/CODIGOS.md`: códigos de problema, gerado a partir de `argio-tools/src/code.rs`. Código novo é uma variante de `Code`. Para atualizar a tabela: `ARGIO_ATUALIZAR=1 cargo test --locked -p argio-tools --lib code`.
-- `docs/formato/aio-v20.schema.json` e `docs/exemplos/selo.aio`: formato do projeto (a leitura aceita as versões 1 a 20, cada uma com o seu DTO em `argio-storage/src/format/`). Os testes incluem o exemplo na compilação, então alterá-lo muda resultados.
+- `docs/formato/aio-v21.schema.json` e `docs/exemplos/selo.aio`: formato do projeto (a leitura aceita as versões 1 a 21, cada uma com o seu DTO em `argio-storage/src/format/`). Os testes incluem o exemplo na compilação, então alterá-lo muda resultados.
 
 ## Arquitetura
 
@@ -95,7 +95,7 @@ Pontos que não se percebem lendo um arquivo só:
 
 ### Janela (`argio-desktop`)
 
-- `window.rs` tem a faixa de abas, os painéis, os diálogos e o andamento dos pedidos. `command.rs` interpreta a linha de comando da janela e entrega as operações a `argio-tools`. `window/focus.rs` decide para onde vão as teclas. `canvas.rs` tem gestos e desenho, `canvas/keys.rs`, o desenho pelo teclado, e `canvas/reader.rs`, o que o leitor de tela encontra nele. `symbol/` desenha os símbolos com uma caneta que também mede: a área sensível de `view::body` vem dessa medida, e não de uma tabela. `view.rs` converte tela e desenho. `layers.rs` guarda o que as camadas escondem, só na janela (ADR-028): o desenho, o mouse e o retângulo respeitam, e o teclado e o leitor de tela, não. `theme.rs` ajusta as cores. `main.rs` só liga isso ao sistema, e é a única parte sem teste.
+- `window.rs` tem a ordem dos painéis, as propriedades, os diálogos e o andamento dos pedidos. A aparência é a da ADR-034, e cada parte tem um arquivo em `window/`: `title.rs` (barra de título, sem a do sistema), `menus.rs`, `ribbon.rs` (faixa gerada do catálogo), `families.rs` (aba e grupo de cada tipo, pela chave), `library.rs` (painel lateral e procura), `console.rs`, `status.rs` e `widgets.rs`. Um tipo novo do catálogo precisa caber em um grupo de `families.rs`, ou o teste falha. `icons.rs` desenha os ícones e a logo. `command.rs` interpreta a linha de comando da janela e entrega as operações a `argio-tools`. `window/focus.rs` decide para onde vão as teclas. `canvas.rs` tem gestos e desenho, `canvas/keys.rs`, o desenho pelo teclado, e `canvas/reader.rs`, o que o leitor de tela encontra nele. `symbol/` desenha os símbolos com uma caneta que também mede: a área sensível de `view::body` vem dessa medida, e não de uma tabela. `view.rs` converte tela e desenho. `layers.rs` guarda o que as camadas escondem, só na janela (ADR-028): o desenho, o mouse e o retângulo respeitam, e o teclado e o leitor de tela, não. `canvas/scenery.rs` desenha a bússola, os eixos e a mira. `theme.rs` tem as cores e as medidas. `main.rs` só liga isso ao sistema, e é a única parte sem teste.
 - Os testes (`src/tests.rs`) usam a janela inteira sem tela, com cliques e teclas. Esperar a thread de E/S com `settle`.
 - Um quadro não pode pedir outro sem motivo: `send_viewport_cmd` sempre pede, então título e fechamento só são enviados quando mudam.
 - Todo comando tem caminho pelo teclado, com foco visível (RF-09, ADR-003). Os testes de `src/tests/keyboard.rs` falham se um ponteiro for usado ou se o foco sumir. Para uma novidade:
@@ -103,6 +103,7 @@ Pontos que não se percebem lendo um arquivo só:
   - item de menu ou de lista usa `picked`, porque o `egui` só os fecha com um clique;
   - item dentro de uma área que rola chama `follow_focus`;
   - botão de diálogo usa `buttons` ou `start_at`, e o foco começa no que não perde trabalho;
+  - botão desenhado à mão chama `widget_info` com o nome dele;
   - cor nova passa pelo teste de `src/tests/contrast.rs`.
 - O leitor de tela (ADR-003) recebe um nó por componente e terminal, e só quando está em uso. Para uma novidade:
   - painel ou diálogo novo chama `entitle`, com o nome dele;

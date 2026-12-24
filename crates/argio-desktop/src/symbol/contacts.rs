@@ -49,16 +49,24 @@ pub(super) fn contacts(pen: &Pen<'_>, columns: &[Column]) {
     join(pen, columns);
 }
 
-/// Contato comutado: o comum embaixo e dois contatos fixos em cima, o da esquerda tocado em
-/// repouso. Devolve onde a lâmina cruza o eixo, para o tracejado do acionamento.
+/// Contato comutado: o comum embaixo e dois contatos fixos em cima. O da esquerda tem um batente
+/// que chega perto do centro e é tocado em repouso. Acionada, a lâmina vai ao da direita. Devolve
+/// onde a lâmina cruza o eixo, para o tracejado do acionamento.
 pub(super) fn common(pen: &Pen<'_>, to_first: bool) -> f32 {
     pen.line(&[(0.0, TERMINAL_Y), (0.0, CONTACT_Y)]);
-    for x in [-1.0, 1.0] {
-        pen.line(&[(x, -TERMINAL_Y), (x, -CONTACT_Y)]);
+    pen.line(&[(-1.0, -TERMINAL_Y), (-1.0, -CONTACT_Y), (-0.15, -CONTACT_Y)]);
+    pen.line(&[(1.0, -TERMINAL_Y), (1.0, -CONTACT_Y)]);
+    let tip = if to_first { (-0.4, -1.0) } else { (1.0, -CONTACT_Y) };
+    pen.line(&[(0.0, CONTACT_Y), tip]);
+    link_x(tip)
+}
+
+/// Meio círculo no contato fixo: a função de contator (07-13-02).
+pub(super) fn contactor_mark(pen: &Pen<'_>, columns: &[Column]) {
+    const RADIUS: f32 = 0.2;
+    for column in columns {
+        pen.arc((column.x, -CONTACT_Y - RADIUS), RADIUS, 90.0, 270.0);
     }
-    let tip = if to_first { -1.0 } else { 1.0 };
-    pen.line(&[(0.0, CONTACT_Y), (tip, -CONTACT_Y)]);
-    tip / 2.0
 }
 
 /// Atraso de um contato temporizado (UNE 07-05): um arco por sentido, à esquerda do contato, com
@@ -70,30 +78,19 @@ pub(super) fn delay(pen: &Pen<'_>, timing: Timing, at: f32, link: f32) {
     let start = match timing {
         Timing::Instant => return,
         Timing::OnEnergize => {
-            arc(pen, (head + RADIUS * 0.6, 0.0), RADIUS, 90.0, 270.0);
+            pen.arc((head + RADIUS * 0.6, 0.0), RADIUS, 90.0, 270.0);
             head - RADIUS * 0.4
         }
         Timing::OnDeenergize => {
-            arc(pen, (head - RADIUS * 0.6, 0.0), RADIUS, -90.0, 90.0);
+            pen.arc((head - RADIUS * 0.6, 0.0), RADIUS, -90.0, 90.0);
             head + RADIUS * 0.4
         }
         Timing::OnBoth => {
-            arc(pen, (head - RADIUS, 0.0), RADIUS, -90.0, 90.0);
-            arc(pen, (head + RADIUS, 0.0), RADIUS, 90.0, 270.0);
+            pen.arc((head - RADIUS, 0.0), RADIUS, -90.0, 90.0);
+            pen.arc((head + RADIUS, 0.0), RADIUS, 90.0, 270.0);
             head
         }
     };
     pen.line(&[(start, -0.10), (link, -0.10)]);
     pen.line(&[(start, 0.10), (link, 0.10)]);
-}
-
-/// Um arco de círculo, em segmentos, de `from` a `to` graus.
-fn arc(pen: &Pen<'_>, (cx, cy): (f32, f32), radius: f32, from: f32, to: f32) {
-    let points: Vec<_> = (0..=12u8)
-        .map(|step| {
-            let angle = (from + (to - from) * f32::from(step) / 12.0).to_radians();
-            (cx + radius * angle.cos(), cy + radius * angle.sin())
-        })
-        .collect();
-    pen.line(&points);
 }

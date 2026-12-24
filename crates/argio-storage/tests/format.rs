@@ -40,7 +40,7 @@ fn explicit_null_coil_should_be_malformed_but_absent_coil_is_accepted() {
 #[test]
 fn unknown_fields_and_parameters_should_be_malformed() {
     for text in [
-        altered(r#""version": 20"#, r#""version": 20, "extra": 0"#),
+        altered(r#""version": 21"#, r#""version": 21, "extra": 0"#),
         altered(r#""params": {}"#, r#""params": {"volts": 24}"#),
         altered(r#""terminal": "+""#, r#""terminal": "+", "junction": "x""#),
     ] {
@@ -49,7 +49,7 @@ fn unknown_fields_and_parameters_should_be_malformed() {
 }
 
 #[test]
-fn display_values_should_only_be_read_from_version_20() {
+fn display_values_should_be_read_since_version_20() {
     let values = include_str!("../../../fuzz/seeds/aio-v20-values.aio");
     assert!(read(values.as_bytes()).is_ok());
     for version in 1..=19 {
@@ -60,25 +60,25 @@ fn display_values_should_only_be_read_from_version_20() {
 
 #[test]
 fn future_version_should_not_look_like_a_corrupted_file() {
-    let future = altered(r#""version": 20"#, r#""version": 21, "novo": {}"#);
-    assert!(matches!(read(future.as_bytes()), Err(ReadError::FutureVersion(21))));
+    let future = altered(r#""version": 21"#, r#""version": 22, "novo": {}"#);
+    assert!(matches!(read(future.as_bytes()), Err(ReadError::FutureVersion(22))));
 }
 
 #[test]
-fn older_projects_should_open_and_be_written_as_version_20() {
+fn older_projects_should_open_and_be_written_as_version_21() {
     let expected = read(SEAL.as_bytes()).unwrap();
-    for version in 1..=19 {
-        let old = altered(r#""version": 20"#, &format!(r#""version": {version}"#));
+    for version in 1..=20 {
+        let old = altered(r#""version": 21"#, &format!(r#""version": {version}"#));
         let document = read(old.as_bytes()).unwrap();
         assert_eq!(document, expected);
         let bytes = write(&document).unwrap();
-        assert!(bytes.starts_with(br#"{"format":"aio","version":20,"#));
+        assert!(bytes.starts_with(br#"{"format":"aio","version":21,"#));
         assert_eq!(read(&bytes).unwrap(), document);
     }
 }
 
 #[test]
-fn ca_82_detector_project_should_round_trip_in_version_20() {
+fn ca_82_detector_project_should_round_trip_in_version_21() {
     let seed = include_bytes!("../../../fuzz/seeds/aio-v19-detector.aio");
     let project = read(seed).unwrap();
     assert!(
@@ -88,7 +88,7 @@ fn ca_82_detector_project_should_round_trip_in_version_20() {
             .any(|part| part.kind == "detector.inductive.npn.no_nc".into())
     );
     let saved = write(&project).unwrap();
-    assert!(saved.starts_with(br#"{"format":"aio","version":20,"#));
+    assert!(saved.starts_with(br#"{"format":"aio","version":21,"#));
     assert_eq!(read(&saved).unwrap(), project);
 }
 
@@ -221,4 +221,58 @@ fn delays_should_be_read_and_written_back_and_refused_when_null_or_too_long() {
     assert!(matches!(read(null.as_bytes()), Err(ReadError::Malformed(_))));
     let long = altered(r#""params": {}"#, r#""params": {"off_ms": 3600001}"#);
     assert!(read(long.as_bytes()).is_err());
+}
+
+/// Um detector em (10, 10), girado, com um fio de `terminal` até uma junção.
+fn detector_file(version: u8, kind: &str, rotation: u16, terminal: &str, rest: &str) -> String {
+    format!(
+        r#"{{"format":"aio","version":{version},"components":[{{"id":"b","type":"{kind}","label":"B1","x":10,"y":10,"rotation":{rotation},"params":{{}}}}],"junctions":[{rest}],"wires":[{{"id":"w","from":{{"component":"b","terminal":"{terminal}"}},"to":{{"junction":"j"}},"points":[]}}]}}"#
+    )
+}
+
+/// Os vértices do único fio, depois de ler o arquivo.
+#[expect(clippy::unwrap_used, reason = "função auxiliar de teste")]
+fn vertices(text: &str) -> Vec<(i32, i32)> {
+    let document = read(text.as_bytes()).unwrap();
+    let wire = document.wires().values().next().unwrap();
+    wire.points.iter().map(|at| (at.x(), at.y())).collect()
+}
+
+#[test]
+fn ca_86_old_detector_wires_should_keep_their_path_to_the_moved_terminal() {
+    let (npn, pnp) = ("detector.inductive.npn.no", "detector.photo.pnp.nc");
+    for (kind, rotation, terminal, junction, expected) in [
+        // O fio sobe do lugar antigo: ganha o vértice.
+        (npn, 0, "BN", (9, 0), vec![(9, 8)]),
+        (npn, 0, "BU", (9, 20), vec![(9, 12)]),
+        (npn, 0, "BK", (20, 9), vec![(12, 9)]),
+        (pnp, 0, "BK", (20, 11), vec![(12, 11)]),
+        (npn, 90, "BK", (11, 20), vec![(11, 12)]),
+        (npn, 180, "BK", (0, 11), vec![(8, 11)]),
+        (npn, 270, "BK", (9, 0), vec![(9, 8)]),
+        // O fio já segue pela reta que une os dois lugares: nada a acrescentar.
+        (npn, 0, "BN", (0, 8), vec![]),
+        (npn, 0, "BN", (20, 8), vec![]),
+        (npn, 0, "BK", (12, 20), vec![]),
+        // O que não mudou de lugar fica como estava.
+        ("detector.magnetic.npn.no_nc", 0, "BK", (20, 9), vec![]),
+        ("detector.magnetic.2w.no", 0, "1", (20, 9), vec![]),
+    ] {
+        let at = format!(r#"{{"id":"j","x":{},"y":{}}}"#, junction.0, junction.1);
+        let case = format!("{kind} {rotation} {terminal} {junction:?}");
+        for version in [19, 20] {
+            let old = detector_file(version, kind, rotation, terminal, &at);
+            assert_eq!(vertices(&old), expected, "{case} v{version}");
+        }
+        assert_eq!(vertices(&detector_file(21, kind, rotation, terminal, &at)), [], "{case}");
+    }
+}
+
+#[test]
+fn ca_86_a_full_wire_should_open_without_the_extra_vertex() {
+    let at = r#"{"id":"j","x":9,"y":0}"#;
+    let old = detector_file(20, "detector.inductive.npn.no", 0, "BN", at);
+    let points = vec![r#"{"x":9,"y":5}"#; argio_domain::MAX_POINTS_PER_WIRE].join(",");
+    let full = altered_in(&old, r#""points":[]"#, &format!(r#""points":[{points}]"#));
+    assert_eq!(vertices(&full).len(), argio_domain::MAX_POINTS_PER_WIRE);
 }

@@ -4,6 +4,7 @@ use super::assistant::Outside;
 use super::*;
 use crate::i18n::{Language, Texts};
 use eframe::egui::{MouseWheelSource, MouseWheelUnit, Order, Rect, TouchPhase, vec2};
+use std::collections::BTreeSet;
 
 /// Troca o idioma pelo menu, com o mouse.
 fn choose(screen: &mut Screen, option: &str) {
@@ -12,6 +13,20 @@ fn choose(screen: &mut Screen, option: &str) {
         screen.press(step);
     }
     screen.settle();
+}
+
+/// Letras e siglas da norma que fazem parte do desenho de um símbolo. Não se traduzem.
+const SYMBOL_LETTERS: [&str; 12] =
+    ["E", "R", "M", "N", "NPN", "PNP", "IΔ", "I>", "1~", "3~", "D/YY", "2v"];
+
+/// Se o texto é parte do desenho de um símbolo na lista de componentes, e não um texto da janela.
+fn is_symbol_letter(text: &str, place: Rect) -> bool {
+    const SMALLEST_WINDOW_TEXT: f32 = 10.0;
+    let is_terminal = || {
+        let mut roles = argio_app::model::definitions().iter().map(|definition| definition.role);
+        roles.any(|role| role.pins().any(|pin| pin.name == text))
+    };
+    place.height() < SMALLEST_WINDOW_TEXT && (SYMBOL_LETTERS.contains(&text) || is_terminal())
 }
 
 /// Tudo o que está escrito na tela, com o lugar de cada linha e o limite de onde ela aparece.
@@ -46,11 +61,14 @@ fn assert_readable(screen: &mut Screen, context: &str) {
     let canvas = screen.harness.state().canvas().area();
     let window = screen.harness.ctx.content_rect();
     let mut texts = written_texts(screen);
-    texts.retain(|(_, _, clip)| !canvas.expand(1.0).contains_rect(*clip));
+    texts.retain(|(text, place, clip)| {
+        !canvas.expand(1.0).contains_rect(*clip) && !is_symbol_letter(text, *place)
+    });
     assert!(texts.len() > 10, "{context}");
     let floating = screen.harness.ctx.memory(|memory| {
         memory.areas().visible_layer_ids().iter().any(|layer| layer.order != Order::Background)
     });
+    let mut swept: Vec<(Rect, BTreeSet<String>)> = vec![];
     for (index, (text, place, clip)) in texts.iter().enumerate() {
         let limit = clip.intersect(window).expand(1.0);
         let inside = place.left() >= limit.left() && place.right() <= limit.right();
@@ -59,17 +77,11 @@ fn assert_readable(screen: &mut Screen, context: &str) {
             if floating {
                 continue;
             }
-            // Em passos, porque o meio de uma lista longa não aparece em nenhum dos extremos.
-            let mut seen = false;
-            for _ in 0..20 {
-                scroll(screen, clip.center(), -60.0);
-                let mut now = written_texts(screen).into_iter();
-                seen = now.any(|(now, place, _)| now == *text && limit.contains_rect(place));
-                if seen {
-                    break;
-                }
+            if !swept.iter().any(|(area, _)| area == clip) {
+                let seen = sweep(screen, *clip, limit);
+                swept.push((*clip, seen));
             }
-            scroll(screen, clip.center(), 2000.0);
+            let seen = swept.iter().any(|(area, seen)| area == clip && seen.contains(text));
             assert!(seen, "{context}: “{text}” inalcançável: {place:?} em {limit:?}");
             continue;
         }
@@ -85,6 +97,26 @@ fn assert_readable(screen: &mut Screen, context: &str) {
             );
         }
     }
+}
+
+/// Os textos que aparecem inteiros ao rolar uma área do começo ao fim. Em passos, porque o meio de uma
+/// lista longa não aparece em nenhum dos extremos.
+fn sweep(screen: &mut Screen, area: Rect, limit: Rect) -> BTreeSet<String> {
+    let step = (area.height() / 2.0).clamp(20.0, 120.0);
+    let mut seen = BTreeSet::new();
+    let mut before = vec![];
+    loop {
+        let now = written_texts(screen);
+        let whole = now.iter().filter(|(_, place, _)| limit.contains_rect(*place));
+        seen.extend(whole.map(|(text, ..)| text.clone()));
+        if now == before {
+            break;
+        }
+        before = now;
+        scroll(screen, area.center(), -step);
+    }
+    scroll(screen, area.center(), 20_000.0);
+    seen
 }
 
 fn scroll(screen: &mut Screen, at: Pos2, amount: f32) {
@@ -280,7 +312,23 @@ pub(super) fn tour(
         look(&mut screen, tool);
         screen.press(tool);
     }
-    screen.press(texts.palette_toggle());
+    for section in [
+        texts.section_protection(),
+        texts.section_switching(),
+        texts.section_components(),
+        texts.section_sensors(),
+        texts.section_supply(),
+    ] {
+        screen.press(section);
+        look(&mut screen, section);
+    }
+    screen.press(texts.library());
+    look(&mut screen, "biblioteca");
+    screen.search("NPN");
+    look(&mut screen, "procura");
+    screen.search("?");
+    look(&mut screen, "procura vazia");
+    screen.press(texts.properties());
     let contact = screen.symbol("K1.1");
     screen.click(contact);
     look(&mut screen, "contato");
@@ -389,15 +437,27 @@ const NOTICES: [fn(Texts) -> &'static str; 5] = [
     Texts::assistant_changed,
 ];
 
-#[test]
-fn texts_should_fit_in_every_language() {
-    for language in Language::ALL {
-        for (size, scale) in [(vec2(1100.0, 720.0), 1.0), (MINIMUM, 1.0), (MINIMUM, 2.0)] {
-            tour(language, size, scale, |screen, place| {
-                assert_readable(screen, &format!("{} {size} {scale}x {place}", language.name()));
-            });
-        }
+fn texts_should_fit(language: Language) {
+    for (size, scale) in [(vec2(1100.0, 720.0), 1.0), (MINIMUM, 1.0), (MINIMUM, 2.0)] {
+        tour(language, size, scale, |screen, place| {
+            assert_readable(screen, &format!("{} {size} {scale}x {place}", language.name()));
+        });
     }
+}
+
+#[test]
+fn texts_should_fit_in_portuguese() {
+    texts_should_fit(Language::Portuguese);
+}
+
+#[test]
+fn texts_should_fit_in_spanish() {
+    texts_should_fit(Language::Spanish);
+}
+
+#[test]
+fn texts_should_fit_in_english() {
+    texts_should_fit(Language::English);
 }
 
 /// Textos entre aspas de um arquivo Rust, com o código que vem antes de cada um.
@@ -425,6 +485,12 @@ fn literals(source: &str) -> Vec<(String, String)> {
 }
 
 /// Textos que a pessoa veria sem passar pelo catálogo.
+/// Se o texto é um começo de chave do catálogo, como `cable.`, que escolhe os tipos de um grupo.
+fn is_key_start(text: &str) -> bool {
+    let mut definitions = argio_app::model::definitions().iter();
+    definitions.any(|definition| text.contains('.') && definition.key.starts_with(text))
+}
+
 fn untranslated(source: &str) -> Vec<String> {
     let internal = |before: &str| {
         let identifiers = ["Id::unique(", "reason =", "windows_subsystem =", "include_bytes!("];
@@ -462,6 +528,9 @@ fn untranslated(source: &str) -> Vec<String> {
         "system",
         "WH",
         "BU",
+        "N1",
+        "contactor.",
+        "protection.motor_breaker.",
     ];
     let outside = |text: &str| {
         let parts = text.split('{').map(|part| part.split_once('}').map_or(part, |(_, rest)| rest));
@@ -471,6 +540,8 @@ fn untranslated(source: &str) -> Vec<String> {
     found.retain(|(before, text)| {
         !internal(before)
             && !names.contains(&text.as_str())
+            && !SYMBOL_LETTERS.contains(&text.as_str())
+            && !is_key_start(text)
             && !argio_app::model::definitions().iter().any(|definition| definition.key == text)
             && outside(text).contains(char::is_alphabetic)
     });
@@ -514,9 +585,16 @@ fn ca_83_wide_electrical_ribbon_should_be_readable_in_each_language() {
         screen.harness.set_size(vec2(1222.0, 800.0));
         screen.harness.run();
         let texts = screen.harness.state().texts();
-        screen.press(texts.menu_edit());
-        assert!(screen.shows(texts.kind("coil.relay")));
-        assert!(screen.shows(texts.kind("source.battery")));
-        assert_readable(&mut screen, language.name());
+        for (section, key) in [
+            (texts.section_supply(), "source.battery"),
+            (texts.section_protection(), "protection.mcb.i"),
+            (texts.section_switching(), "contact.aux.no"),
+            (texts.section_components(), "coil.relay"),
+            (texts.section_sensors(), "detector.inductive.2w.no"),
+        ] {
+            screen.press(section);
+            assert!(screen.shows(texts.kind(key)), "{section}: {key}");
+            assert_readable(&mut screen, &format!("{} {section}", language.name()));
+        }
     }
 }
