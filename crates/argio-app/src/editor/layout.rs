@@ -339,6 +339,8 @@ fn is_load(role: ElectricalRole) -> bool {
         role,
         ElectricalRole::Coil { .. }
             | ElectricalRole::Latch { .. }
+            | ElectricalRole::Impulse { .. }
+            | ElectricalRole::Relay { .. }
             | ElectricalRole::Counter { .. }
             | ElectricalRole::Lamp { .. }
             | ElectricalRole::Sounder { .. }
@@ -357,6 +359,8 @@ fn precedence(role: ElectricalRole) -> u8 {
         ElectricalRole::Contact { .. } | ElectricalRole::Diode { .. } => 2,
         ElectricalRole::Coil { .. }
         | ElectricalRole::Latch { .. }
+        | ElectricalRole::Impulse { .. }
+        | ElectricalRole::Relay { .. }
         | ElectricalRole::Solenoid { .. } => 3,
         ElectricalRole::Counter { .. } => 4,
         ElectricalRole::Lamp { .. } => 5,

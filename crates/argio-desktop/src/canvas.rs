@@ -1232,12 +1232,16 @@ fn state_note(
                 (!clear).then(|| (coil.to_owned(), false))
             }
         },
-        ElectricalRole::Coil { .. } | ElectricalRole::Solenoid { .. }
+        ElectricalRole::Coil { .. }
+        | ElectricalRole::Relay { .. }
+        | ElectricalRole::Solenoid { .. }
             if running && state.active =>
         {
             Some((texts.energized().to_owned(), false))
         }
-        ElectricalRole::Latch { .. } if running && state.latched => {
+        ElectricalRole::Latch { .. } | ElectricalRole::Impulse { .. }
+            if running && state.latched =>
+        {
             Some((texts.retained().to_owned(), false))
         }
         ElectricalRole::Counter { .. } if running => {
@@ -1269,6 +1273,12 @@ fn state_note(
         }
         ElectricalRole::Emitter { .. } if running && state.active => {
             Some((texts.emitting().to_owned(), false))
+        }
+        ElectricalRole::Button { actuator: Actuator::Selector, .. } if state.locked => {
+            Some((texts.selector_first().to_owned(), false))
+        }
+        ElectricalRole::Button { actuator: Actuator::Selector, .. } if state.tripped => {
+            Some((texts.selector_second().to_owned(), false))
         }
         ElectricalRole::Button {
             actuator: Actuator::Breaker | Actuator::Residual | Actuator::Overload,
@@ -1302,6 +1312,8 @@ fn state_note(
         | ElectricalRole::Through { .. }
         | ElectricalRole::Coil { .. }
         | ElectricalRole::Latch { .. }
+        | ElectricalRole::Impulse { .. }
+        | ElectricalRole::Relay { .. }
         | ElectricalRole::Counter { .. }
         | ElectricalRole::Motor { .. }
         | ElectricalRole::Transformer { .. }

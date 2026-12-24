@@ -25,6 +25,11 @@ pub(super) fn detector(pen: &Pen<'_>, x: f32, detects: Detects) {
             pen.circle((cx + 0.04, -0.08), 0.16);
         }
         // Os demais têm caixa própria, em `sensors`.
-        Detects::Magnet | Detects::Material | Detects::Metal | Detects::Beam => {}
+        Detects::Magnet
+        | Detects::Material
+        | Detects::Metal
+        | Detects::Beam
+        | Detects::Reflex
+        | Detects::Proximity => {}
     }
 }

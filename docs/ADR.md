@@ -48,6 +48,7 @@ Os registros abaixo propõem uma arquitetura para essa primeira versão. O repos
 | [034](#adr-034--janela-no-estilo-de-um-programa-de-cad) | Janela no estilo de um programa de CAD | Proposta |
 | [035](#adr-035--conversores-partida-eletrônica-e-diodo) | Conversores, partida eletrônica e diodo | Proposta |
 | [036](#adr-036--folha-em-pdf-e-impressão) | Folha em PDF e impressão | Proposta |
+| [037](#adr-037--comando-sinalização-e-sensores-complementares) | Comando, sinalização e sensores complementares | Proposta |
 
 Uma ADR aceita não muda de conteúdo: uma nova a substitui e as duas passam a se referenciar. Correções de texto são permitidas.
 
@@ -1083,3 +1084,35 @@ a mesma folha no leitor de PDF do sistema, de onde a pessoa imprime.
 **Verificação** — [CA-91](PRD.md#cenários-de-aceite), em `argio-desktop/src/tests/print.rs`, e as
 falhas de disco em `argio-storage/tests/export.rs`. Abrir o leitor do sistema fica em `main.rs`, sem
 teste automatizado.
+
+## ADR-037 — Comando, sinalização e sensores complementares
+
+**Proposta** — Entram 32 tipos da biblioteca visual que o catálogo não tinha, de 177 para 209. A
+maior parte reusa um papel que já existia; o formato passa à versão 23, só com os tipos novos.
+
+- **Alimentação + −** — `source.dc.pair` tem o comportamento de `source.dc2`, desenhada com os dois
+  polos embaixo, lado a lado. A fonte CC continua desenhada como pilha, e as duas existem.
+- **Terra** — `source.ac.earth` é o mesmo ponto que o `PE` de qualquer fonte, e nunca alimenta.
+  Como o `PE`, é de corrente alternada.
+- **Transformador trifásico** — `supply.transformer.iii` tem `1`, `2`, `3` no primário e `4`, `5`,
+  `6` no secundário. O secundário só existe com as três fases, e mantém a ordem delas: trocar duas
+  no primário inverte o sentido de um motor no secundário.
+- **Relé de impulsos** — `coil.impulse` muda os contatos vinculados a cada pulso na bobina, e os
+  mantém sem alimentação. É um papel novo, `Impulse`.
+- **Relé com contato** — `relay.complete` é uma bobina e um contato NA no mesmo componente (papel
+  `Relay`). Não se vinculam outros contatos a ele.
+- **Seletores** — O de duas posições é um interruptor NA com as marcas `0` e `I`. O de três fecha
+  `13–14` em `I` e `23–24` em `II`: o clique leva a `I`, e Shift+clique, a `II`; repetir o gesto
+  volta a `0`.
+- **Sinalização** — Indicador e lâmpada intermitente são lâmpadas, e campainha e buzina, sinais
+  sonoros. O piscar não é simulado. O indicador tem o mesmo desenho do sinalizador.
+- **Blocos retificadores** — Quatro conversores sem comando: 2 ou 3 terminais na entrada e na saída.
+- **Controladores CA e CC** — Só desenho, sem terminais nem comportamento, como na biblioteca visual.
+- **Sensores** — Reflex e proximidade seguem os outros detectores, com 2 fios, NPN e PNP, NA e NF.
+  A barreira em um componente tem o emissor (`BN`, `BU`) e o contato do receptor (`1`, `2`). O fim
+  de curso de alavanca existe só em NA.
+- **Terminais laterais** — O acerto dos fios passa a olhar até 3 unidades do centro de um
+  componente. Antes, um fio podia ficar sobre o `PE` de um motor movido para cima dele.
+
+**Verificação** — [CA-93](PRD.md#cenários-de-aceite), em `argio-app/tests/acceptance.rs`, e o
+desenho, nas regras de `argio-desktop/src/symbol/tests.rs`.

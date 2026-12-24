@@ -61,3 +61,11 @@ pub(super) fn single_pole(pen: &Pen<'_>, polarity: Polarity) {
         Polarity::Negative => {}
     }
 }
+
+/// Proteção (terra) vista de cima: o fio chega de cima a três traços cada vez menores.
+pub(super) fn earth(pen: &Pen<'_>) {
+    pen.line(&[(0.0, -TERMINAL_Y), (0.0, 0.0)]);
+    for (y, half) in [(0.0, 1.1), (0.6, 0.72), (1.2, 0.35)] {
+        pen.line(&[(-half, y), (half, y)]);
+    }
+}

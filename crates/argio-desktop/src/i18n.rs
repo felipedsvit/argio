@@ -242,7 +242,7 @@ messages! {
         finishing close_without_waiting
         accept_assistants assistants_need_permission assistants_unavailable
         permission_warning allow refuse disconnect assistant_changed
-        delay_on delay_off advance_time unit_ms retained not_retained
+        delay_on delay_off advance_time unit_ms retained not_retained selector_first selector_second
         turning_right turning_left turning stopped star delta
         fault_missing_phase fault_repeated_phase fault_winding fault_unearthed
         fault_missing_field fault_both_windings fault_rotor_open fault_missing_capacitor fault_wrong_current
@@ -252,7 +252,7 @@ messages! {
         group_fuses group_disconnectors group_breakers group_motor_protection
         group_surge group_contactors group_switches group_contacts group_actuators
         group_motors group_coils group_signals group_power group_inductive
-        group_capacitive group_photoelectric group_magnetic group_physical short_names
+        group_capacitive group_photoelectric group_magnetic group_physical group_proximity short_names
         section_options group_modify group_zoom group_simulation group_tidy
         group_show group_sheet select_tool move_tool pan_tool
         zoom_window zoom_selection short_grid short_numbers short_values

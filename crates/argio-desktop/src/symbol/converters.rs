@@ -23,6 +23,8 @@ pub(super) enum Face {
     Starter,
     /// Variador: um transistor.
     Drive,
+    /// Bloco retificador: só o diodo, sem as marcas das correntes.
+    Block,
 }
 
 /// Diodo: um triângulo que aponta para o catodo, embaixo, e uma barra.
@@ -68,18 +70,22 @@ pub(super) fn converter(
     }
     pen.line(&[corners[0], corners[1], corners[2], corners[3], corners[0]]);
     // A corrente que entra, em cima à esquerda, e a que sai, embaixo à direita.
-    wave(pen, (0.45 - x, -0.8));
-    match output {
+    if face != Face::Block {
+        wave(pen, (0.45 - x, -0.8));
+    }
+    match output.filter(|_| face != Face::Block) {
         Some(Output::Direct(_)) => {
             pen.line(&[(x - 0.75, 0.7), (x - 0.15, 0.7)]);
             pen.line(&[(x - 0.75, 0.9), (x - 0.5, 0.9)]);
             pen.line(&[(x - 0.4, 0.9), (x - 0.15, 0.9)]);
         }
-        Some(Output::Three(_)) | None => wave(pen, (x - 0.45, 0.8)),
+        Some(Output::Three(_)) => wave(pen, (x - 0.45, 0.8)),
+        None if face != Face::Block => wave(pen, (x - 0.45, 0.8)),
+        None => {}
     }
     match face {
         Face::Supply => pen.line(&[(-x, y), (x, -y)]),
-        Face::Rectifier | Face::Starter => {
+        Face::Rectifier | Face::Starter | Face::Block => {
             pen.line(&[(-0.75, 0.0), (0.75, 0.0)]);
             pen.line(&[(-0.35, -0.45), (0.35, 0.0), (-0.35, 0.45), (-0.35, -0.45)]);
             pen.line(&[(0.35, -0.45), (0.35, 0.45)]);
@@ -100,4 +106,17 @@ pub(super) fn converter(
 fn wave(pen: &Pen<'_>, (x, y): (f32, f32)) {
     pen.arc((x - 0.15, y), 0.15, 180.0, 360.0);
     pen.arc((x + 0.15, y), 0.15, 180.0, 0.0);
+}
+
+/// Controlador: um bloco sem terminais, com a corrente que ele controla.
+pub(super) fn controller(pen: &Pen<'_>, direct: bool) {
+    let (x, y) = (2.0, 1.2);
+    pen.line(&[(-x, -y), (x, -y), (x, y), (-x, y), (-x, -y)]);
+    pen.text((0.0, -0.45), "CONT", 0.8);
+    if direct {
+        pen.line(&[(-0.75, 0.45), (0.75, 0.45)]);
+        pen.dashed((-0.75, 0.8), (0.75, 0.8));
+    } else {
+        wave(pen, (0.0, 0.6));
+    }
 }

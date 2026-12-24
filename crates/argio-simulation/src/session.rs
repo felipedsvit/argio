@@ -23,6 +23,8 @@ struct Timed {
 pub struct Session {
     circuit: Circuit,
     coils: Vec<bool>,
+    /// Se a bobina de cada relé de impulsos estava energizada na última avaliação.
+    pulsing: Vec<bool>,
     timed: Vec<Timed>,
     loads: Vec<bool>,
     /// O estado de cada motor, em [`Circuit::motors`].
@@ -53,6 +55,7 @@ impl Session {
     /// [`Halt`] se o repouso já tiver curto, cargas em série ou não estabilizar.
     pub fn start(circuit: Circuit) -> Result<Self, Halt> {
         let coils = vec![false; circuit.coils.len()];
+        let pulsing = coils.clone();
         let timed = vec![Timed { input: false, since: 0, output: false }; circuit.timers.len()];
         let counts = vec![0; circuit.counters.len()];
         let counting = vec![false; circuit.counters.len()];
@@ -60,6 +63,7 @@ impl Session {
         let session = Self {
             circuit,
             coils,
+            pulsing,
             timed,
             loads: vec![],
             motors: vec![],
@@ -203,8 +207,9 @@ impl Session {
             let next =
                 evaluate(&self.circuit, &self.pressed, &self.tripped, &self.coils, &outputs)?;
             let before = pack(&self.state());
-            if next.coils != self.coils {
-                self.coils = next.coils;
+            let coils = self.toggled(next.coils, &next.pulses);
+            if coils != self.coils {
+                self.coils = coils;
                 self.observe();
             } else if !self.flip_due() {
                 self.loads = next.loads;
@@ -224,6 +229,15 @@ impl Session {
         Err(Halt::LimitReached(limit))
     }
 
+    /// Troca o estado de cada relé de impulsos cuja bobina passou de desenergizada a energizada.
+    fn toggled(&mut self, mut coils: Vec<bool>, pulses: &[bool]) -> Vec<bool> {
+        for ((state, was), &now) in coils.iter_mut().zip(&mut self.pulsing).zip(pulses) {
+            *state ^= now && !*was;
+            *was = now;
+        }
+        coils
+    }
+
     /// Soma uma energização a cada contador cuja entrada de contagem passou de desenergizada a
     /// energizada desde o último estado estável, e zera os que recebem o comando de zerar. Zerar
     /// vence a contagem.
@@ -241,7 +255,8 @@ impl Session {
                 | Effect::Command(_)
                 | Effect::Relay(_)
                 | Effect::Set(_)
-                | Effect::Reset(_) => {}
+                | Effect::Reset(_)
+                | Effect::Toggle(_) => {}
             }
         }
         let inputs =
@@ -342,7 +357,7 @@ impl Session {
             let delay = if t.input { timer.on } else { timer.off };
             t.input != t.output && clock >= t.since.saturating_add(delay)
         });
-        coils.chain(outputs).chain(due).collect()
+        coils.chain(outputs).chain(due).chain(self.pulsing.iter().copied()).collect()
     }
 
     /// Bobinas e comandos cujo estado varia dentro do ciclo iniciado no passo `first`.

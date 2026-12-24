@@ -23,7 +23,12 @@ const OUTPUT_X: f32 = 2.0;
 /// com o losango do acionamento.
 pub(super) fn is_boxed(detects: Detects) -> bool {
     match detects {
-        Detects::Magnet | Detects::Material | Detects::Metal | Detects::Beam => true,
+        Detects::Magnet
+        | Detects::Material
+        | Detects::Metal
+        | Detects::Beam
+        | Detects::Reflex
+        | Detects::Proximity => true,
         Detects::Temperature | Detects::Vacuum | Detects::Pressure => false,
     }
 }
@@ -52,6 +57,13 @@ fn principle(pen: &Pen<'_>, detects: Detects) {
         Detects::Magnet => {
             pen.line(&[(X - 0.2, -0.4), (X + 0.2, -0.4), (X + 0.2, 0.4), (X - 0.2, 0.4)]);
         }
+        // O feixe que sai e o que volta.
+        Detects::Reflex => {
+            pen.arrow((LEFT - 0.05, -0.3), (LEFT - 0.7, -0.3));
+            pen.arrow((LEFT - 0.7, 0.3), (LEFT - 0.05, 0.3));
+        }
+        // Aproximação, sem princípio: um círculo.
+        Detects::Proximity => pen.circle((X, 0.0), 0.25),
         // O feixe que chega ao receptor.
         Detects::Beam => {
             pen.arrow((LEFT - 0.7, -0.65), (LEFT - 0.05, -0.25));
@@ -72,6 +84,25 @@ pub(super) fn two_wire(pen: &Pen<'_>, detects: Detects, rest: ContactState, clos
     frame(pen, HALF);
     principle(pen, detects);
     contact(pen, rest, closed);
+}
+
+/// Barreira em um componente: o emissor à esquerda, o contato do receptor à direita e o feixe
+/// entre os dois.
+pub(super) fn barrier(pen: &Pen<'_>, rest: ContactState, closed: bool) {
+    const COLUMN: f32 = 2.0;
+    for (column, half) in [(-COLUMN, 0.6), (COLUMN, 1.1)] {
+        let at = pen.shifted(column);
+        at.line(&[(-half, -HALF), (0.6, -HALF), (0.6, HALF), (-half, HALF), (-half, -HALF)]);
+    }
+    let emitter = pen.shifted(-COLUMN);
+    emitter.line(&[(0.0, -TERMINAL_Y), (0.0, -HALF)]);
+    emitter.line(&[(0.0, TERMINAL_Y), (0.0, HALF)]);
+    emitter.text((0.0, 0.0), "E", 0.8);
+    contact(&pen.shifted(COLUMN), rest, closed);
+    pen.text((1.2, 0.45), "R", 0.55);
+    for y in [-0.35, 0.35] {
+        pen.arrow((-1.2, y), (0.7, y));
+    }
 }
 
 /// Três fios: o positivo em cima, o negativo embaixo e a saída à direita. O contato mostra o

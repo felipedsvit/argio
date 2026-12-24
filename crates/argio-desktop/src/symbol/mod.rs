@@ -29,24 +29,25 @@ pub use metadata::{Standard, SymbolMetadata, ValidationStatus, metadata};
 pub use state::{Ink, RenderMode, State};
 
 use crate::view::{View, vec};
-use actuators::{head, manual};
+use actuators::{emergency, head, lever, manual, positions};
 use argio_app::model::{
-    Actuator, BATTERY, Component, ContactState, Definition, ElectricalRole, RECTIFIER, SIREN,
+    Actuator, BARRIER, BATTERY, BELL, Component, ContactState, Definition, EMERGENCY,
+    ElectricalRole, FLASHING, HORN, LEVER, RECTIFIER, RECTIFIER_BLOCK, SELECTOR_TWO, SIREN,
     ThroughSymbol, find,
 };
 use blocks::{block, socket, through};
-use coils::{coil, counter, latch};
+use coils::{coil, counter, impulse, latch, relay};
 use contacts::{common, contactor_mark, contacts};
-use converters::{Face, converter, diode, solenoid};
+use converters::{Face, controller, converter, diode, solenoid};
 use eframe::egui::{Color32, Painter};
-use indicators::{buzzer, lamp, siren};
+use indicators::{bell, buzzer, flashing, horn, lamp, siren};
 use loads::{brake, emitter, resistor};
 use motors::motor;
 use pen::Pen;
 use protection::{Column, Mark, fuse, motor_breaker, overload, poles, residual, surge};
-use sensors::{dual_sensor, is_boxed, sensor, two_wire};
-use sources::{battery, mains, single_pole, source};
-use transformers::{autotransformer, resistors, transformer};
+use sensors::{barrier, dual_sensor, is_boxed, sensor, two_wire};
+use sources::{battery, earth, mains, single_pole, source};
+use transformers::{autotransformer, resistors, three_phase, transformer};
 
 /// Começo da chave dos polos de contator, que levam a marca da função no contato fixo.
 const CONTACTOR: &str = "contactor.";
@@ -81,6 +82,9 @@ fn tinted(definition: &Definition, component: &Component, ink: Ink) -> Color32 {
 fn shape(pen: &Pen<'_>, definition: &Definition, state: State, active: Color32) {
     match definition.role {
         ElectricalRole::Source { .. } if definition.key == BATTERY => battery(pen),
+        ElectricalRole::Source { row: true, .. } => {
+            mains(pen, &definition.role.pins().collect::<Vec<_>>());
+        }
         ElectricalRole::Source { .. } => source(pen),
         ElectricalRole::Pole { polarity, .. } => single_pole(pen, polarity),
         ElectricalRole::Contact { timing, .. } if is_common(definition.role) => {
@@ -106,18 +110,35 @@ fn shape(pen: &Pen<'_>, definition: &Definition, state: State, active: Color32) 
         ElectricalRole::Through { symbol: ThroughSymbol::Autotransformer, .. } => {
             autotransformer(pen, state.active, active);
         }
+        ElectricalRole::Through { symbol: ThroughSymbol::ControllerAc, .. } => {
+            controller(pen, false);
+        }
+        ElectricalRole::Through { symbol: ThroughSymbol::ControllerDc, .. } => {
+            controller(pen, true);
+        }
         ElectricalRole::Through { pins, symbol, .. } => through(pen, pins, symbol),
+        ElectricalRole::Transformer { pins } if pins.len() == 6 => {
+            three_phase(pen, pins, state.active, active);
+        }
         ElectricalRole::Transformer { .. } => transformer(pen, state.active, active),
         ElectricalRole::ResistorBank { .. } => resistors(pen, state.parts, active),
+        ElectricalRole::Mains { pins } if pins.iter().all(|pin| pin.at.1 < 0) => earth(pen),
         ElectricalRole::Mains { pins } => mains(pen, pins),
         ElectricalRole::Motor { pins, kind } => motor(pen, pins, kind, state.motion, active),
         ElectricalRole::Coil { .. } => coil(pen, state.active, active),
         ElectricalRole::Latch { .. } => latch(pen, state.latched, active),
+        ElectricalRole::Impulse { .. } => impulse(pen, state.latched, active),
+        ElectricalRole::Relay { .. } => relay(pen, state.active, state.closed, active),
         ElectricalRole::Counter { .. } => counter(pen, state.active, active),
+        ElectricalRole::Lamp { .. } if definition.key == FLASHING => {
+            flashing(pen, state.active, active);
+        }
         ElectricalRole::Lamp { .. } => lamp(pen, state.active, active),
         ElectricalRole::Sounder { .. } if definition.key == SIREN => {
             siren(pen, state.active, active);
         }
+        ElectricalRole::Sounder { .. } if definition.key == BELL => bell(pen, state.active, active),
+        ElectricalRole::Sounder { .. } if definition.key == HORN => horn(pen, state.active, active),
         ElectricalRole::Sounder { .. } => buzzer(pen, state.active, active),
         ElectricalRole::Resistor { .. } => resistor(pen, state.active, active),
         ElectricalRole::Brake { .. } => brake(pen, state.active, active),
@@ -131,6 +152,7 @@ fn shape(pen: &Pen<'_>, definition: &Definition, state: State, active: Color32) 
             let face = match (commanded, definition.key) {
                 (true, _) => Face::Drive,
                 (false, RECTIFIER) => Face::Rectifier,
+                (false, key) if key.starts_with(RECTIFIER_BLOCK) => Face::Block,
                 (false, _) => Face::Supply,
             };
             converter(pen, pins, Some(output), face, (state.active, active));
@@ -167,12 +189,37 @@ fn is_common(role: ElectricalRole) -> bool {
 
 fn button(pen: &Pen<'_>, definition: &Definition, actuator: Actuator, state: State) {
     let role = definition.role;
-    let columns = columns(role, state);
+    let mut columns = columns(role, state);
+    // Cada posição do seletor fecha um contato: `I` é a travada, e `II`, a de disparo.
+    if actuator == Actuator::Selector {
+        for (column, closed) in columns.iter_mut().zip([state.locked, state.tripped]) {
+            column.closed = closed;
+        }
+    }
     let head_at = |link: f32| {
         let first = columns.first().map_or(0.0, |column| column.x);
-        head(&pen.shifted(first), actuator, state.pressed || state.locked, link - first);
+        let (at, link) = (pen.shifted(first), link - first);
+        let operated = state.pressed || state.locked;
+        match definition.key {
+            EMERGENCY => emergency(&at, operated, link),
+            LEVER => lever(&at, operated, link),
+            _ => head(&at, actuator, operated, link),
+        }
     };
     match actuator {
+        Actuator::Selector => {
+            contacts(pen, &columns);
+            let first = columns.first().map_or(0.0, |column| column.x);
+            let at = pen.shifted(first);
+            let link = columns.last().map_or(0.0, |column| column.crossing()) - first;
+            head(&at, Actuator::Rotary, state.locked || state.tripped, link);
+            positions(&at, &["I", "0", "II"]);
+        }
+        Actuator::Detector(_) if definition.key == BARRIER => {
+            let first = columns.first();
+            let (rest, closed) = first.map_or((ContactState::Open, false), |c| (c.rest, c.closed));
+            barrier(pen, rest, closed);
+        }
         Actuator::Detector(detects)
             if let [open, closed] = &columns[..]
                 && role.pins().any(|pin| pin.name == "WH") =>
@@ -201,6 +248,9 @@ fn button(pen: &Pen<'_>, definition: &Definition, actuator: Actuator, state: Sta
             } else {
                 contacts(pen, &columns);
                 head_at(columns.last().map_or(0.0, |column| column.crossing()));
+            }
+            if definition.key == SELECTOR_TWO {
+                positions(pen, &["0", "I"]);
             }
         }
         Actuator::Manual => manual(pen, &columns),

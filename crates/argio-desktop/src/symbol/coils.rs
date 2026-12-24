@@ -1,7 +1,9 @@
 //! Bobinas (UNE-EN 60617, 07-15).
 
+use super::contacts::{contact, contact_tip, link_x};
 use super::dimensions::{COIL_HEIGHT, COIL_WIDTH, TERMINAL_Y};
 use super::pen::Pen;
+use argio_app::model::ContactState;
 use eframe::egui::Color32;
 
 /// Bobina geral (07-15-01): retângulo. Energizada, fica preenchida e ganha uma diagonal.
@@ -77,4 +79,29 @@ fn pair_windings(pen: &Pen<'_>) {
         pen.line(&[(cx, -TERMINAL_Y), (cx, -y)]);
         pen.line(&[(cx, TERMINAL_Y), (cx, y)]);
     }
+}
+
+/// Relé de impulsos: a bobina com um pulso. Fica preenchida enquanto os contatos ligados a ele
+/// estiverem atuados.
+pub(super) fn impulse(pen: &Pen<'_>, latched: bool, color: Color32) {
+    coil(pen, latched, color);
+    pen.line(&[(1.2, -0.9), (1.45, -0.9), (1.45, -1.4), (1.9, -1.4), (1.9, -0.9), (2.15, -0.9)]);
+}
+
+/// Relé com o próprio contato: a bobina à esquerda, o contato à direita e o tracejado entre eles.
+pub(super) fn relay(pen: &Pen<'_>, active: bool, closed: bool, color: Color32) {
+    const COLUMN: f32 = 2.0;
+    let (x, y) = (0.8, COIL_HEIGHT / 2.0);
+    let left = pen.shifted(-COLUMN);
+    let corners = [(-x, -y), (x, -y), (x, y), (-x, y)];
+    if active {
+        left.fill(&corners, color);
+    }
+    left.line(&[(0.0, -TERMINAL_Y), (0.0, -y)]);
+    left.line(&[(0.0, TERMINAL_Y), (0.0, y)]);
+    left.line(&[corners[0], corners[1], corners[2], corners[3], corners[0]]);
+    left.text((0.0, 0.0), "K", 0.8);
+    contact(&pen.shifted(COLUMN), ContactState::Open, closed);
+    let tip = contact_tip(ContactState::Open, closed);
+    pen.dashed((x - COLUMN, 0.0), (COLUMN + link_x(tip), 0.0));
 }

@@ -143,6 +143,16 @@ pub fn spoken(component: &Component, state: State, running: &Running, texts: Tex
             actuator: Actuator::Disconnector | Actuator::FuseDisconnector,
             ..
         }) => closed.to_owned(),
+        Some(ElectricalRole::Button { actuator: Actuator::Selector, .. }) if running.is_on() => {
+            if state.locked {
+                texts.selector_first()
+            } else if state.tripped {
+                texts.selector_second()
+            } else {
+                texts.at_rest()
+            }
+            .to_owned()
+        }
         Some(ElectricalRole::Button {
             actuator: Actuator::Rotary | Actuator::Manual | Actuator::Limit,
             ..
@@ -165,10 +175,14 @@ pub fn spoken(component: &Component, state: State, running: &Running, texts: Tex
             format!("{held}, {closed}")
         }
         Some(ElectricalRole::Button { .. }) => closed.to_owned(),
-        Some(ElectricalRole::Coil { .. } | ElectricalRole::Solenoid { .. }) if running.is_on() => {
+        Some(
+            ElectricalRole::Coil { .. }
+            | ElectricalRole::Relay { .. }
+            | ElectricalRole::Solenoid { .. },
+        ) if running.is_on() => {
             if state.active { texts.energized() } else { texts.not_energized() }.to_owned()
         }
-        Some(ElectricalRole::Latch { .. }) if running.is_on() => {
+        Some(ElectricalRole::Latch { .. } | ElectricalRole::Impulse { .. }) if running.is_on() => {
             if state.latched { texts.retained() } else { texts.not_retained() }.to_owned()
         }
         Some(ElectricalRole::Counter { .. }) if running.is_on() => {
@@ -204,6 +218,8 @@ pub fn spoken(component: &Component, state: State, running: &Running, texts: Tex
         Some(
             ElectricalRole::Coil { .. }
             | ElectricalRole::Latch { .. }
+            | ElectricalRole::Impulse { .. }
+            | ElectricalRole::Relay { .. }
             | ElectricalRole::Counter { .. }
             | ElectricalRole::Motor { .. }
             | ElectricalRole::Transformer { .. }

@@ -1267,7 +1267,14 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
     fn coil_field(&mut self, ui: &mut Ui, contact: &ComponentId, current: Option<&ComponentId>) {
         let is_coil = |component: &Component| {
             let role = find(&component.kind).map(|definition| definition.role);
-            matches!(role, Some(ElectricalRole::Coil { .. } | ElectricalRole::Latch { .. }))
+            matches!(
+                role,
+                Some(
+                    ElectricalRole::Coil { .. }
+                        | ElectricalRole::Latch { .. }
+                        | ElectricalRole::Impulse { .. }
+                )
+            )
         };
         let components = self.document().components().iter();
         let mut coils: Vec<_> = components

@@ -2,6 +2,7 @@
 
 use super::loads::resistor;
 use super::pen::Pen;
+use argio_app::model::Pin;
 use eframe::egui::Color32;
 
 /// Raio de cada espira do enrolamento do transformador.
@@ -49,4 +50,21 @@ pub(super) fn resistors(pen: &Pen<'_>, parts: u8, color: Color32) {
     for (index, column) in [-2.0_f32, 0.0, 2.0].into_iter().enumerate() {
         resistor(&pen.shifted(column), parts & (1 << index) != 0, color);
     }
+}
+
+/// Transformador trifásico: um bloco com as três fases que entram em cima e as três que saem
+/// embaixo. Alimentado, fica preenchido.
+pub(super) fn three_phase(pen: &Pen<'_>, pins: &[Pin], active: bool, color: Color32) {
+    let (x, y) = (2.5, 1.2);
+    let corners = [(-x, -y), (x, -y), (x, y), (-x, y)];
+    if active {
+        pen.fill(&corners, color);
+    }
+    for pin in pins {
+        let column = f32::from(i16::try_from(pin.at.0).unwrap_or(0));
+        let side = if pin.at.1 < 0 { -1.0 } else { 1.0 };
+        pen.line(&[(column, side * 2.0), (column, side * y)]);
+        pen.text((column, side * 0.7), pin.name, 0.6);
+    }
+    pen.line(&[corners[0], corners[1], corners[2], corners[3], corners[0]]);
 }

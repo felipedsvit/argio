@@ -375,6 +375,41 @@ fn ca_62_ca_63_counter_and_latch_should_be_spoken_once_per_change() {
     assert!(heard.contains("K1 não retida"), "{heard}");
 }
 
+/// O leitor de tela diz a posição do seletor de três posições e a retenção do relé de impulsos
+/// (CA-93).
+#[test]
+fn ca_93_selector_position_and_impulse_relay_should_be_spoken() {
+    let mut screen = Screen::empty();
+    let mut desk = Desk::new(&screen.folder, true).unwrap();
+    let version = desk.call("describe", json!({})).unwrap()["version"].clone();
+    let operations = json!([
+        { "op": "insert", "type": "source.dc2", "label": "G1" },
+        { "op": "insert", "type": "switch.selector.3", "label": "S1" },
+        { "op": "insert", "type": "coil.impulse", "label": "K1" },
+        { "op": "insert", "type": "lamp.pilot", "label": "H1" },
+        { "op": "connect", "from": "G1.+", "to": "S1.23" },
+        { "op": "connect", "from": "S1.24", "to": "H1.X1" },
+        { "op": "connect", "from": "H1.X2", "to": "G1.-" },
+        { "op": "connect", "from": "G1.+", "to": "S1.13" },
+        { "op": "connect", "from": "S1.14", "to": "K1.A1" },
+        { "op": "connect", "from": "K1.A2", "to": "G1.-" },
+    ]);
+    desk.call("edit", json!({ "version": version, "operations": operations })).unwrap();
+    desk.call("save", json!({ "path": "seletor.aio" })).unwrap();
+    let path = screen.path("seletor.aio");
+    screen.open(path);
+    screen.press("Simular");
+    assert!(about(&screen, "K1, Relé de impulsos").starts_with("não retida"));
+
+    let selector = screen.symbol("S1");
+    screen.click(selector);
+    assert!(about(&screen, "S1, Seletor 3 posições").starts_with("Posição I. "));
+    assert!(about(&screen, "K1, Relé de impulsos").starts_with("retida"));
+    screen.button(selector, true, Modifiers::SHIFT);
+    screen.button(selector, false, Modifiers::SHIFT);
+    assert!(about(&screen, "S1, Seletor 3 posições").starts_with("Posição II. "));
+}
+
 /// O leitor de tela diz o sentido, a ligação e o repouso dos motores, uma vez por mudança (CA-67
 /// e CA-68).
 #[test]

@@ -63,7 +63,8 @@ pub struct Simulate {
     /// that moment. Removing a device from this list and from `events` resets it to rest. A device listed in
     /// both counts as tripped. Missing lists at the end mean none. Example, a breaker that is
     /// switched on, tripped, reset and switched on again: `events: [["Q1"], [], [], ["Q1"]]`,
-    /// `tripped: [[], ["Q1"]]`.
+    /// `tripped: [[], ["Q1"]]`. A three-position selector is at position I when listed in `events`
+    /// and at position II when listed here.
     #[serde(default)]
     pub tripped: Vec<Vec<String>>,
     /// Optional. One number per event, like `events`: milliseconds that pass before that event,
@@ -133,7 +134,7 @@ pub struct Press {
     pub buttons: Vec<String>,
     /// Optional. Labels of ALL protections to keep tripped. Leaving a device out of `tripped` and
     /// `buttons` resets it to rest. A device listed in
-    /// both counts as tripped.
+    /// both counts as tripped. A three-position selector listed here is at position II.
     #[serde(default)]
     pub tripped: Vec<String>,
 }

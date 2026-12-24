@@ -10,6 +10,8 @@ pub(crate) struct Evaluation {
     pub(crate) switches: Vec<bool>,
     pub(crate) loads: Vec<bool>,
     pub(crate) coils: Vec<bool>,
+    /// Se a bobina de cada relé de impulsos está energizada, na posição em [`Circuit::coils`].
+    pub(crate) pulses: Vec<bool>,
     pub(crate) motors: Vec<Motion>,
     /// A direção do campo de cada motor de passo, em oitavos de volta, ou `None` sem bobina
     /// energizada e nos outros motores.
@@ -188,7 +190,11 @@ pub(crate) fn evaluate(
                 }
                 (Feed::Phases(_), None) => false,
             };
-            fed && gate.command.is_none_or(|(on, off)| coils[on] && !coils[off])
+            let turn = gate.inverted.is_none_or(|wanted| {
+                let order = lines.and_then(|lines| potentials.phases(lines));
+                matches!(order, Some(Ok(order)) if is_inverted(order) == wanted)
+            });
+            fed && turn && gate.command.is_none_or(|(on, off)| coils[on] && !coils[off])
         };
         let next: Vec<bool> = circuit.conductors.iter().zip(&phases).map(is_on).collect();
         if next == enabled {
@@ -208,11 +214,13 @@ pub(crate) fn evaluate(
     // ligar com o par de ligar, desligar com o de desligar, e desligar vence se os dois.
     let mut next = coils.to_vec();
     let (mut set, mut reset) = (vec![false; coils.len()], vec![false; coils.len()]);
+    let mut pulses = vec![false; coils.len()];
     for (load, &active) in circuit.loads.iter().zip(&loads) {
         match load.effect {
             Effect::Relay(coil) | Effect::Command(coil) => next[coil] = active,
             Effect::Set(coil) => set[coil] |= active,
             Effect::Reset(coil) => reset[coil] |= active,
+            Effect::Toggle(coil) => pulses[coil] |= active,
             Effect::Lamp
             | Effect::Spin
             | Effect::Bank
@@ -249,7 +257,7 @@ pub(crate) fn evaluate(
             own.any(|(conductor, on)| *on && conductor.system == converter.system)
         })
         .collect();
-    Ok(Evaluation { switches, loads, coils: next, motors, fields, outputs })
+    Ok(Evaluation { switches, loads, coils: next, pulses, motors, fields, outputs })
 }
 
 /// Recusa dois condutores vivos na mesma rede.
@@ -438,10 +446,17 @@ impl Wiring<'_> {
 /// dos condutores, ou o defeito. Uma ordem par de condutores, como `L1`, `L2`, `L3` ou `L2`, `L3`,
 /// `L1`, gira à direita, e uma ordem ímpar, à esquerda.
 fn drive(wiring: &Wiring<'_>, lines: [u32; 3]) -> Option<Result<Spin, Fault>> {
-    Some(wiring.potentials.phases(lines)?.map(|[u, v, w]| {
-        let inversions = [(u, v), (v, w), (u, w)].iter().filter(|(a, b)| a > b).count();
-        if inversions % 2 == 0 { Spin::Right } else { Spin::Left }
-    }))
+    Some(
+        wiring
+            .potentials
+            .phases(lines)?
+            .map(|order| if is_inverted(order) { Spin::Left } else { Spin::Right }),
+    )
+}
+
+/// Se a ordem de três fases é inversa: um número ímpar de trocas em relação à dos condutores.
+fn is_inverted([u, v, w]: [usize; 3]) -> bool {
+    [(u, v), (v, w), (u, w)].iter().filter(|(a, b)| a > b).count() % 2 == 1
 }
 
 /// A direção do campo de um motor de passo, em oitavos de volta, ou `None` com as bobinas

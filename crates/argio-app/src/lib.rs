@@ -15,10 +15,11 @@ pub mod workspace;
 /// Tipos do documento e do catálogo usados pelas interfaces.
 pub mod model {
     pub use argio_catalog::{
-        Actuator, Axis, BATTERY, CONDUCTORS, CatalogError, ChangeError, CheckedDocument,
-        ContactState, Definition, Detects, EARTH, ElectricalRole, MotorKind, NEUTRAL, Output, Path,
-        Pin, Polarity, RECTIFIER, SIREN, ThroughSymbol, Timing, Variant, Variation, body, check,
-        correspondence, definitions, find, palette_types, reach, terminals, variations,
+        Actuator, Axis, BARRIER, BATTERY, BELL, CONDUCTORS, CatalogError, ChangeError,
+        CheckedDocument, ContactState, Definition, Detects, EARTH, EMERGENCY, ElectricalRole,
+        FLASHING, HORN, LEVER, MotorKind, NEUTRAL, Output, Path, Pin, Polarity, RECTIFIER,
+        RECTIFIER_BLOCK, SELECTOR_TWO, SIREN, ThroughSymbol, Timing, Variant, Variation, body,
+        check, correspondence, definitions, find, palette_types, reach, terminals, variations,
     };
     pub use argio_domain::{
         Change, Choice, Component, ComponentId, Delays, Designation, DisplayField, DisplayValues,

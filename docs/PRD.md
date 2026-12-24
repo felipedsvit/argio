@@ -106,6 +106,7 @@ Temporizadores, motores, proteções, eletrônica de potência, lógica program�
 | RF-49 | Conversores, diodo e eletroválvula | Retificador, fontes de alimentação mono e trifásica, partida eletrônica e variadores CA e CC alimentam o que vem depois deles enquanto a entrada e o comando existirem. O variador inverte o sentido pelo comando. O diodo conduz em um só sentido, em corrente contínua. |
 | RF-50 | Imprimir e exportar PDF | Gravar o desenho inteiro em uma folha A4 ou A3 deitada, em vetores, com moldura, nome do projeto e versão, e entregá-la ao leitor de PDF do sistema para imprimir. |
 | RF-51 | Aba de opções | Uma aba da faixa reúne o que se faz com o desenho: selecionar, mover de um ponto a outro, girar, remover, desfazer, refazer, ampliar, reduzir, voltar a 100%, enquadrar, ampliar uma área ou a seleção, mover a vista, simular, avançar o tempo, organizar, exibir, exportar e imprimir. O que não vale no momento fica desabilitado. |
+| RF-52 | Comando, sinalização e sensores complementares | Alimentação + −, terra e transformador trifásico; parada de emergência, seletor de 2 e de 3 posições e fim de curso de alavanca; relé de impulsos, relé com contato, indicador, lâmpada intermitente, campainha, buzina, blocos retificadores e controladores CA e CC; fotoelétrico reflex, barreira em um componente e sensor de proximidade. |
 
 ## Linha de comando e assistentes de IA
 
@@ -302,6 +303,7 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | CA-90 | Pôr diodos a favor, contra, em paralelo com uma bobina, entre duas cargas, entre dois comandos e na saída de duas fontes. Repetir em corrente alternada. Energizar uma eletroválvula. | O diodo conduz só do anodo para o catodo e separa os comandos e as fontes. Contra a bobina, não muda nada, e ao contrário é curto. Duas cargas em série por ele encerram com `loads_in_series`. Sem corrente contínua, sai o aviso `diode_without_direct`. A eletroválvula aparece entre as bobinas energizadas. |
 | CA-91 | Exportar o circuito de selo antes e durante a simulação, com camadas ocultas, e um desenho largo com nome comprido. Escolher um arquivo que já existe sem confirmar, desistir, e imprimir pelo teclado. | A folha tem todos os rótulos, igual nos dois momentos, e o projeto não muda nem fica salvo. As camadas ocultas ficam de fora e a legenda diz quantas são. O desenho largo sai em A3, e o nome é cortado com reticências. O arquivo existente fica como estava. Imprimir entrega o PDF ao sistema, e sem desenho só avisa. |
 | CA-92 | Pela aba de opções, mover um componente com dois cliques, arrastando e pelo teclado, e cancelar. Usar cada zoom e mover a vista. Girar, remover, desfazer e refazer. Iniciar, avançar e parar a simulação. Repetir em uma janela pequena e nos três idiomas. | Cada movimento ocupa uma etapa no histórico, e cancelar não muda nada. Os zooms e a vista não mudam o projeto. Durante a simulação, editar fica desabilitado, e parar, ampliar e exibir continuam valendo. Cada botão tem nome e estado para o leitor de tela. |
+| CA-93 | Pulsar um relé de impulsos e um relé com contato. Levar um seletor de três posições a `I`, a `II` e a `0`. Pôr um motor no secundário de um transformador trifásico, trocando duas fases no primário e no secundário. Ligar cargas à alimentação + − com uma parada de emergência, à terra e a um bloco retificador, e usar uma barreira em um componente. | Cada pulso muda os contatos do relé de impulsos, e o relé com contato só fecha enquanto alimentado. O seletor fecha só o lado escolhido. O secundário mantém a ordem das fases do primário. A emergência abre enquanto acionada, a terra não alimenta, o bloco entrega corrente contínua, e a barreira fecha o contato ao detectar. |
 | CA-61 | Energizar uma bobina com atraso de 1500 ms e um contato temporizado por ela. Apertar S1, esperar, soltar antes do fim do atraso e depois do fim. Repetir com atraso só para desenergizar e com os dois, em NA e em NF. Pedir atraso num tipo que não o aceita e um atraso acima de uma hora. | O contato só muda quando o tempo decorrido alcança o atraso, e soltar antes não muda nada. O atraso de desenergização segura o contato depois de a bobina cair. Sem atraso, o contato é igual ao auxiliar. Um laço temporizado pisca e não trava; sem atraso, oscila e para. O tipo sem atraso é recusado com `delay_not_accepted`, e o atraso acima de uma hora com `invalid_delay`. |
 
 ### Rastreabilidade
@@ -359,6 +361,7 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | RF-49 | CA-88, CA-89, CA-90 |
 | RF-50 | CA-91 |
 | RF-51 | CA-92 |
+| RF-52 | CA-93 |
 | Acessibilidade | CA-40 |
 | Desempenho | CA-13, CA-20 |
 | Distribuição | CA-29 |

@@ -16,8 +16,9 @@ fn choose(screen: &mut Screen, option: &str) {
 }
 
 /// Letras e siglas da norma que fazem parte do desenho de um símbolo. Não se traduzem.
-const SYMBOL_LETTERS: [&str; 12] =
-    ["E", "R", "M", "N", "NPN", "PNP", "IΔ", "I>", "1~", "3~", "D/YY", "2v"];
+const SYMBOL_LETTERS: [&str; 16] = [
+    "E", "R", "M", "N", "NPN", "PNP", "IΔ", "I>", "1~", "3~", "D/YY", "2v", "K", "CONT", "I", "II",
+];
 
 /// Se o texto é parte do desenho de um símbolo na lista de componentes, e não um texto da janela.
 fn is_symbol_letter(text: &str, place: Rect) -> bool {

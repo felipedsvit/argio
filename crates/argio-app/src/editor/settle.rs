@@ -14,6 +14,10 @@ use argio_domain::{Component, ComponentId, Endpoint, JunctionId, Wire, WireId};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
+/// A maior distância, em uma direção, entre o centro de um componente e um terminal dele. Há
+/// terminais laterais além da largura do símbolo, como o `PE` de um motor.
+const FARTHEST_TERMINAL: i32 = 3;
+
 /// O traçado de cada fio, com a rede dele.
 type Lines = BTreeMap<WireId, (Option<usize>, Vec<Xy>)>;
 
@@ -369,7 +373,7 @@ fn is_over(
         })
     };
     // A maioria dos componentes está longe da linha.
-    let far = half_x.max(half_y).max(2);
+    let far = half_x.max(half_y).max(FARTHEST_TERMINAL);
     if !touches((far, far)) {
         return false;
     }
@@ -405,4 +409,22 @@ fn through(a: i32, b: i32) -> [i32; 7] {
 
 fn length(a: Xy, b: Xy) -> u32 {
     a.0.abs_diff(b.0) + a.1.abs_diff(b.1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use argio_catalog::definitions;
+
+    /// Um terminal mais longe que isto escaparia do atalho de `is_over`, e um fio poderia ficar
+    /// sobre ele.
+    #[test]
+    fn every_terminal_should_be_within_the_shortcut_distance() {
+        for definition in definitions() {
+            for pin in definition.role.pins() {
+                let distance = pin.at.0.abs().max(pin.at.1.abs());
+                assert!(distance <= FARTHEST_TERMINAL, "{}.{}", definition.key, pin.name);
+            }
+        }
+    }
 }

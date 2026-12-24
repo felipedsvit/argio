@@ -58,8 +58,9 @@ pub(super) fn through(pen: &Pen<'_>, pins: &[Pin], symbol: ThroughSymbol) {
                 at.line(&[(0.0, -2.0), (0.0, 2.0)]);
                 at.solid(&[(-0.2, -0.45), (0.2, -0.45), (0.2, 0.45), (-0.2, 0.45)]);
             }
-            // A tomada não tem vias, e tem o próprio desenho em `socket`.
-            ThroughSymbol::Socket => {}
+            // A tomada não tem vias, e tem o próprio desenho em `socket`. Os controladores não
+            // têm terminais.
+            ThroughSymbol::Socket | ThroughSymbol::ControllerAc | ThroughSymbol::ControllerDc => {}
         }
     }
 }

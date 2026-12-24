@@ -1,8 +1,8 @@
 use crate::network::Nets;
 use crate::{Blocker, Warning};
 use argio_catalog::{
-    CheckedDocument, ContactState, DRIVE_COMMANDS, EARTH, ElectricalRole, MotorKind, Output,
-    Polarity, Timing,
+    Actuator, CheckedDocument, ContactState, DRIVE_COMMANDS, EARTH, ElectricalRole, MotorKind,
+    Output, Polarity, Timing,
 };
 use argio_domain::{ComponentId, Document, Endpoint, JunctionId, Label};
 use std::collections::{BTreeMap, BTreeSet};
@@ -47,6 +47,8 @@ pub(crate) enum Effect {
     Set(usize),
     /// Desliga a bobina biestável de mesmo índice.
     Reset(usize),
+    /// Bobina de relé de impulsos, em [`Circuit::coils`]: cada energização troca o estado.
+    Toggle(usize),
     /// Entrada de contagem, em [`Circuit::counters`].
     Count(usize),
     /// Entrada que zera, em [`Circuit::counters`].
@@ -111,6 +113,9 @@ pub(crate) struct Gate {
     /// As bobinas de comando de um variador: a que precisa estar ligada e a que precisa estar
     /// desligada.
     pub(crate) command: Option<(usize, usize)>,
+    /// Se o condutor só existe com as fases da entrada em uma sequência: a direta ou a inversa. É
+    /// como um transformador trifásico repassa o sentido de giro.
+    pub(crate) inverted: Option<bool>,
 }
 
 /// A entrada que alimenta um transformador ou conversor, sempre em corrente alternada.
@@ -143,10 +148,10 @@ pub struct Circuit {
     pub(crate) conductors: Vec<Conductor>,
     pub(crate) switches: Vec<Switch>,
     pub(crate) loads: Vec<Load>,
-    /// Bobinas de relé e biestáveis, em ordem de identificador, e depois os comandos das partidas
-    /// eletrônicas e dos variadores.
+    /// Bobinas de relé, biestáveis e de impulsos, em ordem de identificador, e depois os comandos
+    /// dos relés com contato, das partidas eletrônicas e dos variadores.
     pub(crate) coils: Vec<ComponentId>,
-    /// Se cada bobina de [`Circuit::coils`] é biestável, e por isso guarda o estado.
+    /// Se cada bobina de [`Circuit::coils`] guarda o estado: a biestável e a de impulsos.
     pub(crate) latching: Vec<bool>,
     pub(crate) counters: Vec<ComponentId>,
     /// Os motores, em ordem de identificador.
@@ -165,6 +170,14 @@ impl Circuit {
     }
 }
 
+/// Se o papel é o de uma bobina que comanda contatos vinculados.
+fn is_coil(role: ElectricalRole) -> bool {
+    matches!(
+        role,
+        ElectricalRole::Coil { .. } | ElectricalRole::Latch { .. } | ElectricalRole::Impulse { .. }
+    )
+}
+
 /// Prepara o circuito ou devolve todos os impedimentos encontrados.
 ///
 /// # Errors
@@ -178,18 +191,16 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
     let (nets, net_of) = nets(document);
     let coils: BTreeMap<&ComponentId, usize> = document
         .roles()
-        .filter(|(.., role)| {
-            matches!(role, ElectricalRole::Coil { .. } | ElectricalRole::Latch { .. })
-        })
+        .filter(|(.., role)| is_coil(*role))
         .enumerate()
         .map(|(i, (id, ..))| (id, i))
         .collect();
     let mut latching: Vec<bool> = document
         .roles()
-        .filter(|(.., role)| {
-            matches!(role, ElectricalRole::Coil { .. } | ElectricalRole::Latch { .. })
+        .filter(|(.., role)| is_coil(*role))
+        .map(|(.., role)| {
+            matches!(role, ElectricalRole::Latch { .. } | ElectricalRole::Impulse { .. })
         })
-        .map(|(.., role)| matches!(role, ElectricalRole::Latch { .. }))
         .collect();
     let counters: Vec<ComponentId> = document
         .roles()
@@ -219,6 +230,12 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
             ElectricalRole::Button { actuator, .. } => {
                 let driver = if actuator.trips_only() { Driver::Trip } else { Driver::Button };
                 paths(&mut switches, (id, role), &net_of, driver);
+                // Em um seletor, o segundo contato é o da posição de disparo.
+                if actuator == Actuator::Selector
+                    && let Some(second) = switches.last_mut()
+                {
+                    second.driver = Driver::Trip;
+                }
             }
             ElectricalRole::Contact { timing, .. } => {
                 if let Some(target) = component.coil.as_ref()
@@ -244,6 +261,10 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
             ElectricalRole::Block { .. } | ElectricalRole::Through { .. } => {}
             ElectricalRole::Coil { .. } => {
                 let effect = Effect::Relay(coils.get(id).copied().unwrap_or_default());
+                loads.push(Load { id: id.clone(), nets: (a, b), effect, part: 0 });
+            }
+            ElectricalRole::Impulse { .. } => {
+                let effect = Effect::Toggle(coils.get(id).copied().unwrap_or_default());
                 loads.push(Load { id: id.clone(), nets: (a, b), effect, part: 0 });
             }
             ElectricalRole::Latch { set, reset, .. } => {
@@ -332,10 +353,23 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
             ElectricalRole::Resistor { .. } => {
                 loads.push(Load { id: id.clone(), nets: (a, b), effect: Effect::Bank, part: 0 });
             }
+            ElectricalRole::Transformer { .. } if role.terminals().count() == 6 => {
+                let at = |name| net_of[&(id, name)];
+                let feed = Feed::Phases(["1", "2", "3"].map(at));
+                let system = systems.next().unwrap_or_default();
+                converters.push(Converter { id: id.clone(), system });
+                // As duas sequências, e só a da entrada existe.
+                for inverted in [false, true] {
+                    let gate = Gate { feed, command: None, inverted: Some(inverted) };
+                    let output = Output::Three(["4", "5", "6"]);
+                    derived.extend(outputs(output, system, gate, inverted, at));
+                }
+            }
             ElectricalRole::Transformer { .. } => {
                 // O primário é uma carga, e o secundário só existe enquanto ela estiver alimentada.
                 loads.push(Load { id: id.clone(), nets: (a, b), effect: Effect::Lamp, part: 0 });
-                let gate = Some(Gate { feed: Feed::Load(loads.len() - 1), command: None });
+                let feed = Feed::Load(loads.len() - 1);
+                let gate = Some(Gate { feed, command: None, inverted: None });
                 let system = systems.next().unwrap_or_default();
                 derived.extend(["B1", "B2"].map(|name| Conductor {
                     name,
@@ -349,7 +383,7 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
             ElectricalRole::Diode { .. } => {
                 diodes.push(Diode { id: id.clone(), anode: a, cathode: b });
             }
-            ElectricalRole::Starter { run, .. } => {
+            ElectricalRole::Starter { run, .. } | ElectricalRole::Relay { coil: run, .. } => {
                 let coil = coils.len() + commands.len();
                 commands.push(id.clone());
                 let effect = Effect::Relay(coil);
@@ -380,14 +414,18 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
                         let nets = pair([name, common]);
                         loads.push(Load { id: id.clone(), nets, effect, part: index + 1 });
                     }
-                    let gate = |on, off| Gate { feed, command: Some((first + on, first + off)) };
+                    let gate = |on, off| Gate {
+                        feed,
+                        command: Some((first + on, first + off)),
+                        inverted: None,
+                    };
                     derived.extend(outputs(output, system, gate(0, 1), false, at));
                     derived.extend(outputs(output, system, gate(1, 0), true, at));
                 } else {
                     derived.extend(outputs(
                         output,
                         system,
-                        Gate { feed, command: None },
+                        Gate { feed, command: None, inverted: None },
                         false,
                         at,
                     ));
@@ -556,6 +594,8 @@ fn blockers(document: &CheckedDocument) -> Vec<Blocker> {
             | ElectricalRole::Through { .. }
             | ElectricalRole::Coil { .. }
             | ElectricalRole::Latch { .. }
+            | ElectricalRole::Impulse { .. }
+            | ElectricalRole::Relay { .. }
             | ElectricalRole::Counter { .. }
             | ElectricalRole::ResistorBank { .. }
             | ElectricalRole::Brake { .. }

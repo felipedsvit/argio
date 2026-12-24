@@ -64,6 +64,7 @@ impl Section {
                 Group::Capacitive,
                 Group::Photoelectric,
                 Group::Magnetic,
+                Group::Proximity,
                 Group::Physical,
             ],
             Self::Options => &[
@@ -104,6 +105,7 @@ pub(super) enum Group {
     Photoelectric,
     Magnetic,
     Physical,
+    Proximity,
     Modify,
     Zoom,
     Simulation,
@@ -138,6 +140,7 @@ impl Group {
             Self::Photoelectric => texts.group_photoelectric(),
             Self::Magnetic => texts.group_magnetic(),
             Self::Physical => texts.group_physical(),
+            Self::Proximity => texts.group_proximity(),
             Self::Modify => texts.group_modify(),
             Self::Zoom => texts.group_zoom(),
             Self::Simulation => texts.group_simulation(),
@@ -167,14 +170,23 @@ impl Group {
             Self::Contactors => &["contactor."],
             Self::Switches => &["switch.maintained.", "switch.manual."],
             Self::Contacts => &["contact."],
-            Self::Actuators => &["button.", "switch.limit."],
+            Self::Actuators => &["button.", "switch.limit.", "switch.selector."],
             Self::Motors => &["motor."],
-            Self::Coils => &["coil.", "signal.pulse_counter"],
-            Self::Signals => &["lamp.", "signal.siren", "signal.buzzer"],
-            Self::Power => &["power.resistor.", "power.soft_starter", "power.drive."],
+            Self::Coils => &["coil.", "relay.", "signal.pulse_counter"],
+            Self::Signals => {
+                &["lamp.", "signal.siren", "signal.buzzer", "signal.bell", "signal.horn"]
+            }
+            Self::Power => &[
+                "power.resistor.",
+                "power.soft_starter",
+                "power.drive.",
+                "power.rectifier.",
+                "power.controller.",
+            ],
             Self::Inductive => &["detector.inductive."],
             Self::Capacitive => &["detector.capacitive."],
-            Self::Photoelectric => &["detector.photo."],
+            Self::Photoelectric => &["detector.photo.", "detector.reflex."],
+            Self::Proximity => &["detector.proximity."],
             Self::Magnetic => &["detector.magnetic."],
             Self::Physical => &["detector.thermostat.", "detector.pressure.", "detector.vacuum."],
             Self::Modify

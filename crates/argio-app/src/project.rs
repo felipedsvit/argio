@@ -203,7 +203,12 @@ impl<F: FnMut() -> Uuid> Project<F> {
             }
             Action::Trip(id) => {
                 self.require_buttons([id])?;
-                if self.trips(id) {
+                // Em um seletor o disparo é a posição `II`, e repetir o gesto volta a `0`.
+                if self.actuator(id) == Some(Actuator::Selector)
+                    && self.simulation.as_ref().is_some_and(|run| run.tripped().contains(id))
+                {
+                    self.act(|held| held.reset_trip(id))?;
+                } else if self.trips(id) {
                     self.act(|held| held.trip(id))?;
                 }
             }
@@ -255,6 +260,8 @@ impl<F: FnMut() -> Uuid> Project<F> {
             | ElectricalRole::Through { .. }
             | ElectricalRole::Coil { .. }
             | ElectricalRole::Latch { .. }
+            | ElectricalRole::Impulse { .. }
+            | ElectricalRole::Relay { .. }
             | ElectricalRole::Counter { .. }
             | ElectricalRole::Lamp { .. }
             | ElectricalRole::Sounder { .. }

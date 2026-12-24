@@ -24,6 +24,8 @@ pub(super) fn head(pen: &Pen<'_>, actuator: Actuator, operated: bool, link: f32)
         | Actuator::Residual
         | Actuator::Overload
         | Actuator::Surge => {}
+        // O manípulo do seletor é o mesmo do interruptor rotativo, e o desenho pede por ele.
+        Actuator::Selector => {}
         Actuator::Limit => {
             // Rolete, acionado pelo movimento (02-13-15).
             pen.circle((x - ROLLER_RADIUS, 0.0), ROLLER_RADIUS);
@@ -62,4 +64,28 @@ pub(super) fn manual(pen: &Pen<'_>, columns: &[Column]) {
     let x = first.x + ACTUATOR_X;
     pen.dashed((x, 0.0), (last.crossing(), 0.0));
     pen.line(&[(x, -ACTUATOR_HALF_HEIGHT), (x, ACTUATOR_HALF_HEIGHT)]);
+}
+
+/// Parada de emergência: o cogumelo com a marca de destravar também junto da cúpula.
+pub(super) fn emergency(pen: &Pen<'_>, operated: bool, link: f32) {
+    head(pen, Actuator::Mushroom, operated, link);
+    let x = if operated { OPERATED_ACTUATOR_X } else { ACTUATOR_X };
+    pen.line(&[(x + 0.05, -0.3), (x + 0.3, 0.0), (x + 0.05, 0.3)]);
+}
+
+/// Fim de curso de alavanca: a haste inclinada com o rolete na ponta.
+pub(super) fn lever(pen: &Pen<'_>, operated: bool, link: f32) {
+    let x = if operated { OPERATED_ACTUATOR_X } else { ACTUATOR_X };
+    pen.dashed((x, 0.0), (link, 0.0));
+    pen.line(&[(x, 0.0), (x - 0.2, -0.65)]);
+    pen.circle((x - 0.27, -0.88), 0.24);
+}
+
+/// As posições escritas acima do manípulo de um seletor, da esquerda para a direita.
+pub(super) fn positions(pen: &Pen<'_>, marks: &[&str]) {
+    let mut x = ACTUATOR_X - 0.55 * f32::from(u8::try_from(marks.len()).unwrap_or(1) - 1) / 2.0;
+    for mark in marks {
+        pen.text((x, -1.1), mark, 0.65);
+        x += 0.55;
+    }
 }

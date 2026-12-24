@@ -10,7 +10,9 @@ Nas linhas `Implementado` e `Parcial`, chave e terminais são os do código ([de
 
 **79 componentes e 208 variações** acompanhados, nas categorias 1 a 11 e 19. As ferramentas de desenho ficam fora.
 
-Situação das variações: **158** `Implementado`, **32** `Parcial`, **0** `Proposto`, **0** `A definir`, **18** `Adiado`. O programa tem **177 tipos**, com de um a dez terminais. Além deles, fios e junções.
+Situação das variações: **158** `Implementado`, **32** `Parcial`, **0** `Proposto`, **0** `A definir`, **18** `Adiado`. O programa tem **209 tipos**, com de zero a dez terminais. Além deles, fios e junções.
+
+A [ADR-037](ADR.md#adr-037--comando-sinalização-e-sensores-complementares) acrescentou 32 tipos da biblioteca visual, que não entram nas contagens e tabelas abaixo: `source.dc.pair`, `source.ac.earth`, `supply.transformer.iii`, `button.emergency.nc`, `switch.selector.2`, `switch.selector.3`, `switch.limit.lever.no`, `coil.impulse`, `relay.complete`, `lamp.indicator`, `lamp.flashing`, `signal.bell`, `signal.horn`, os quatro `power.rectifier.*`, `power.controller.ac` e `.dc`, os seis `detector.reflex.*`, os seis `detector.proximity.*` e `detector.photo.barrier.no`.
 
 **Adiadas** — As categorias 12 a 18 não são acompanhadas por enquanto: 12 Lógica, 13 Ladder, 14 GRAFCET, 15 Entrada/Saída e 16 Atuadores pneumáticos (39 componentes e 55 variações no catálogo), e 17 e 18, Símbolos 2D e 3D, que são formas de representar.
 

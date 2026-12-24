@@ -3051,3 +3051,130 @@ fn ca_90_a_diode_without_direct_current_should_warn_and_a_solenoid_should_be_a_l
     assert_eq!(warnings, vec![Warning::DiodeWithoutDirect(cid("d1"))]);
     assert_eq!(started(&document), "y1");
 }
+
+#[test]
+fn ca_93_impulse_relay_should_change_its_contacts_once_per_pulse() {
+    let document = schematic(
+        &[SOURCE, ("s1", PUSH, ""), ("k1", "coil.impulse", ""), ("c1", NO, "k1"), ("h1", LAMP, "")],
+        &["v.+ s1.1 c1.1", "s1.2 k1.A1", "c1.2 h1.X1", "v.- k1.A2 h1.X2"],
+    );
+    assert_eq!(run(&document, &[]), active(""));
+    assert_eq!(run(&document, &["s1"]), active("h1 k1"));
+    assert_eq!(run(&document, &["s1", ""]), active("h1"));
+    assert_eq!(run(&document, &["s1", "s1"]), active("h1 k1"));
+    assert_eq!(run(&document, &["s1", "", "s1"]), active("k1"));
+    assert_eq!(run(&document, &["s1", "", "s1", ""]), active(""));
+}
+
+#[test]
+fn ca_93_complete_relay_should_close_its_own_contact() {
+    let document = schematic(
+        &[SOURCE, ("s1", PUSH, ""), ("k1", "relay.complete", ""), ("h1", LAMP, "")],
+        &["v.+ s1.1 k1.13", "s1.2 k1.A1", "k1.14 h1.X1", "v.- k1.A2 h1.X2"],
+    );
+    assert_eq!(run(&document, &[]), active(""));
+    assert_eq!(run(&document, &["s1"]), active("h1 k1"));
+    assert_eq!(run(&document, &["s1", ""]), active(""));
+}
+
+#[test]
+fn ca_93_three_position_selector_should_close_only_the_chosen_side() {
+    let circuit = schematic(
+        &[SOURCE, ("s1", "switch.selector.3", ""), ("h1", LAMP, ""), ("h2", LAMP, "")],
+        &["v.+ s1.13 s1.23", "s1.14 h1.X1", "s1.24 h2.X1", "h1.X2 h2.X2 v.-"],
+    );
+    let click = [press("s1", Origin::Pointer), release("s1", Origin::Pointer)];
+    let turn = |project: &mut Project<fn() -> Uuid>| {
+        for action in &click {
+            project.perform(action).unwrap();
+        }
+        lit(project)
+    };
+    let second = Action::Trip(cid("s1"));
+    let mut project = perform(&circuit, &[]);
+    assert_eq!(lit(&project), "");
+    assert_eq!(turn(&mut project), "h1");
+    // De `I` direto para `II`, e o mesmo gesto volta a `0`.
+    project.perform(&second).unwrap();
+    assert_eq!(lit(&project), "h2");
+    project.perform(&second).unwrap();
+    assert_eq!(lit(&project), "");
+    // De `II`, o clique também volta a `0`.
+    project.perform(&second).unwrap();
+    assert_eq!(turn(&mut project), "");
+    assert_eq!(turn(&mut project), "h1");
+}
+
+/// Um motor no secundário do transformador `t1`, com as fases nos terminais dados.
+fn behind_transformer(primary: [&str; 3], secondary: [&str; 3]) -> CheckedDocument {
+    let wires = [
+        format!("g.{} t1.1", primary[0]),
+        format!("g.{} t1.2", primary[1]),
+        format!("g.{} t1.3", primary[2]),
+        format!("t1.{} m1.U1", secondary[0]),
+        format!("t1.{} m1.V1", secondary[1]),
+        format!("t1.{} m1.W1", secondary[2]),
+        "g.PE m1.PE".to_owned(),
+    ];
+    let wires: Vec<&str> = wires.iter().map(String::as_str).collect();
+    let parts = [("t1", "supply.transformer.iii", ""), ("m1", "motor.ac.3ph", "")];
+    mains("source.ac.3lpe", &parts, &wires)
+}
+
+#[test]
+fn ca_93_three_phase_transformer_should_keep_the_order_of_the_phases() {
+    let straight = ["L1", "L2", "L3"];
+    let swapped = ["L2", "L1", "L3"];
+    for (primary, secondary, expected) in [
+        (straight, ["4", "5", "6"], Spin::Right),
+        (straight, ["5", "4", "6"], Spin::Left),
+        (swapped, ["4", "5", "6"], Spin::Left),
+        (swapped, ["5", "4", "6"], Spin::Right),
+    ] {
+        let document = behind_transformer(primary, secondary);
+        assert_eq!(motor_started(&document), spin(expected), "{primary:?} {secondary:?}");
+    }
+}
+
+#[test]
+fn ca_93_new_supplies_stops_and_loads_should_behave_like_their_families() {
+    // A alimentação + − alimenta como a fonte CC, e a parada de emergência abre enquanto acionada.
+    let document = schematic(
+        &[
+            ("v", "source.dc.pair", ""),
+            ("s0", "button.emergency.nc", ""),
+            ("h1", "lamp.indicator", ""),
+            ("h2", "lamp.flashing", ""),
+            ("h3", "signal.bell", ""),
+            ("h4", "signal.horn", ""),
+        ],
+        &["v.+ s0.1", "s0.2 h1.X1 h2.X1 h3.X1 h4.X1", "v.- h1.X2 h2.X2 h3.X2 h4.X2"],
+    );
+    assert_eq!(run(&document, &[]), active("h1 h2 h3 h4"));
+    assert_eq!(run(&document, &["s0"]), active(""));
+    // A barreira em um componente alimenta o emissor e fecha o contato do receptor.
+    let barrier = schematic(
+        &[SOURCE, ("b1", "detector.photo.barrier.no", ""), ("h1", LAMP, "")],
+        &["v.+ b1.BN b1.1", "b1.2 h1.X1", "v.- b1.BU h1.X2"],
+    );
+    assert_eq!(run(&barrier, &[]), active(""));
+    assert_eq!(run(&barrier, &["b1"]), active("h1"));
+}
+
+#[test]
+fn ca_93_earth_should_be_the_protective_conductor_and_blocks_should_rectify() {
+    let earthed = mains(
+        "source.ac.ln",
+        &[("g2", "source.ac.earth", ""), ("h1", LAMP, "")],
+        &["g.L h1.X1", "h1.X2 g2.PE"],
+    );
+    assert_eq!(started(&earthed), "");
+    let warnings = compile(&earthed).unwrap().warnings().to_vec();
+    assert_eq!(warnings, vec![Warning::EarthLoad(cid("h1"))]);
+    let rectified = mains(
+        "source.ac.3lpe",
+        &[("t1", "power.rectifier.3x2", ""), ("h1", LAMP, "")],
+        &["g.L1 t1.L1", "g.L2 t1.L2", "g.L3 t1.L3", "t1.+ h1.X1", "h1.X2 t1.-"],
+    );
+    assert_eq!(started(&rectified), "h1 t1");
+}

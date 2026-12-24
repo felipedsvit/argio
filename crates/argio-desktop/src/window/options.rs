@@ -81,6 +81,7 @@ impl Command {
             | Group::Capacitive
             | Group::Photoelectric
             | Group::Magnetic
+            | Group::Proximity
             | Group::Physical => &[],
         }
     }

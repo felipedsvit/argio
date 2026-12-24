@@ -125,7 +125,7 @@ fn changes(
                 Some(ElectricalRole::Counter { .. }) => {
                     State { count: state.count, ..State::rest(component) }
                 }
-                Some(ElectricalRole::Latch { .. }) => {
+                Some(ElectricalRole::Latch { .. } | ElectricalRole::Impulse { .. }) => {
                     State { latched: state.latched, ..State::rest(component) }
                 }
                 Some(ElectricalRole::Motor { .. }) => {
@@ -138,7 +138,10 @@ fn changes(
                 | ElectricalRole::Sounder { .. }
                 | ElectricalRole::Resistor { .. }
                 | ElectricalRole::Emitter { .. } => 0,
-                ElectricalRole::Coil { .. } | ElectricalRole::Latch { .. } => 1,
+                ElectricalRole::Coil { .. }
+                | ElectricalRole::Latch { .. }
+                | ElectricalRole::Impulse { .. }
+                | ElectricalRole::Relay { .. } => 1,
                 ElectricalRole::Counter { .. }
                 | ElectricalRole::Motor { .. }
                 | ElectricalRole::ResistorBank { .. } => 0,

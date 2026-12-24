@@ -147,8 +147,14 @@ fn verify(document: &Document) -> Result<(), CatalogError> {
         if !matches!(own, ElectricalRole::Contact { .. }) {
             return Err(CatalogError::NotAContact(id.clone()));
         }
-        if !matches!(role(target), Some(ElectricalRole::Coil { .. } | ElectricalRole::Latch { .. }))
-        {
+        if !matches!(
+            role(target),
+            Some(
+                ElectricalRole::Coil { .. }
+                    | ElectricalRole::Latch { .. }
+                    | ElectricalRole::Impulse { .. }
+            )
+        ) {
             return Err(CatalogError::NotACoil { contact: id.clone(), target: target.clone() });
         }
     }

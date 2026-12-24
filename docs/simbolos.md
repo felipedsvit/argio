@@ -1,13 +1,13 @@
 # Símbolos: biblioteca visual e catálogo
 
-A biblioteca visual (181 símbolos, em `testes/symbols`, fora deste repositório) é a referência do desenho. O catálogo (`argio-catalog`, 177 tipos) é a referência dos terminais e do comportamento. Os desenhos ficam em `crates/argio-desktop/src/symbol/` ([ADR-033](ADR.md#adr-033--desenho-dos-símbolos-e-terminais-dos-detectores)).
+A biblioteca visual (181 símbolos, em `testes/symbols`, fora deste repositório) é a referência do desenho. O catálogo (`argio-catalog`, 209 tipos) é a referência dos terminais e do comportamento. Os desenhos ficam em `crates/argio-desktop/src/symbol/` ([ADR-033](ADR.md#adr-033--desenho-dos-símbolos-e-terminais-dos-detectores)).
 
 ## Regras de alinhamento
 
 - Coordenadas em unidades de grade, com `y` para baixo e origem no centro do símbolo.
 - Terminais de cima em `y = −2` e de baixo em `y = 2`. Cada polo ocupa uma coluna, a 2 unidades da vizinha: um polo em `0`, dois em `±1`, três em `−2, 0, 2` e quatro em `−3, −1, 1, 3`. Os conjuntos de cinco condutores usam colunas a 1 unidade.
 - O detector de três fios tem `BN` (+) em `(0, −2)`, `BU` (−) em `(0, 2)` e a saída `BK` em `(2, 0)`. O de quatro fios tem `BK` em `(2, −1)` e `WH` em `(2, 1)`.
-- Todo terminal tem um traço que acaba nele, em qualquer estado. O teste `every_lead_should_end_on_a_terminal` confere os 177 tipos.
+- Todo terminal tem um traço que acaba nele, em qualquer estado. O teste `every_lead_should_end_on_a_terminal` confere os 209 tipos.
 - As letras do desenho são nomes de terminais e siglas da norma, ficam de pé em qualquer rotação e não se traduzem.
 
 ## Correspondência
@@ -18,13 +18,15 @@ A biblioteca visual (181 símbolos, em `testes/symbols`, fora deste repositório
 
 | Tipo do catálogo | Símbolo da biblioteca visual |
 | --- | --- |
-| `source.dc2` | `PositiveNegativeSupply` |
+| `source.dc2` | — |
+| `source.dc.pair` | `PositiveNegativeSupply` |
 | `source.battery` | `Battery` |
 | `source.dc.plus` | `Positive` |
 | `source.dc.minus` | `Negative` |
 | `source.ac.l` | `PhaseL` |
 | `source.ac.n` | `NeutralN` |
 | `source.ac.pe` | `ProtectiveSupply` |
+| `source.ac.earth` | `ProtectiveEarth` |
 | `source.ac.ln` | `PhaseNeutralSupply` |
 | `source.ac.lnpe` | `SinglePhaseSupply` |
 | `source.ac.3l` | `ThreePhaseSupply` |
@@ -33,6 +35,7 @@ A biblioteca visual (181 símbolos, em `testes/symbols`, fora deste repositório
 | `source.ac.3lnpe` | `ThreePhaseNeutralEarthSupply` |
 | `supply.socket` | `PowerSocket` |
 | `supply.transformer` | `Transformer` |
+| `supply.transformer.iii` | `TransformerThreePhase` |
 
 ### Proteção e seccionamento
 
@@ -112,7 +115,7 @@ A biblioteca visual (181 símbolos, em `testes/symbols`, fora deste repositório
 | `switch.maintained.no` | `RotarySwitchNO` |
 | `switch.limit.no` | `LimitSwitchRoller` |
 | `button.momentary.nc` | `PushButtonNC` |
-| `button.mushroom.nc` | `MushroomButtonNC`, `EmergencyStop` |
+| `button.mushroom.nc` | `MushroomButtonNC` |
 | `switch.maintained.nc` | `RotarySwitchNC` |
 | `switch.limit.nc` | `RollerSwitchNC` |
 | `button.momentary.no_nc` | `PushButtonNONC` |
@@ -123,6 +126,10 @@ A biblioteca visual (181 símbolos, em `testes/symbols`, fora deste repositório
 | `button.mushroom.co` | `MushroomButtonChangeover` |
 | `switch.maintained.co` | `RotarySwitchChangeover` |
 | `switch.limit.co` | `RollerSwitchChangeover` |
+| `button.emergency.nc` | `EmergencyStop` |
+| `switch.selector.2` | `Selector2Positions` |
+| `switch.selector.3` | `Selector3Positions` |
+| `switch.limit.lever.no` | `LimitSwitchLever` |
 
 ### Detectores
 
@@ -150,23 +157,36 @@ A biblioteca visual (181 símbolos, em `testes/symbols`, fora deste repositório
 | `detector.capacitive.pnp.no` | `CapacitivePnpNO` |
 | `detector.capacitive.pnp.nc` | `CapacitivePnpNC` |
 | `detector.capacitive.pnp.no_nc` | — |
-| `detector.inductive.2w.no` | `InductiveTwoWireNO`, `ProximityTwoWireNO` |
-| `detector.inductive.2w.nc` | `InductiveTwoWireNC`, `ProximityTwoWireNC` |
-| `detector.inductive.npn.no` | `InductiveNpnNO`, `ProximityNpnNO` |
-| `detector.inductive.npn.nc` | `InductiveNpnNC`, `ProximityNpnNC` |
+| `detector.inductive.2w.no` | `InductiveTwoWireNO` |
+| `detector.inductive.2w.nc` | `InductiveTwoWireNC` |
+| `detector.inductive.npn.no` | `InductiveNpnNO` |
+| `detector.inductive.npn.nc` | `InductiveNpnNC` |
 | `detector.inductive.npn.no_nc` | — |
-| `detector.inductive.pnp.no` | `InductivePnpNO`, `ProximityPnpNO` |
-| `detector.inductive.pnp.nc` | `InductivePnpNC`, `ProximityPnpNC` |
+| `detector.inductive.pnp.no` | `InductivePnpNO` |
+| `detector.inductive.pnp.nc` | `InductivePnpNC` |
 | `detector.inductive.pnp.no_nc` | — |
-| `detector.photo.2w.no` | `PhotoReceiverTwoWireNO`, `PhotoelectricTwoWireNO` |
-| `detector.photo.2w.nc` | `PhotoReceiverTwoWireNC`, `PhotoelectricTwoWireNC` |
-| `detector.photo.npn.no` | `PhotoReceiverNpnNO`, `PhotoelectricNpnNO` |
-| `detector.photo.npn.nc` | `PhotoReceiverNpnNC`, `PhotoelectricNpnNC` |
+| `detector.photo.2w.no` | `PhotoReceiverTwoWireNO` |
+| `detector.photo.2w.nc` | `PhotoReceiverTwoWireNC` |
+| `detector.photo.npn.no` | `PhotoReceiverNpnNO` |
+| `detector.photo.npn.nc` | `PhotoReceiverNpnNC` |
 | `detector.photo.npn.no_nc` | — |
-| `detector.photo.pnp.no` | `PhotoReceiverPnpNO`, `PhotoelectricPnpNO` |
-| `detector.photo.pnp.nc` | `PhotoReceiverPnpNC`, `PhotoelectricPnpNC` |
+| `detector.photo.pnp.no` | `PhotoReceiverPnpNO` |
+| `detector.photo.pnp.nc` | `PhotoReceiverPnpNC` |
 | `detector.photo.pnp.no_nc` | — |
 | `detector.photo.emitter` | `PhotoEmitter` |
+| `detector.reflex.2w.no` | `PhotoelectricTwoWireNO` |
+| `detector.reflex.2w.nc` | `PhotoelectricTwoWireNC` |
+| `detector.reflex.npn.no` | `PhotoelectricNpnNO` |
+| `detector.reflex.npn.nc` | `PhotoelectricNpnNC` |
+| `detector.reflex.pnp.no` | `PhotoelectricPnpNO` |
+| `detector.reflex.pnp.nc` | `PhotoelectricPnpNC` |
+| `detector.proximity.2w.no` | `ProximityTwoWireNO` |
+| `detector.proximity.2w.nc` | `ProximityTwoWireNC` |
+| `detector.proximity.npn.no` | `ProximityNpnNO` |
+| `detector.proximity.npn.nc` | `ProximityNpnNC` |
+| `detector.proximity.pnp.no` | `ProximityPnpNO` |
+| `detector.proximity.pnp.nc` | `ProximityPnpNC` |
+| `detector.photo.barrier.no` | `PhotoelectricBarrier` |
 
 ### Bobinas e sinalização
 
@@ -177,7 +197,13 @@ A biblioteca visual (181 símbolos, em `testes/symbols`, fora deste repositório
 | `signal.pulse_counter` | `PulseCoil` |
 | `signal.siren` | `Siren` |
 | `signal.buzzer` | `Buzzer` |
-| `lamp.pilot` | `PilotLamp`, `Indicator` |
+| `signal.bell` | `Bell` |
+| `signal.horn` | `Horn` |
+| `lamp.flashing` | `FlashingLamp` |
+| `lamp.indicator` | `Indicator` |
+| `coil.impulse` | `PulseCoil` |
+| `relay.complete` | `Relay` |
+| `lamp.pilot` | `PilotLamp` |
 
 ### Motores e potência
 
@@ -242,13 +268,18 @@ A entrada fica em cima, a saída embaixo e o comando à direita, a 3 unidades do
 | `power.drive.ac.iii` | `DriveThreePhase` |
 | `power.drive.dc.ii` | — |
 | `power.drive.dc.iii` | — |
+| `power.rectifier.2x2` | `RectifierBlock` |
+| `power.rectifier.2x3` | `RectifierBlockTwoThree` |
+| `power.rectifier.3x2` | `RectifierBlockThreeTwo` |
+| `power.rectifier.3x3` | `RectifierBlockThree` |
+| `power.controller.ac` | `ControllerAc` |
+| `power.controller.dc` | `ControllerDc` |
 
 ## Só na biblioteca visual
 
-Os 33 símbolos abaixo não têm tipo no catálogo.
+Os 17 símbolos abaixo não têm tipo no catálogo.
 
-- **Tipos que o motor ainda não tem** (13) — `TransformerThreePhase`, `Relay`, `RectifierBlock`, `RectifierBlockTwoThree`, `RectifierBlockThreeTwo`, `RectifierBlockThree`, `ControllerAc`, `ControllerDc`, `FlashingLamp`, `Bell`, `Horn`, `Selector2Positions`, `Selector3Positions`.
-- **Variações de desenho de um tipo que já existe** (12) — `FuseStriker`, `FuseTripolarStriker`, `LimitSwitchLever`, `ThermalContactNO`, `ThermalContact`, `ThermalContactNONC`, `ThermalContactChangeover`, `PhotoelectricBarrier`, `TerminalTwo`, `TerminalThree`, `TerminalFour`, `Connector`.
-- **Fios, que são desenhados pelo editor e não são componentes** (8) — `PhaseWire`, `NeutralWire`, `ProtectiveWire`, `ThreeWires`, `Junction`, `Crossing`, `Branch`, `ProtectiveEarth`.
+- **Variações de desenho de um tipo que já existe** (10) — `FuseStriker`, `FuseTripolarStriker`, `ThermalContactNO`, `ThermalContact`, `ThermalContactNONC`, `ThermalContactChangeover`, `TerminalTwo`, `TerminalThree`, `TerminalFour`, `Connector`.
+- **Fios, que são desenhados pelo editor e não são componentes** (7) — `PhaseWire`, `NeutralWire`, `ProtectiveWire`, `ThreeWires`, `Junction`, `Crossing`, `Branch`.
 
-No sentido contrário, 49 tipos do catálogo não têm símbolo próprio na biblioteca visual.
+No sentido contrário, 50 tipos do catálogo não têm símbolo próprio na biblioteca visual.

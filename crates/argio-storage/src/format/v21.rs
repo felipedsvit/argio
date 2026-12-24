@@ -1,6 +1,6 @@
-//! Estruturas do arquivo nas versões 21 e 22, separadas dos tipos do domínio. Os campos são os da versão
+//! Estruturas do arquivo nas versões 21 a 23, separadas dos tipos do domínio. Os campos são os da versão
 //! 20. Mudou o lugar dos terminais dos detectores de três e quatro fios, que `detectors.rs` ajusta
-//! na leitura das versões anteriores. A versão 22 só acrescentou tipos.
+//! na leitura das versões anteriores. As versões 22 e 23 só acrescentaram tipos.
 
 use super::{CURRENT, ReadError};
 use argio_domain::{

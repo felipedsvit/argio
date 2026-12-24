@@ -78,13 +78,18 @@ pub fn metadata(kind: &TypeKey) -> Option<SymbolMetadata> {
         | ElectricalRole::Diode { .. }
         | ElectricalRole::Starter { .. }
         | ElectricalRole::Converter { .. }
+        | ElectricalRole::Impulse { .. }
+        | ElectricalRole::Relay { .. }
         | ElectricalRole::Emitter { .. } => draft(),
         ElectricalRole::Through { symbol, .. } => match symbol {
             ThroughSymbol::Cable => reviewing("03-01-05"),
             ThroughSymbol::CableEntry => draft(),
             ThroughSymbol::ConnectorIn => reviewing("03-03-01"),
             ThroughSymbol::ConnectorOut => reviewing("03-03-03"),
-            ThroughSymbol::Socket | ThroughSymbol::Autotransformer => draft(),
+            ThroughSymbol::Socket
+            | ThroughSymbol::Autotransformer
+            | ThroughSymbol::ControllerAc
+            | ThroughSymbol::ControllerDc => draft(),
         },
         ElectricalRole::Contact { timing: Timing::Instant, .. } => {
             by_rest(rest, "07-02-01", "07-02-03")
@@ -110,7 +115,7 @@ pub fn metadata(kind: &TypeKey) -> Option<SymbolMetadata> {
             Actuator::Breaker => reviewing("07-13-05, 02-13-24, 02-13-25"),
             Actuator::Residual | Actuator::Overload | Actuator::Surge => draft(),
             Actuator::Manual => reviewing("07-13-01, 02-13-04"),
-            Actuator::Limit | Actuator::Detector(_) => draft(),
+            Actuator::Limit | Actuator::Selector | Actuator::Detector(_) => draft(),
         },
         ElectricalRole::Coil { .. } | ElectricalRole::Solenoid { .. } => reviewing("07-15-01"),
         ElectricalRole::Latch { .. } => reviewing("07-15-04"),

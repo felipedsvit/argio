@@ -55,7 +55,10 @@ pub fn catalog() -> Vec<Kind> {
         ElectricalRole::Button { .. } => "button",
         ElectricalRole::Block { .. } => "block",
         ElectricalRole::Through { .. } => "through",
-        ElectricalRole::Coil { .. } | ElectricalRole::Latch { .. } => "coil",
+        ElectricalRole::Coil { .. }
+        | ElectricalRole::Latch { .. }
+        | ElectricalRole::Impulse { .. } => "coil",
+        ElectricalRole::Relay { .. } => "relay",
         ElectricalRole::Counter { .. } => "signal",
         ElectricalRole::Motor { .. } => "motor",
         ElectricalRole::Lamp { .. } => "lamp",
@@ -351,6 +354,8 @@ impl State {
                 Some(
                     ElectricalRole::Coil { .. }
                         | ElectricalRole::Latch { .. }
+                        | ElectricalRole::Impulse { .. }
+                        | ElectricalRole::Relay { .. }
                         | ElectricalRole::Transformer { .. }
                         | ElectricalRole::Brake { .. }
                         | ElectricalRole::Solenoid { .. }
@@ -431,6 +436,8 @@ impl State {
                         | ElectricalRole::Through { .. }
                         | ElectricalRole::Coil { .. }
                         | ElectricalRole::Latch { .. }
+                        | ElectricalRole::Impulse { .. }
+                        | ElectricalRole::Relay { .. }
                         | ElectricalRole::Counter { .. }
                         | ElectricalRole::Motor { .. }
                         | ElectricalRole::Transformer { .. }

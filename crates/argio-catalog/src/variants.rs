@@ -355,7 +355,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(swaps, 346, "trocas oferecidas pelo catálogo");
+        assert_eq!(swaps, 382, "trocas oferecidas pelo catálogo");
     }
 
     #[test]

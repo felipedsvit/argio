@@ -39,6 +39,9 @@ pub enum Actuator {
     Manual,
     /// Chave fim de curso: muda de posição quando o movimento a alcança, indicado pela pessoa.
     Limit,
+    /// Seletor de três posições, `I`, `0` e `II`: o primeiro caminho fecha em `I`, e o segundo em
+    /// `II`. O acionamento normal leva a `I`, e o de disparo, a `II`.
+    Selector,
     /// Detector de dois fios, ou de grandeza com ajuste: muda quando detecta, indicado pela pessoa.
     Detector(Detects),
 }
@@ -69,6 +72,10 @@ pub enum Detects {
     Metal,
     /// Interrupção do feixe de luz.
     Beam,
+    /// Volta do próprio feixe, refletido: emissor e receptor no mesmo corpo.
+    Reflex,
+    /// Aproximação, sem dizer o princípio.
+    Proximity,
 }
 
 impl Actuator {
@@ -86,6 +93,7 @@ impl Actuator {
             | Self::Residual
             | Self::Manual
             | Self::Limit
+            | Self::Selector
             | Self::Detector(_) => true,
         }
     }
@@ -98,7 +106,8 @@ impl Actuator {
             | Self::Residual
             | Self::FuseDisconnector
             | Self::Overload
-            | Self::Surge => true,
+            | Self::Surge
+            | Self::Selector => true,
             Self::Push
             | Self::Rotary
             | Self::Mushroom
@@ -158,6 +167,10 @@ pub enum ThroughSymbol {
     /// Autotransformador: cada entrada segue para a saída de mesmo número, e o ponto zero é
     /// opcional.
     Autotransformer,
+    /// Controlador de corrente alternada: só o bloco, sem terminais nem comportamento.
+    ControllerAc,
+    /// Controlador de corrente contínua: só o bloco, sem terminais nem comportamento.
+    ControllerDc,
 }
 
 /// Como um motor de corrente alternada é ligado.
@@ -260,6 +273,9 @@ pub enum ElectricalRole {
         positive: &'static str,
         /// Terminal negativo.
         negative: &'static str,
+        /// Se os dois terminais ficam lado a lado embaixo, e não um em cima e outro embaixo. É só
+        /// onde os fios chegam.
+        row: bool,
     },
     /// Alimentação de corrente alternada, simbólica e sem forma de onda. Cada terminal é um
     /// condutor com o próprio nome (`L`, `N`, `PE`, `L1`, `L2`, `L3`), e os terminais de mesmo
@@ -337,8 +353,26 @@ pub enum ElectricalRole {
         /// O par que zera.
         clear: [&'static str; 2],
     },
-    /// Transformador de dois enrolamentos, isolado. O primário (`A1`, `A2`) é uma carga, e o
+    /// Relé de impulsos: cada energização da bobina troca a posição dos contatos ligados a ele, que
+    /// fica guardada quando a bobina desliga.
+    Impulse {
+        /// Os dois terminais.
+        poles: [&'static str; 2],
+    },
+    /// Relé com o próprio contato no mesmo componente: os caminhos fecham enquanto a bobina estiver
+    /// energizada, em corrente contínua ou alternada.
+    Relay {
+        /// Os terminais, com a posição de cada um.
+        pins: &'static [Pin],
+        /// Os caminhos do contato.
+        paths: &'static [Path],
+        /// O par da bobina.
+        coil: [&'static str; 2],
+    },
+    /// Transformador isolado. Com dois enrolamentos, o primário (`A1`, `A2`) é uma carga, e o
     /// secundário (`B1`, `B2`) é uma fonte nova e isolada, alimentada enquanto o primário estiver.
+    /// Com seis terminais é trifásico: `1`, `2` e `3` recebem as três fases, e `4`, `5` e `6` as
+    /// entregam na mesma sequência.
     Transformer {
         /// Os terminais, com a posição de cada um.
         pins: &'static [Pin],
@@ -453,13 +487,18 @@ impl ElectricalRole {
             | Self::Transformer { pins }
             | Self::ResistorBank { pins, .. }
             | Self::Starter { pins, .. }
+            | Self::Relay { pins, .. }
             | Self::Converter { pins, .. }
             | Self::Mains { pins } => (pins, [None, None]),
-            Self::Source { positive, negative } => (&[], pair([positive, negative])),
+            Self::Source { positive, negative, row: false } => (&[], pair([positive, negative])),
+            Self::Source { positive, negative, row: true } => {
+                (&[], [Some(Pin::new(positive, -1, 2)), Some(Pin::new(negative, 1, 2))])
+            }
             Self::Pole { terminal, .. } => (&[], [Some(Pin::new(terminal, 0, 2)), None]),
             Self::Coil { poles }
             | Self::Lamp { poles }
             | Self::Sounder { poles }
+            | Self::Impulse { poles }
             | Self::Resistor { poles }
             | Self::Brake { poles }
             | Self::Solenoid { poles }
@@ -480,7 +519,8 @@ impl ElectricalRole {
         match *self {
             Self::Contact { paths, .. }
             | Self::Button { paths, .. }
-            | Self::Starter { paths, .. } => paths,
+            | Self::Starter { paths, .. }
+            | Self::Relay { paths, .. } => paths,
             Self::Source { .. }
             | Self::Mains { .. }
             | Self::Pole { .. }
@@ -499,6 +539,7 @@ impl ElectricalRole {
             | Self::Solenoid { .. }
             | Self::Diode { .. }
             | Self::Converter { .. }
+            | Self::Impulse { .. }
             | Self::Emitter { .. } => &[],
         }
     }
@@ -528,6 +569,8 @@ impl ElectricalRole {
             | Self::Diode { .. }
             | Self::Starter { .. }
             | Self::Converter { .. }
+            | Self::Impulse { .. }
+            | Self::Relay { .. }
             | Self::Emitter { .. } => &[],
         }
     }
@@ -561,6 +604,8 @@ impl ElectricalRole {
             | Self::Solenoid { .. }
             | Self::Diode { .. }
             | Self::Starter { .. }
+            | Self::Impulse { .. }
+            | Self::Relay { .. }
             | Self::Emitter { .. } => false,
         }
     }
@@ -596,6 +641,8 @@ impl ElectricalRole {
             | Self::Diode { .. }
             | Self::Starter { .. }
             | Self::Converter { .. }
+            | Self::Impulse { .. }
+            | Self::Relay { .. }
             | Self::Emitter { .. } => &[],
         }
     }
@@ -631,7 +678,13 @@ impl ElectricalRole {
                     ThroughSymbol::ConnectorIn | ThroughSymbol::ConnectorOut | ThroughSymbol::Socket,
                 ..
             } => "X",
-            Self::Coil { .. } | Self::Latch { .. } => "K",
+            Self::Coil { .. } | Self::Latch { .. } | Self::Impulse { .. } | Self::Relay { .. } => {
+                "K"
+            }
+            Self::Through {
+                symbol: ThroughSymbol::ControllerAc | ThroughSymbol::ControllerDc,
+                ..
+            } => "A",
             Self::Counter { .. } => "P",
             Self::Motor { .. } => "M",
             Self::Transformer { .. }
@@ -706,7 +759,12 @@ impl Definition {
                 self.role,
                 ElectricalRole::Button {
                     actuator: Actuator::Detector(
-                        Detects::Magnet | Detects::Material | Detects::Metal | Detects::Beam
+                        Detects::Magnet
+                            | Detects::Material
+                            | Detects::Metal
+                            | Detects::Beam
+                            | Detects::Reflex
+                            | Detects::Proximity
                     ),
                     ..
                 }
@@ -717,7 +775,7 @@ impl Definition {
 
 use Actuator::{
     Breaker, Detector, Disconnector, FuseDisconnector, Limit, Manual, Mushroom, Push, Residual,
-    Rotary,
+    Rotary, Selector,
 };
 use ContactState::{Closed, Open};
 
@@ -1054,6 +1112,47 @@ const MOTOR_DC_PM: &[Pin] = &[column!("A1", -1, -2), column!("A2", 1, -2)];
 const MOTOR_DC_SEPARATE: &[Pin] =
     &[column!("A1", -1, -2), column!("A2", 1, -2), column!("F1", -1, 2), column!("F2", 1, 2)];
 
+/// Transformador trifásico: a entrada em cima e a saída embaixo.
+const TRANSFORMER_III: &[Pin] = P3_PHASES;
+const P3_PHASES: &[Pin] = &[
+    column!("1", -2, -2),
+    column!("2", 0, -2),
+    column!("3", 2, -2),
+    column!("4", -2, 2),
+    column!("5", 0, 2),
+    column!("6", 2, 2),
+];
+/// Alimentação de proteção vista de cima: o fio chega de cima.
+const EARTH_PIN: &[Pin] = &[column!("PE", 0, -2)];
+/// Seletor de três posições: o contato `I` à esquerda e o `II` à direita.
+const SELECTOR_3: &[Pin] =
+    &[column!("13", -1, -2), column!("14", -1, 2), column!("23", 1, -2), column!("24", 1, 2)];
+const SELECTOR_3_PATHS: &[Path] = paths!(Open; ("13", "14"), ("23", "24"));
+/// Relé com contato: a bobina à esquerda e o contato à direita.
+const RELAY_PINS: &[Pin] =
+    &[column!("A1", -2, -2), column!("A2", -2, 2), column!("13", 2, -2), column!("14", 2, 2)];
+const RELAY_PATHS: &[Path] = paths!(Open; ("13", "14"));
+const RELAY_BARRIER: &[Path] = paths!(Open; ("1", "2"));
+/// Barreira em um componente: o emissor à esquerda e o contato do receptor à direita.
+const BARRIER_PINS: &[Pin] =
+    &[column!("BN", -2, -2), column!("BU", -2, 2), column!("1", 2, -2), column!("2", 2, 2)];
+/// Blocos retificadores que entregam três fases.
+const RECTIFIER_II_III: &[Pin] = &[
+    column!("L", -1, -2),
+    column!("N", 1, -2),
+    column!("U", -2, 2),
+    column!("V", 0, 2),
+    column!("W", 2, 2),
+];
+const RECTIFIER_III_III: &[Pin] = &[
+    column!("L1", -2, -2),
+    column!("L2", 0, -2),
+    column!("L3", 2, -2),
+    column!("U", -2, 2),
+    column!("V", 0, 2),
+    column!("W", 2, 2),
+];
+
 /// Cores do sinalizador, além da padrão.
 const LAMP_COLORS: &[&str] = &["red", "green", "amber"];
 
@@ -1075,9 +1174,28 @@ pub const BATTERY: &str = "source.battery";
 pub const RECTIFIER: &str = "supply.rectifier";
 /// Chave da sirene, que tem símbolo diferente do da cigarra.
 pub const SIREN: &str = "signal.siren";
+/// Chave da campainha, que tem símbolo diferente do da cigarra.
+pub const BELL: &str = "signal.bell";
+/// Chave da buzina, que tem símbolo diferente do da cigarra.
+pub const HORN: &str = "signal.horn";
+/// Chave da lâmpada intermitente, que tem o sinal de pulsos. O piscar não é simulado.
+pub const FLASHING: &str = "lamp.flashing";
+/// Chave da parada de emergência: um cogumelo, com outro símbolo.
+pub const EMERGENCY: &str = "button.emergency.nc";
+/// Chave do fim de curso de alavanca.
+pub const LEVER: &str = "switch.limit.lever.no";
+/// Chave do seletor de duas posições: um interruptor, com as marcas `0` e `I`.
+pub const SELECTOR_TWO: &str = "switch.selector.2";
+/// Chave da barreira fotoelétrica em um componente.
+pub const BARRIER: &str = "detector.photo.barrier.no";
+/// Começo das chaves dos blocos retificadores.
+pub const RECTIFIER_BLOCK: &str = "power.rectifier.";
 
-static DEFINITIONS: [Definition; 177] = [
-    Definition { key: "source.dc2", role: ElectricalRole::Source { positive: "+", negative: "-" } },
+static DEFINITIONS: [Definition; 209] = [
+    Definition {
+        key: "source.dc2",
+        role: ElectricalRole::Source { positive: "+", negative: "-", row: false },
+    },
     Definition {
         key: "contact.aux.no",
         role: ElectricalRole::Contact { pins: P1, paths: NO1, timing: Timing::Instant },
@@ -1109,7 +1227,10 @@ static DEFINITIONS: [Definition; 177] = [
     },
     Definition { key: "lamp.pilot", role: ElectricalRole::Lamp { poles: ["X1", "X2"] } },
     Definition { key: "power.resistor.i", role: ElectricalRole::Resistor { poles: ["1", "2"] } },
-    Definition { key: BATTERY, role: ElectricalRole::Source { positive: "+", negative: "-" } },
+    Definition {
+        key: BATTERY,
+        role: ElectricalRole::Source { positive: "+", negative: "-", row: false },
+    },
     Definition {
         key: "source.dc.plus",
         role: ElectricalRole::Pole { terminal: "+", polarity: Polarity::Positive },
@@ -1820,6 +1941,178 @@ static DEFINITIONS: [Definition; 177] = [
     through_size!("connector.out.3", ConnectorOut, 3),
     through_size!("connector.out.4", ConnectorOut, 4),
     through_size!("connector.out.5", ConnectorOut, 5),
+    Definition {
+        key: "source.dc.pair",
+        role: ElectricalRole::Source { positive: "+", negative: "-", row: true },
+    },
+    Definition { key: "source.ac.earth", role: ElectricalRole::Mains { pins: EARTH_PIN } },
+    Definition {
+        key: "supply.transformer.iii",
+        role: ElectricalRole::Transformer { pins: TRANSFORMER_III },
+    },
+    Definition {
+        key: EMERGENCY,
+        role: ElectricalRole::Button { pins: P1, paths: NC1, actuator: Mushroom },
+    },
+    Definition {
+        key: SELECTOR_TWO,
+        role: ElectricalRole::Button { pins: P1, paths: NO1, actuator: Rotary },
+    },
+    Definition {
+        key: "switch.selector.3",
+        role: ElectricalRole::Button {
+            pins: SELECTOR_3,
+            paths: SELECTOR_3_PATHS,
+            actuator: Selector,
+        },
+    },
+    Definition {
+        key: LEVER,
+        role: ElectricalRole::Button { pins: P1, paths: NO1, actuator: Limit },
+    },
+    Definition { key: "coil.impulse", role: ElectricalRole::Impulse { poles: ["A1", "A2"] } },
+    Definition {
+        key: "relay.complete",
+        role: ElectricalRole::Relay { pins: RELAY_PINS, paths: RELAY_PATHS, coil: ["A1", "A2"] },
+    },
+    Definition { key: "lamp.indicator", role: ElectricalRole::Lamp { poles: ["X1", "X2"] } },
+    Definition { key: FLASHING, role: ElectricalRole::Lamp { poles: ["X1", "X2"] } },
+    Definition { key: BELL, role: ElectricalRole::Sounder { poles: ["X1", "X2"] } },
+    Definition { key: HORN, role: ElectricalRole::Sounder { poles: ["X1", "X2"] } },
+    converter!("power.rectifier.2x2", RECTIFIER_II, TWO_LINES, Output::Direct(["+", "-"]), false),
+    converter!(
+        "power.rectifier.2x3",
+        RECTIFIER_II_III,
+        TWO_LINES,
+        Output::Three(["U", "V", "W"]),
+        false
+    ),
+    converter!(
+        "power.rectifier.3x2",
+        RECTIFIER_III,
+        THREE_LINES,
+        Output::Direct(["+", "-"]),
+        false
+    ),
+    converter!(
+        "power.rectifier.3x3",
+        RECTIFIER_III_III,
+        THREE_LINES,
+        Output::Three(["U", "V", "W"]),
+        false
+    ),
+    Definition {
+        key: "power.controller.ac",
+        role: ElectricalRole::Through {
+            pins: &[],
+            pairs: &[],
+            symbol: ThroughSymbol::ControllerAc,
+        },
+    },
+    Definition {
+        key: "power.controller.dc",
+        role: ElectricalRole::Through {
+            pins: &[],
+            pairs: &[],
+            symbol: ThroughSymbol::ControllerDc,
+        },
+    },
+    Definition {
+        key: "detector.reflex.2w.no",
+        role: ElectricalRole::Button { pins: P1, paths: NO1, actuator: Detector(Detects::Reflex) },
+    },
+    Definition {
+        key: "detector.reflex.2w.nc",
+        role: ElectricalRole::Button { pins: P1, paths: NC1, actuator: Detector(Detects::Reflex) },
+    },
+    Definition {
+        key: "detector.reflex.npn.no",
+        role: ElectricalRole::Button {
+            pins: SENSOR_3W,
+            paths: SENSOR_NPN_NO,
+            actuator: Detector(Detects::Reflex),
+        },
+    },
+    Definition {
+        key: "detector.reflex.npn.nc",
+        role: ElectricalRole::Button {
+            pins: SENSOR_3W,
+            paths: SENSOR_NPN_NC,
+            actuator: Detector(Detects::Reflex),
+        },
+    },
+    Definition {
+        key: "detector.reflex.pnp.no",
+        role: ElectricalRole::Button {
+            pins: SENSOR_3W,
+            paths: SENSOR_PNP_NO,
+            actuator: Detector(Detects::Reflex),
+        },
+    },
+    Definition {
+        key: "detector.reflex.pnp.nc",
+        role: ElectricalRole::Button {
+            pins: SENSOR_3W,
+            paths: SENSOR_PNP_NC,
+            actuator: Detector(Detects::Reflex),
+        },
+    },
+    Definition {
+        key: "detector.proximity.2w.no",
+        role: ElectricalRole::Button {
+            pins: P1,
+            paths: NO1,
+            actuator: Detector(Detects::Proximity),
+        },
+    },
+    Definition {
+        key: "detector.proximity.2w.nc",
+        role: ElectricalRole::Button {
+            pins: P1,
+            paths: NC1,
+            actuator: Detector(Detects::Proximity),
+        },
+    },
+    Definition {
+        key: "detector.proximity.npn.no",
+        role: ElectricalRole::Button {
+            pins: SENSOR_3W,
+            paths: SENSOR_NPN_NO,
+            actuator: Detector(Detects::Proximity),
+        },
+    },
+    Definition {
+        key: "detector.proximity.npn.nc",
+        role: ElectricalRole::Button {
+            pins: SENSOR_3W,
+            paths: SENSOR_NPN_NC,
+            actuator: Detector(Detects::Proximity),
+        },
+    },
+    Definition {
+        key: "detector.proximity.pnp.no",
+        role: ElectricalRole::Button {
+            pins: SENSOR_3W,
+            paths: SENSOR_PNP_NO,
+            actuator: Detector(Detects::Proximity),
+        },
+    },
+    Definition {
+        key: "detector.proximity.pnp.nc",
+        role: ElectricalRole::Button {
+            pins: SENSOR_3W,
+            paths: SENSOR_PNP_NC,
+            actuator: Detector(Detects::Proximity),
+        },
+    },
+    Definition {
+        key: BARRIER,
+        role: ElectricalRole::Button {
+            pins: BARRIER_PINS,
+            paths: RELAY_BARRIER,
+            actuator: Detector(Detects::Beam),
+        },
+    },
 ];
 
 /// Nome e posição no desenho de cada terminal, em unidades de grade. Vazio se o tipo não existir.
@@ -1909,6 +2202,7 @@ mod tests {
                 ElectricalRole::Contact { .. }
                     | ElectricalRole::Button { .. }
                     | ElectricalRole::Starter { .. }
+                    | ElectricalRole::Relay { .. }
             );
             assert_eq!(!paths.is_empty(), switching, "{}", definition.key);
         }

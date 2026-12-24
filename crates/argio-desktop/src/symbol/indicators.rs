@@ -61,3 +61,46 @@ pub(super) fn buzzer(pen: &Pen<'_>, active: bool, color: Color32) {
         pen.line(&[(0.0, side * TERMINAL_Y), (0.0, side * 0.6), (FLAT_X, side * 0.6)]);
     }
 }
+
+/// Lâmpada intermitente: a lâmpada com o sinal de pulsos. O piscar não é simulado.
+pub(super) fn flashing(pen: &Pen<'_>, active: bool, color: Color32) {
+    lamp(pen, active, color);
+    pen.line(&[(0.6, -1.0), (0.85, -1.0), (0.85, -1.5), (1.3, -1.5), (1.3, -1.0), (1.55, -1.0)]);
+}
+
+/// Os terminais da campainha e da buzina, até o corpo à direita.
+fn sounder_leads(pen: &Pen<'_>, x: f32) {
+    for side in [-1.0, 1.0] {
+        pen.line(&[(0.0, side * TERMINAL_Y), (0.0, side * 0.6), (x, side * 0.6)]);
+    }
+}
+
+/// Campainha: a meia-lua ligada pelo lado curvo.
+pub(super) fn bell(pen: &Pen<'_>, active: bool, color: Color32) {
+    const FLAT_X: f32 = 1.75;
+    let dome: Vec<_> = (0..=12u8)
+        .map(|step| {
+            let angle = f32::from(step).mul_add(15.0, 90.0).to_radians();
+            (angle.cos() + FLAT_X, angle.sin())
+        })
+        .collect();
+    if active {
+        pen.fill(&dome, color);
+        for y in [-0.6, 0.0, 0.6] {
+            pen.line(&[(2.0, y), (2.45, y * 1.4)]);
+        }
+    }
+    pen.line(&dome);
+    pen.line(&[(FLAT_X, -1.0), (FLAT_X, 1.0)]);
+    sounder_leads(pen, 0.95);
+}
+
+/// Buzina: um triângulo que se abre a partir dos terminais.
+pub(super) fn horn(pen: &Pen<'_>, active: bool, color: Color32) {
+    let cone = [(0.75, -1.0), (2.2, 0.0), (0.75, 1.0)];
+    if active {
+        pen.fill(&cone, color);
+    }
+    pen.line(&[cone[0], cone[1], cone[2], cone[0]]);
+    sounder_leads(pen, 0.75);
+}
