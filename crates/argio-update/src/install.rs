@@ -317,8 +317,13 @@ fn authenticode(path: &Path) -> Result<()> {
 #[cfg(any(windows, test))]
 fn extract(path: &Path, verify: impl Fn(&Path) -> Result<()>) -> Result<TempDir> {
     use std::io::Read;
-    const FILES: [&str; 5] =
-        ["argio.exe", "argio-desktop.exe", "argio.package", "AVISOS.md", "LICENCAS-DE-TERCEIROS.txt"];
+    const FILES: [&str; 5] = [
+        "argio.exe",
+        "argio-desktop.exe",
+        "argio.package",
+        "AVISOS.md",
+        "LICENCAS-DE-TERCEIROS.txt",
+    ];
     let mut zip = zip::ZipArchive::new(File::open(path)?).map_err(|_| Invalid)?;
     if zip.len() != FILES.len() {
         return Err(Invalid);

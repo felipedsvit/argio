@@ -21,6 +21,16 @@ cargo test --locked
 
 Os pacotes de Linux (`.deb`, `.rpm` e AppImage) são gerados em contêineres Docker com `packaging/linux/build.sh`.
 
+## Conferir um download
+
+As entregas são assinadas com [`minisign`](https://jedisct1.github.io/minisign/). Chave pública, ID `16ADB23A41D5C933`, também em [`packaging/minisign.pub`](packaging/minisign.pub):
+
+```text
+RWQzydVBOrKtFonzFOV+7+CXGlhGfRXqunriNhXElvQCdPw9wU8bElBC
+```
+
+Passos em [`packaging/CONFERIR.md`](packaging/CONFERIR.md). Ainda não há versão publicada.
+
 ## Documentação
 
 - [Requisitos](docs/PRD.md)

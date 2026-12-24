@@ -114,13 +114,8 @@ pub(crate) fn save_on<D: Disk>(
     argio_storage::save(disk, path, document.document(), expected)
 }
 
-/// Texto original da licença desta compilação.
+/// Licença, avisos de segurança elétrica e de privacidade desta compilação.
 pub const NOTICE: &str = include_str!("../../../LICENSES/AVISOS.md");
-
-/// A versão de desenvolvimento ainda contém a minuta.
-pub fn draft_license() -> bool {
-    NOTICE.contains("(minuta)")
-}
 
 /// Avisos instalados ao lado do programa, incluindo os do iniciador portátil.
 pub fn notices() -> Option<String> {

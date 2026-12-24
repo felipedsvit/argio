@@ -307,7 +307,7 @@ A janela foi escrita direto em `argio-desktop`, sem o protótipo separado, e só
 
 **Pacotes de Linux** — `packaging/linux/build.sh` gera `.deb`, `.rpm` e `.AppImage` para x86_64, e `packaging/linux/test.sh` os usa em sistemas limpos. Tudo ocorre em contêineres, e nenhuma ferramenta é instalada no computador.
 
-- **Uma árvore de arquivos para os três** — Os dois executáveis, o ícone, a entrada no menu, a associação com `.aio`, o aviso e os avisos de licença de terceiros. Os textos ficam em `/usr/share/licenses/argio`, e não em `/usr/share/doc`, que instalações enxutas do Ubuntu descartam.
+- **Uma árvore de arquivos para os três** — Os dois executáveis, o ícone, a entrada no menu, a associação com `.aio`, a licença, os avisos do ArgIO e os avisos de licença de terceiros. Os textos ficam em `/usr/share/licenses/argio`, e não em `/usr/share/doc`, que instalações enxutas do Ubuntu descartam.
 - **Ferramentas** — `dpkg-deb` e `rpmbuild`, as oficiais de cada formato. O `cargo-packager` 0.11.8 foi descartado para Linux porque, para gerar o AppImage, baixa e executa três programas sem conferir o hash. O `cargo-generate-rpm` 0.21.1 foi descartado porque não consegue declarar uma pasta, e a remoção do pacote deixava uma vazia.
 - **AppImage** — A árvore compactada com `mksquashfs`, depois do [programa que a abre](https://github.com/AppImage/type2-runtime), publicado pelo projeto AppImage e fixado por hash. Ele contém a `libfuse`, com licença LGPL-2.1, e os avisos dele acompanham o pacote. Por um link chamado `argio`, o mesmo arquivo executa a linha de comando.
 - **Fontes da `libfuse`** — A biblioteca está dentro do programa que abre o AppImage, sob a LGPL-2.1.
@@ -496,7 +496,7 @@ Situação em 16/12/2026, com o `Cargo.lock` de um aplicativo mínimo com `efram
 
 **Fronteiras de confiança** — São entradas não confiáveis: arquivos `.aio`, `.bak` e de recuperação, preferências, caminhos recebidos pelo sistema, texto colado, argumentos da linha de comando e pedidos MCP. Todas têm limite de tamanho, leitura estrita e erro tipado. O aplicativo não abre conexões de rede nem executa conteúdo de projetos.
 
-**Registro local** — Usar `tracing` com arquivo rotativo de até 5 MiB no diretório de dados do aplicativo. Registrar versão, códigos de diagnóstico, duração de operações e pânicos. Não registrar rótulos, conteúdo de projetos nem caminhos completos. O arquivo só sai do computador se o usuário o enviar, como afirma o [aviso](../LICENSES/AVISOS.md).
+**Registro local** — Usar `tracing` com arquivo rotativo de até 5 MiB no diretório de dados do aplicativo. Registrar versão, códigos de diagnóstico, duração de operações e pânicos. Não registrar rótulos, conteúdo de projetos nem caminhos completos. O arquivo só sai do computador se o usuário o enviar, como afirmam os [avisos](../LICENSES/AVISOS.md).
 
 - **Lugar e tamanho** — `registro.log`, na pasta de dados da janela. Com 2,5 MiB, ele passa a se chamar `registro.anterior.log` e substitui o anterior. Assim, os dois juntos não passam de 5 MiB. O `tracing-appender` troca de arquivo por tempo, e não por tamanho, e por isso a troca é do `argio-storage`.
 - **Conteúdo** — Só números e textos fixos do programa. De um pânico, entram o nome do arquivo de código e a linha, sem a mensagem, que pode citar o projeto. Os eventos de outras bibliotecas são descartados, porque podem conter caminhos. Um teste usa a janela com rótulos e nomes de arquivo conhecidos e confere cada valor registrado.
@@ -504,7 +504,7 @@ Situação em 16/12/2026, com o `Cargo.lock` de um aplicativo mínimo com `efram
 - **Alcance** — Só a janela registra. A linha de comando já devolve o código e o motivo a quem a chamou.
 - **Dependências** — `tracing` 0.1.44, que já chegava pelo `eframe`, e `tracing-subscriber` 0.3.23, com licença MIT.
 
-**Alternativas e consequências** — Processos formais de certificação foram descartados: o aviso exclui o uso em funções de segurança. O custo é manter a matriz, os avisos de licença e as versões fixadas a cada entrega. O aplicativo mínimo com `eframe` 0.38.1 já traz 275 pacotes em Linux, o maior item a auditar. Suas licenças declaradas são permissivas ou oferecem opção permissiva, e as fontes incluídas pedem também os avisos OFL-1.1 e Ubuntu Font.
+**Alternativas e consequências** — Processos formais de certificação foram descartados: os [avisos](../LICENSES/AVISOS.md) excluem o uso em funções de segurança. O custo é manter a matriz, os avisos de licença e as versões fixadas a cada entrega. O aplicativo mínimo com `eframe` 0.38.1 já traz 275 pacotes em Linux, o maior item a auditar. Suas licenças declaradas são permissivas ou oferecem opção permissiva, e as fontes incluídas pedem também os avisos OFL-1.1 e Ubuntu Font.
 
 **Verificação** — Antes da primeira entrega, percorrer um CA do requisito ao teste, ao commit e ao pacote usando apenas o repositório. A espera de 7 dias foi testada com o Cargo 1.100.1. O `cargo deny` 0.22.2 aprovou as dependências na integração contínua, com as quatro exceções registradas em [`deny.toml`](../deny.toml). Os pacotes de Linux são gerados com `cargo-auditable` 0.7.8, `cargo-cyclonedx` 0.5.10 e `cargo-about` 0.9.3. As três são ferramentas de entrega, instaladas só no contêiner, e não mudam as dependências do aplicativo. O `cargo audit bin` 0.23.0 leu a lista embutida dos executáveis já empacotados e encontrou só os quatro avisos acima.
 
@@ -629,7 +629,7 @@ Se aparecer um aviso de segurança ou a versão for retirada antes da data, perm
 - Sem `--write`, a ferramenta `save` não é oferecida. Com ela, valem a gravação atômica, o `.bak` e a conferência de alteração externa da [ADR-005](#adr-005--projetos-locais-com-formato-versionado).
 - Não há ferramenta que execute comandos, acesse a rede ou liste arquivos de outro tipo.
 - Rótulos e demais textos do projeto podem conter instruções escritas por terceiros para enganar o assistente. Eles saem somente em campos de dados, nunca nas descrições das ferramentas nem misturados às mensagens. Isso reduz o risco, mas não o elimina: a permissão de gravação é a proteção do usuário.
-- O assistente pode enviar o conteúdo do projeto ao provedor dele. O [aviso](../LICENSES/AVISOS.md) trata disso nas cláusulas 5.4 a 5.6, que ainda precisam de revisão antes da primeira entrega.
+- O assistente pode enviar o conteúdo do projeto ao provedor dele. Os [avisos](../LICENSES/AVISOS.md) tratam disso nos itens 3.4 a 3.6.
 
 **Alternativas e consequências** — Implementar o protocolo à mão evitaria dependências, mas exigiria acompanhar cada revisão dele. O `rmcp` 3.13.0 traz 70 pacotes em Linux, dos quais 26 ainda não estavam no projeto, e ganha versões quase toda semana. A espera de 7 dias da [ADR-011](#adr-011--auditoria-e-cadeia-de-suprimentos) vale para elas. Servir por HTTP permitiria acesso remoto, mas abriria uma porta e exigiria autenticação. Um servidor em outra linguagem duplicaria as regras do núcleo.
 

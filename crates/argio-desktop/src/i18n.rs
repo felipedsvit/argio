@@ -205,7 +205,7 @@ macro_rules! messages {
 messages! {
     plain:
         menu_help about menu_update check_update updates
-        weekly license draft_license licenses missing_licenses
+        weekly license licenses missing_licenses
         unknown_package never_checked checking current_version available
         update_notes install install_confirm install_ready installing
         manual_only portable_help dmg_help system_help no_channel

@@ -6,7 +6,7 @@ use argio_update::{InstalledPackage, UpdateError, UpdateState, Wake};
 use eframe::egui::{Context, ScrollArea, Sense, TextEdit, Ui, vec2};
 use std::sync::Arc;
 
-use argio_app::files::{NOTICE, draft_license, notices};
+use argio_app::files::{NOTICE, notices};
 
 pub(super) fn wake(context: &Context) -> Wake {
     let context = context.clone();
@@ -74,8 +74,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         };
         ui.label(format!("{os} · {} · {kind}", std::env::consts::ARCH));
         ui.add_space(6.0);
-        let license = if draft_license() { t.draft_license() } else { t.license() };
-        if ui.button(license).clicked() {
+        if ui.button(t.license()).clicked() {
             self.dialog = Some(Dialog::Licenses(NOTICE.to_owned()));
             return Some(());
         }
