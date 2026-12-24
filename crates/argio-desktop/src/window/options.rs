@@ -86,6 +86,38 @@ impl Command {
         }
     }
 
+    /// Quantas das primeiras ações do grupo são botões grandes. Um grupo de tipos responde zero.
+    pub(super) const fn large(group: Group) -> usize {
+        match group {
+            Group::Modify => 2,
+            Group::Zoom | Group::Simulation | Group::Tidy | Group::Show | Group::Sheet => 1,
+            Group::Ac
+            | Group::Dc
+            | Group::Conductors
+            | Group::Joints
+            | Group::Terminals
+            | Group::Fuses
+            | Group::Disconnectors
+            | Group::Breakers
+            | Group::MotorProtection
+            | Group::Surge
+            | Group::Contactors
+            | Group::Switches
+            | Group::Contacts
+            | Group::Actuators
+            | Group::Motors
+            | Group::Coils
+            | Group::Signals
+            | Group::Power
+            | Group::Inductive
+            | Group::Capacitive
+            | Group::Photoelectric
+            | Group::Magnetic
+            | Group::Proximity
+            | Group::Physical => 0,
+        }
+    }
+
     /// A ferramenta que fica na mão, se a ação for uma.
     const fn tool(self) -> Option<Tool> {
         match self {

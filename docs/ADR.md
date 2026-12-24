@@ -984,8 +984,14 @@ e as cores. O projeto, o formato, as ferramentas e a simulação não mudam.
   ao responder um comando e ao recusar uma ação. As propriedades voltam ao parar a simulação e ao
   escolher algo no desenho. O histórico mostra o mais novo primeiro, para o começo dispensar rolagem.
 - **Faixa gerada do catálogo** — `window/families.rs` põe cada tipo em um grupo pela chave, e um
-  teste confere que todos têm lugar. Cada grupo mostra os tipos que couberem, com o desenho real do
-  símbolo, e os demais ficam no menu dele. Abaixo de 1000 × 640, cada grupo é só um menu.
+  teste confere que todos têm lugar. Cada botão mostra o desenho real do símbolo. Abaixo de
+  1000 × 640, cada grupo é só um menu.
+- **Faixa no padrão clássico** — Cada grupo tem de um a três botões grandes, até duas colunas de três
+  miniaturas com o nome ao lado e o menu dos demais (RF-54). Os grandes são fixos, escolhidos em
+  `families.rs`, para o botão não mudar de lugar. Quando não cabem, os grupos encolhem da direita para
+  a esquerda: uma coluna, depois só os ícones, depois um botão só, e por último a faixa rola. O nome
+  da miniatura é o nome traduzido com as abreviações de cada idioma (`brief_names`), e não um texto
+  novo por tipo.
 - **Aba de opções** — `window/options.rs` reúne as ações sobre o desenho (RF-51). Cada botão chama a
   mesma função do menu, do atalho ou da barra de estado, e nada existe só na aba, a não ser as
   ferramentas de mover, de ampliar uma área e de mover a vista. Elas são variantes de `Tool`, e a de
@@ -1005,7 +1011,7 @@ e as cores. O projeto, o formato, as ferramentas e a simulação não mudam.
 encaixe nas bordas da tela. Os atalhos do sistema para mover e fechar continuam. Isso só foi
 conferido em Linux com X11. Falta conferir em Wayland, Windows e macOS.
 
-**Verificação** — [CA-83, CA-87 e CA-92](PRD.md#cenários-de-aceite), o percurso da janela nos três
+**Verificação** — [CA-83, CA-87, CA-92 e CA-95](PRD.md#cenários-de-aceite), o percurso da janela nos três
 idiomas, em três tamanhos, e o contraste nos dois temas.
 
 ## ADR-035 — Conversores, partida eletrônica e diodo

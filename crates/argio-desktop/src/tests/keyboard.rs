@@ -504,7 +504,7 @@ fn f6_and_tab_should_reach_everything_and_come_back() {
         "Bateria",
         "Proteção",
         "Sensores",
-        "Mais em Bornes: 4",
+        "Mais em Bornes: 2",
         "Procurar símbolo",
         "Abrir as preferências",
         "Minimizar",

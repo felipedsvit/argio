@@ -13,24 +13,32 @@ fn options(mut screen: Screen) -> Screen {
     screen
 }
 
-/// O botão da faixa com este nome: há outros com o mesmo texto, menores, em outros painéis.
-fn large<'a>(screen: &'a Screen, name: &'a str) -> egui_kittest::Node<'a> {
+/// O botão da faixa com este nome: há outros com o mesmo texto em outros painéis, fora da altura
+/// que ela ocupa abaixo das abas.
+fn in_ribbon<'a>(screen: &'a Screen, name: &'a str) -> egui_kittest::Node<'a> {
+    let tab = screen.harness.state().texts().section_options();
+    let top = screen.harness.get_by_role_and_label(Role::Tab, tab).rect().bottom();
+    let band = top..=top + 120.0;
     let mut found = screen.harness.query_all_by_role_and_label(Role::Button, name);
-    found.find(|node| node.rect().height() > 80.0).unwrap_or_else(|| panic!("{name}"))
+    let inside = found.find(|node| {
+        let rect = node.rect();
+        band.contains(&rect.top()) && band.contains(&rect.bottom())
+    });
+    inside.unwrap_or_else(|| panic!("{name}"))
 }
 
 fn click(screen: &mut Screen, name: &str) {
     assert!(is_enabled(screen, name), "{name}");
-    large(screen, name).click();
+    in_ribbon(screen, name).click();
     screen.harness.run();
 }
 
 fn is_enabled(screen: &Screen, name: &str) -> bool {
-    !large(screen, name).accesskit_node().is_disabled()
+    !in_ribbon(screen, name).accesskit_node().is_disabled()
 }
 
 fn is_on(screen: &Screen, name: &str) -> bool {
-    let node = large(screen, name);
+    let node = in_ribbon(screen, name);
     let node = node.accesskit_node();
     node.toggled() == Some(Toggled::True) || node.is_selected() == Some(true)
 }
@@ -254,7 +262,7 @@ fn ca_92_move_zoom_and_pan_should_work_from_the_keyboard() {
 
     // O botão acionado por `Enter` leva o foco ao desenho.
     let before = scale(&screen);
-    large(&screen, "Zoom em janela").focus();
+    in_ribbon(&screen, "Zoom em janela").focus();
     screen.harness.run();
     screen.key(Modifiers::NONE, Key::Enter);
     assert_eq!(tool(&screen), Tool::Zoom(None));
@@ -267,7 +275,7 @@ fn ca_92_move_zoom_and_pan_should_work_from_the_keyboard() {
     screen.key(Modifiers::NONE, Key::Enter);
     assert!(scale(&screen) > before);
 
-    large(&screen, "Mover a vista").focus();
+    in_ribbon(&screen, "Mover a vista").focus();
     screen.harness.run();
     screen.key(Modifiers::NONE, Key::Enter);
     let at = screen.symbol("H1");

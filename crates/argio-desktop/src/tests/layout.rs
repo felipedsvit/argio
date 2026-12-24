@@ -134,3 +134,31 @@ fn command_answer_should_be_in_the_history_until_something_is_chosen() {
     screen.click(lamp);
     assert_eq!(shown_side(&screen), texts.properties());
 }
+
+/// O recolhimento a um só botão é conferido em `window/ribbon.rs`.
+#[test]
+fn ca_95_narrower_window_should_shrink_the_ribbon_and_keep_every_type() {
+    let mut screen = Screen::seal();
+    let texts = texts(&screen);
+    screen.harness.set_size(Vec2::new(1700.0, 900.0));
+    screen.harness.run();
+    screen.press(texts.section_sensors());
+    let big = texts.kind("detector.inductive.pnp.no");
+    let thumbnail = texts.kind("detector.inductive.2w.nc");
+    let height = |screen: &Screen, name| {
+        screen.harness.get_by_role_and_label(Role::Button, name).rect().height()
+    };
+    assert!(height(&screen, big) > 80.0 && height(&screen, thumbnail) < 30.0);
+
+    screen.harness.set_size(Vec2::new(1100.0, 900.0));
+    screen.harness.run();
+    assert!(height(&screen, big) > 80.0);
+    assert!(screen.harness.query_by_role_and_label(Role::Button, thumbnail).is_none());
+    screen.press(&texts.more_of("4", texts.group_inductive()));
+    screen.press(thumbnail);
+    let tool = &screen.harness.state().canvas().tool;
+    assert!(
+        matches!(tool, crate::canvas::Tool::Insert(kind, _) if kind.as_str() == "detector.inductive.2w.nc"),
+        "{tool:?}"
+    );
+}

@@ -150,6 +150,113 @@ impl Group {
         }
     }
 
+    /// Os tipos que a faixa mostra grandes, de um a três (RF-54). Os condutores e as junções mostram
+    /// a ferramenta deles, e os grupos de ações contam as suas em `Command::large`.
+    pub(super) const fn big(self) -> &'static [&'static str] {
+        match self {
+            Self::Ac => &["source.ac.ln", "source.ac.3lpe", "supply.transformer"],
+            Self::Dc => &["source.dc2", "supply.psu.1ph"],
+            Self::Terminals => &["terminal_block.round.2"],
+            Self::Fuses => &["protection.fuse.i", "protection.fuse.iii"],
+            Self::Disconnectors => &["switch.disconnector.iii", "protection.fuse_disconnector.iii"],
+            Self::Breakers => &["protection.mcb.i", "protection.mcb.iii"],
+            Self::MotorProtection => &["protection.motor_breaker.iii", "protection.overload"],
+            Self::Surge => &["protection.spd.iiin"],
+            Self::Actuators => {
+                &["button.momentary.no", "button.momentary.nc", "button.emergency.nc"]
+            }
+            Self::Contacts => &["contact.aux.no", "contact.aux.nc"],
+            Self::Contactors => &["contactor.iii"],
+            Self::Switches => &["switch.maintained.no"],
+            Self::Motors => &["motor.ac.3ph", "motor.ac.3ph.star_delta", "motor.ac.1ph"],
+            Self::Coils => &["coil.relay"],
+            Self::Signals => &["lamp.pilot", "signal.siren"],
+            Self::Power => &["power.soft_starter", "power.drive.ac.iii"],
+            Self::Inductive => &["detector.inductive.pnp.no"],
+            Self::Capacitive => &["detector.capacitive.pnp.no"],
+            Self::Photoelectric => &["detector.photo.pnp.no", "detector.reflex.pnp.no"],
+            Self::Magnetic => &["detector.magnetic.pnp.no"],
+            Self::Proximity => &["detector.proximity.pnp.no"],
+            Self::Physical => &["detector.thermostat.no", "detector.pressure.no"],
+            Self::Conductors
+            | Self::Joints
+            | Self::Modify
+            | Self::Zoom
+            | Self::Simulation
+            | Self::Tidy
+            | Self::Show
+            | Self::Sheet => &[],
+        }
+    }
+
+    /// Os que vêm primeiro nas miniaturas. Os demais seguem na ordem do catálogo.
+    pub(super) const fn first(self) -> &'static [&'static str] {
+        match self {
+            Self::Ac => &["source.ac.lnpe", "source.ac.earth", "supply.socket"],
+            Self::Dc => &["source.dc.pair", "source.battery", "supply.rectifier"],
+            Self::Disconnectors => &[
+                "switch.disconnector.i",
+                "protection.fuse_disconnector.i",
+                "switch.disconnector.ii",
+            ],
+            Self::Breakers => &["protection.rcd.iiin", "protection.rcd.in", "protection.mcb.ii"],
+            Self::Contacts => &[
+                "contact.aux.no_nc",
+                "contact.aux.co",
+                "contact.timed_on.no",
+                "contact.timed_on.nc",
+                "contact.timed_off.no",
+                "contact.timed_off.nc",
+            ],
+            Self::Actuators => &[
+                "button.mushroom.no",
+                "switch.limit.no",
+                "switch.selector.2",
+                "button.momentary.no_nc",
+                "switch.limit.nc",
+                "switch.selector.3",
+            ],
+            Self::Inductive => &[
+                "detector.inductive.pnp.nc",
+                "detector.inductive.npn.no",
+                "detector.inductive.2w.no",
+            ],
+            Self::Capacitive => &[
+                "detector.capacitive.pnp.nc",
+                "detector.capacitive.npn.no",
+                "detector.capacitive.2w.no",
+            ],
+            Self::Magnetic => {
+                &["detector.magnetic.pnp.nc", "detector.magnetic.npn.no", "detector.magnetic.2w.no"]
+            }
+            Self::Proximity => &[
+                "detector.proximity.pnp.nc",
+                "detector.proximity.npn.no",
+                "detector.proximity.2w.no",
+            ],
+            Self::Conductors
+            | Self::Joints
+            | Self::Terminals
+            | Self::Fuses
+            | Self::MotorProtection
+            | Self::Surge
+            | Self::Contactors
+            | Self::Switches
+            | Self::Motors
+            | Self::Coils
+            | Self::Signals
+            | Self::Power
+            | Self::Photoelectric
+            | Self::Physical
+            | Self::Modify
+            | Self::Zoom
+            | Self::Simulation
+            | Self::Tidy
+            | Self::Show
+            | Self::Sheet => &[],
+        }
+    }
+
     /// Começos de chave dos tipos do grupo.
     const fn keys(self) -> &'static [&'static str] {
         match self {
@@ -222,6 +329,13 @@ pub(super) fn short_name(name: &str, texts: Texts) -> String {
     letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
 }
 
+/// O nome curto abreviado, para caber ao lado de uma miniatura (RF-54). As abreviações são uma
+/// lista `longo=curto|…` de cada idioma, aplicada na ordem.
+pub(super) fn brief_name(name: &str, texts: Texts) -> String {
+    let pairs = texts.brief_names().split('|').filter_map(|pair| pair.split_once('='));
+    pairs.fold(short_name(name, texts), |brief, (long, short)| brief.replace(long, short))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -235,6 +349,32 @@ mod tests {
         assert_eq!(placed.len(), distinct.len());
         let known: BTreeSet<_> = definitions().iter().map(|definition| definition.key).collect();
         assert_eq!(distinct, known);
+    }
+
+    #[test]
+    fn featured_types_should_belong_to_their_group_and_appear_once() {
+        for group in Section::ALL.into_iter().flat_map(Section::groups) {
+            let featured: Vec<_> = group.big().iter().chain(group.first()).collect();
+            assert!(group.big().len() <= 3, "{group:?}");
+            assert!(featured.iter().all(|key| types_in(*group).contains(key)), "{group:?}");
+            let distinct: BTreeSet<_> = featured.iter().collect();
+            assert_eq!(distinct.len(), featured.len(), "{group:?}");
+        }
+    }
+
+    #[test]
+    fn brief_names_should_be_short_and_tell_the_types_of_a_group_apart() {
+        use crate::i18n::Language;
+        for texts in Language::ALL.map(Texts::of) {
+            for group in Section::ALL.into_iter().flat_map(Section::groups) {
+                let types = types_in(*group);
+                let names: BTreeSet<_> =
+                    types.iter().map(|key| brief_name(texts.kind(key), texts)).collect();
+                assert_eq!(names.len(), types.len(), "{group:?}: {names:?}");
+                let long: Vec<_> = names.iter().filter(|name| name.chars().count() > 17).collect();
+                assert!(long.is_empty(), "{group:?}: {long:?}");
+            }
+        }
     }
 
     #[test]
