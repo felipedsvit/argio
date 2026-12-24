@@ -132,13 +132,16 @@ fn changes(
                 ElectricalRole::Counter { .. }
                 | ElectricalRole::Motor { .. }
                 | ElectricalRole::ResistorBank { .. } => 0,
-                ElectricalRole::Transformer { .. } => 1,
-                ElectricalRole::Brake { .. } => 0,
+                ElectricalRole::Transformer { .. }
+                | ElectricalRole::Starter { .. }
+                | ElectricalRole::Converter { .. } => 1,
+                ElectricalRole::Brake { .. } | ElectricalRole::Solenoid { .. } => 0,
                 ElectricalRole::Button { .. } => 2,
                 ElectricalRole::Contact { .. } => 3,
                 ElectricalRole::Source { .. }
                 | ElectricalRole::Mains { .. }
                 | ElectricalRole::Pole { .. }
+                | ElectricalRole::Diode { .. }
                 | ElectricalRole::Block { .. }
                 | ElectricalRole::Through { .. } => 4,
             };

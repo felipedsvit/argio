@@ -64,6 +64,10 @@ pub fn catalog() -> Vec<Kind> {
         ElectricalRole::Transformer { .. } => "transformer",
         ElectricalRole::Brake { .. } => "brake",
         ElectricalRole::Emitter { .. } => "emitter",
+        ElectricalRole::Solenoid { .. } => "solenoid",
+        ElectricalRole::Diode { .. } => "diode",
+        ElectricalRole::Starter { .. } => "starter",
+        ElectricalRole::Converter { .. } => "converter",
     };
     definitions()
         .iter()
@@ -271,7 +275,7 @@ pub fn check(document: &CheckedDocument) -> Report {
 pub struct State {
     /// Botões pressionados.
     pub pressed: Vec<String>,
-    /// Bobinas energizadas.
+    /// Bobinas, transformadores e freios energizados, e conversores e partidas com saída.
     pub energized: Vec<String>,
     /// Bobinas biestáveis ligadas, que seguem ligadas até o par de desligar ser energizado. Omitida
     /// se vazia.
@@ -349,6 +353,9 @@ impl State {
                         | ElectricalRole::Latch { .. }
                         | ElectricalRole::Transformer { .. }
                         | ElectricalRole::Brake { .. }
+                        | ElectricalRole::Solenoid { .. }
+                        | ElectricalRole::Starter { .. }
+                        | ElectricalRole::Converter { .. }
                 )
             )
         };
@@ -399,6 +406,7 @@ impl State {
                         Fault::BothWindings => "both_windings",
                         Fault::RotorOpen => "rotor_open",
                         Fault::MissingCapacitor => "missing_capacitor",
+                        Fault::WrongCurrent => "wrong_current",
                     };
                     Some((names.of(id), fault))
                 })
@@ -429,6 +437,10 @@ impl State {
                         | ElectricalRole::Brake { .. }
                         | ElectricalRole::Sounder { .. }
                         | ElectricalRole::Lamp { .. }
+                        | ElectricalRole::Solenoid { .. }
+                        | ElectricalRole::Diode { .. }
+                        | ElectricalRole::Starter { .. }
+                        | ElectricalRole::Converter { .. }
                         | ElectricalRole::Emitter { .. } => None,
                     })
                     .collect();

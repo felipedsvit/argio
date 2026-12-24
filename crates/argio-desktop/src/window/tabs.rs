@@ -369,6 +369,8 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                     Event::Opened
                     | Event::OpenFailed(..)
                     | Event::OpenCancelled
+                    | Event::Exported(..)
+                    | Event::ExportFailed(..)
                     | Event::RecoveryFailed(_)
                     | Event::PreferencesFailed(_) => {
                         self.tabs.pending.entry(id).or_default().push(event)
@@ -384,6 +386,8 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 Event::Opened
                 | Event::OpenFailed(..)
                 | Event::OpenCancelled
+                | Event::Exported(..)
+                | Event::ExportFailed(..)
                 | Event::Recoverable
                 | Event::RecoveryFailed(_)
                 | Event::PreferencesFailed(_) => {}

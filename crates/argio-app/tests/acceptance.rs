@@ -2737,3 +2737,317 @@ fn ca_86_projects_with_detectors_from_older_versions_should_stay_connected_and_s
         assert_ne!(run(&rest, &[]).unwrap(), run(&detected, &[&detector]).unwrap());
     }
 }
+
+/// O estado depois de apertar os botões dados, a partir do repouso.
+fn after(document: &CheckedDocument, buttons: &[&str]) -> Result<Session, Halt> {
+    Session::start(compile(document).unwrap())?.press(&held(buttons))
+}
+
+/// Uma fonte de alimentação ou retificador monofásico `t1`, com o botão `s1` na entrada.
+fn rectified(kind: &str, extra: &[Part<'_>], wires: &[&str]) -> CheckedDocument {
+    let mut parts = vec![("s1", PUSH, ""), ("t1", kind, "")];
+    parts.extend_from_slice(extra);
+    let mut all = vec!["g.L s1.1", "s1.2 t1.L", "t1.N g.N"];
+    all.extend_from_slice(wires);
+    mains("source.ac.lnpe", &parts, &all)
+}
+
+#[test]
+fn ca_88_supplies_should_give_direct_current_only_while_the_input_is_powered() {
+    for kind in ["supply.rectifier", "supply.psu.1ph"] {
+        let document = rectified(
+            kind,
+            &[("h1", LAMP, ""), ("m1", "motor.dc.pm", ""), ("m2", "motor.dc.pm", "")],
+            &["t1.+ h1.X1 m1.A1 m2.A2", "t1.- h1.X2 m1.A2 m2.A1"],
+        );
+        let rest = after(&document, &[]).unwrap();
+        assert_eq!(parts(&rest), "", "{kind}");
+        let on = after(&document, &["s1"]).unwrap();
+        assert_eq!(parts(&on), "h1.0 t1.0", "{kind}");
+        // O sentido vem da polaridade, como em uma fonte de corrente contínua.
+        let spins: Vec<_> = on.motors().map(|(_, motion)| motion.spin).collect();
+        assert_eq!(spins, [Spin::Right, Spin::Left], "{kind}");
+    }
+}
+
+#[test]
+fn ca_88_a_three_phase_supply_should_need_the_three_phases() {
+    let build = |lines: [&str; 3]| {
+        let input = lines.iter().zip(["L1", "L2", "L3"]);
+        let input: Vec<_> = input.map(|(from, to)| format!("g.{from} t1.{to}")).collect();
+        let mut wires: Vec<&str> = input.iter().map(String::as_str).collect();
+        wires.extend(["t1.+ h1.X1", "t1.- h1.X2"]);
+        mains("source.ac.3ln", &[("t1", "supply.psu.3ph", ""), ("h1", LAMP, "")], &wires)
+    };
+    assert_eq!(started(&build(["L1", "L2", "L3"])), "h1 t1");
+    assert_eq!(started(&build(["L3", "L1", "L2"])), "h1 t1");
+    assert_eq!(started(&build(["L1", "L2", "L2"])), "");
+    assert_eq!(started(&build(["L1", "L2", "N"])), "");
+}
+
+#[test]
+fn ca_88_the_output_should_be_isolated_and_a_short_in_it_should_halt() {
+    let lamp = ("h1", LAMP, "");
+    // Entre o positivo da fonte e o neutro da rede não há corrente.
+    let apart = rectified(
+        "supply.psu.1ph",
+        &[lamp, ("h2", LAMP, "")],
+        &["t1.+ h1.X1 h2.X1", "h1.X2 g.N", "h2.X2 t1.-"],
+    );
+    assert_eq!(parts(&after(&apart, &["s1"]).unwrap()), "h2.0 t1.0");
+    let shorted = rectified("supply.psu.1ph", &[("s2", PUSH, "")], &["t1.+ s2.1", "s2.2 t1.-"]);
+    assert_eq!(after(&shorted, &["s1", "s2"]).err(), Some(Halt::Short(ids("s2"))));
+    assert!(after(&shorted, &["s2"]).is_ok());
+    let earthed = rectified("supply.psu.1ph", &[lamp], &["t1.+ h1.X1", "h1.X2 t1.- g.PE"]);
+    assert!(matches!(after(&earthed, &["s1"]), Err(Halt::EarthShort(_))));
+}
+
+#[test]
+fn ca_88_a_motor_on_the_wrong_kind_of_current_should_not_turn() {
+    let on_direct = |kind: &str| {
+        let wires = ["t1.+ m1.U1", "t1.- m1.U2", "g.PE m1.PE"];
+        motion(&after(&rectified("supply.psu.1ph", &[("m1", kind, "")], &wires), &["s1"]).unwrap())
+    };
+    assert_eq!(on_direct("motor.ac.1ph"), broken(Fault::WrongCurrent));
+    let lamp = ("h1", LAMP, "");
+    let wires = ["t1.+ h1.X1", "t1.- h1.X2", "g.L m1.A1", "g.N m1.A2"];
+    let document = rectified("supply.psu.1ph", &[lamp, ("m1", "motor.dc.pm", "")], &wires);
+    assert_eq!(motion(&after(&document, &[]).unwrap()), broken(Fault::WrongCurrent));
+    // Um transformador alimentado com corrente contínua não tem secundário.
+    let document = rectified(
+        "supply.psu.1ph",
+        &[("t2", "supply.transformer", ""), lamp],
+        &["t1.+ t2.A1", "t1.- t2.A2", "t2.B1 h1.X1", "t2.B2 h1.X2"],
+    );
+    assert_eq!(parts(&after(&document, &["s1"]).unwrap()), "t1.0 t2.0");
+}
+
+#[test]
+fn ca_88_a_supply_should_feed_the_relays_that_command_the_mains() {
+    let document = rectified(
+        "supply.psu.1ph",
+        &[("k1", COIL, ""), ("c1", NO, "k1"), ("h1", LAMP, "")],
+        &["t1.+ k1.A1", "t1.- k1.A2", "g.L c1.1", "c1.2 h1.X1", "h1.X2 g.N"],
+    );
+    assert_eq!(parts(&after(&document, &["s1"]).unwrap()), "h1.0 k1.0 t1.0");
+    // Uma fonte e uma bateria no mesmo esquema continuam recusadas.
+    let mixed = schematic(&[SOURCE, ("t1", "supply.psu.1ph", "")], &[]);
+    let blockers = compile(&mixed).err().unwrap();
+    assert!(blockers.contains(&Blocker::MixedSupplies(ids("t1 v"))), "{blockers:?}");
+}
+
+/// Motor trifásico `m1` depois de uma partida eletrônica ou variador trifásico `q1`.
+fn driven(kind: &str, outputs: [&str; 3], extra: &[Part<'_>], wires: &[&str]) -> CheckedDocument {
+    let mut parts =
+        vec![("q1", kind, ""), ("m1", "motor.ac.3ph", ""), ("s1", PUSH, ""), ("s2", PUSH, "")];
+    parts.extend_from_slice(extra);
+    let lines = outputs.iter().zip(["U1", "V1", "W1"]);
+    let lines: Vec<_> = lines.map(|(from, to)| format!("q1.{from} m1.{to}")).collect();
+    let mut all = vec!["g.L1 q1.L1 s1.1 s2.1", "g.L2 q1.L2", "g.L3 q1.L3", "g.PE m1.PE"];
+    all.extend(lines.iter().map(String::as_str));
+    all.extend_from_slice(wires);
+    mains("source.ac.3lnpe", &parts, &all)
+}
+
+#[test]
+fn ca_89_soft_starter_should_run_the_motor_while_commanded_and_accept_a_bypass() {
+    let command = ["s1.2 q1.A1", "q1.A2 g.N"];
+    let mut wires = command.to_vec();
+    wires.push("s2.2 s1.2");
+    let document = driven("power.soft_starter", ["T1", "T2", "T3"], &[], &wires);
+    assert_eq!(motion(&after(&document, &[]).unwrap()), spin(Spin::Stopped));
+    let on = after(&document, &["s1"]).unwrap();
+    assert_eq!((motion(&on), parts(&on).as_str()), (spin(Spin::Right), "q1.0"));
+    // O contator de desvio liga cada entrada à própria saída, sem curto.
+    let bypass = [("k1", COIL, ""), ("c1", THREE_PHASE, "k1")];
+    let mut wires = command.to_vec();
+    wires.extend(["s2.2 k1.A1", "k1.A2 g.N", "g.L1 c1.1", "g.L2 c1.3", "g.L3 c1.5"]);
+    wires.extend(["c1.2 q1.T1", "c1.4 q1.T2", "c1.6 q1.T3"]);
+    let document = driven("power.soft_starter", ["T1", "T2", "T3"], &bypass, &wires);
+    for buttons in [&["s1"][..], &["s2"], &["s1", "s2"]] {
+        assert_eq!(motion(&after(&document, buttons).unwrap()), spin(Spin::Right), "{buttons:?}");
+    }
+}
+
+#[test]
+fn ca_89_ac_drive_should_turn_the_way_it_is_told() {
+    let commands = ["s1.2 q1.FWD", "s2.2 q1.REV", "q1.COM g.N"];
+    let document = driven("power.drive.ac.iii", ["U", "V", "W"], &[], &commands);
+    let cases: [(&[&str], Spin, &str); 4] = [
+        (&[], Spin::Stopped, ""),
+        (&["s1"], Spin::Right, "q1.0"),
+        (&["s2"], Spin::Left, "q1.0"),
+        (&["s1", "s2"], Spin::Stopped, ""),
+    ];
+    for (buttons, expected, active) in cases {
+        let session = after(&document, buttons).unwrap();
+        assert_eq!(motion(&session), spin(expected), "{buttons:?}");
+        assert_eq!(parts(&session), active, "{buttons:?}");
+    }
+    // Trocar dois fios do motor também inverte.
+    let swapped = driven("power.drive.ac.iii", ["V", "U", "W"], &[], &commands);
+    assert_eq!(motion(&after(&swapped, &["s1"]).unwrap()), spin(Spin::Left));
+    // O outro sentido pode ficar sem fio. A entrada monofásica dá as mesmas três fases.
+    let single = mains(
+        "source.ac.lnpe",
+        &[("q1", "power.drive.ac.ii", ""), ("m1", "motor.ac.3ph", ""), ("s1", PUSH, "")],
+        &[
+            "g.L q1.L s1.1",
+            "g.N q1.N q1.COM",
+            "s1.2 q1.FWD",
+            "q1.U m1.U1",
+            "q1.V m1.V1",
+            "q1.W m1.W1",
+            "g.PE m1.PE",
+        ],
+    );
+    assert_eq!(motion(&after(&single, &["s1"]).unwrap()), spin(Spin::Right));
+}
+
+#[test]
+fn ca_89_a_drive_output_tied_to_the_mains_should_halt() {
+    let commands = ["s1.2 q1.FWD", "q1.COM g.N", "s2.2 q1.U"];
+    let document = driven("power.drive.ac.iii", ["U", "V", "W"], &[], &commands);
+    assert_eq!(after(&document, &["s1", "s2"]).err(), Some(Halt::Short(ids("s2"))));
+}
+
+#[test]
+fn ca_89_dc_drive_should_reverse_the_polarity() {
+    for (kind, source, input) in [
+        ("power.drive.dc.ii", "source.ac.ln", &["g.L q1.L s1.1 s2.1", "g.N q1.N q1.COM"][..]),
+        (
+            "power.drive.dc.iii",
+            "source.ac.3ln",
+            &["g.L1 q1.L1 s1.1 s2.1", "g.L2 q1.L2", "g.L3 q1.L3", "g.N q1.COM"],
+        ),
+    ] {
+        let mut wires = input.to_vec();
+        wires.extend(["s1.2 q1.FWD", "s2.2 q1.REV", "q1.A1 m1.A1", "q1.A2 m1.A2"]);
+        let parts =
+            [("q1", kind, ""), ("m1", "motor.dc.pm", ""), ("s1", PUSH, ""), ("s2", PUSH, "")];
+        let document = mains(source, &parts, &wires);
+        let turning = |buttons: &[&str]| motion(&after(&document, buttons).unwrap()).spin;
+        assert_eq!(turning(&[]), Spin::Stopped, "{kind}");
+        assert_eq!(turning(&["s1"]), Spin::Right, "{kind}");
+        assert_eq!(turning(&["s2"]), Spin::Left, "{kind}");
+        assert_eq!(turning(&["s1", "s2"]), Spin::Stopped, "{kind}");
+    }
+}
+
+/// Um variador que desliga o próprio comando não estabiliza, e isso encerra em vez de travar.
+#[test]
+fn ca_89_a_drive_that_cuts_its_own_command_should_be_reported_as_oscillation() {
+    let document = mains(
+        "source.ac.ln",
+        &[("q1", "power.drive.dc.ii", ""), ("k1", COIL, ""), ("c1", NC, "k1")],
+        &["g.L q1.L c1.1", "g.N q1.N q1.COM", "c1.2 q1.FWD", "q1.A1 k1.A1", "q1.A2 k1.A2"],
+    );
+    assert!(matches!(start_halt(&document), Some(Halt::Oscillation(_))));
+}
+
+/// Lâmpadas `h1` e `h2`, botões `s1` e `s2` e diodos, em corrente contínua.
+fn with_diodes(diodes: &[&str], wires: &[&str]) -> CheckedDocument {
+    let mut parts = vec![SOURCE, ("s1", PUSH, ""), ("s2", PUSH, "")];
+    parts.extend([("h1", LAMP, ""), ("h2", LAMP, "")]);
+    parts.extend(diodes.iter().map(|id| (*id, "power.diode", "")));
+    let mut all = vec!["v.+ s1.1 s2.1"];
+    all.extend_from_slice(wires);
+    schematic(&parts, &all)
+}
+
+#[test]
+fn ca_90_diode_should_conduct_only_from_the_anode_to_the_cathode() {
+    // Um diodo a favor e outro contra, cada um antes da sua lâmpada, e depois no negativo delas.
+    for wires in [
+        ["s1.2 d1.A d2.K", "s2.2 s1.2", "d1.K h1.X1", "d2.A h2.X1", "h1.X2 h2.X2 v.-"],
+        ["s1.2 h1.X1 h2.X1", "s2.2 s1.2", "h1.X2 d1.A", "h2.X2 d2.K", "d1.K d2.A v.-"],
+    ] {
+        let document = with_diodes(&["d1", "d2"], &wires);
+        assert_eq!(parts(&after(&document, &[]).unwrap()), "", "{wires:?}");
+        assert_eq!(parts(&after(&document, &["s1"]).unwrap()), "h1.0", "{wires:?}");
+    }
+}
+
+#[test]
+fn ca_90_diodes_should_keep_two_commands_apart() {
+    // S1 acende as duas lâmpadas, e S2, só H2: o diodo não deixa a corrente voltar.
+    let document = with_diodes(&["d1"], &["s1.2 h1.X1 d1.A", "d1.K s2.2 h2.X1", "h1.X2 h2.X2 v.-"]);
+    assert_eq!(parts(&after(&document, &["s1"]).unwrap()), "h1.0 h2.0");
+    assert_eq!(parts(&after(&document, &["s2"]).unwrap()), "h2.0");
+    assert_eq!(parts(&after(&document, &["s1", "s2"]).unwrap()), "h1.0 h2.0");
+}
+
+#[test]
+fn ca_90_a_diode_across_a_coil_should_be_harmless_and_the_other_way_around_a_short() {
+    let build = |ends: [&str; 2]| {
+        let (up, down) =
+            (format!("s1.2 h1.X1 h2.X1 {}", ends[0]), format!("h1.X2 h2.X2 {} v.-", ends[1]));
+        with_diodes(&["d1"], &[&up, &down, "s2.2 s1.2"])
+    };
+    let flyback = build(["d1.K", "d1.A"]);
+    assert_eq!(parts(&after(&flyback, &["s1"]).unwrap()), "h1.0 h2.0");
+    let reversed = build(["d1.A", "d1.K"]);
+    let found = after(&reversed, &["s1"]).err();
+    // S2 está em paralelo com S1, mas aberto.
+    assert_eq!(found, Some(Halt::Short(ids("d1 s1"))));
+}
+
+#[test]
+fn ca_90_loads_in_series_through_a_diode_should_halt_only_when_it_conducts() {
+    let build = |ends: [&str; 2]| {
+        let (one, other) = (format!("h1.X2 {}", ends[0]), format!("{} h2.X1", ends[1]));
+        with_diodes(&["d1"], &["s1.2 s2.2 h1.X1", &one, &other, "h2.X2 v.-"])
+    };
+    assert_eq!(after(&build(["d1.A", "d1.K"]), &["s1"]).err(), Some(Halt::Series(ids("h1 h2"))));
+    assert_eq!(parts(&after(&build(["d1.K", "d1.A"]), &["s1"]).unwrap()), "");
+}
+
+#[test]
+fn ca_90_two_supplies_should_share_a_load_through_diodes() {
+    let document = mains(
+        "source.ac.ln",
+        &[
+            ("t1", "supply.psu.1ph", ""),
+            ("t2", "supply.psu.1ph", ""),
+            ("s1", PUSH, ""),
+            ("s2", PUSH, ""),
+            ("d1", "power.diode", ""),
+            ("d2", "power.diode", ""),
+            ("d3", "power.diode", ""),
+            ("d4", "power.diode", ""),
+            ("h1", LAMP, ""),
+        ],
+        &[
+            "g.L s1.1 s2.1",
+            "s1.2 t1.L",
+            "s2.2 t2.L",
+            "g.N t1.N t2.N",
+            "t1.+ d1.A",
+            "t2.+ d2.A",
+            "d1.K d2.K h1.X1",
+            "h1.X2 d3.A d4.A",
+            "d3.K t1.-",
+            "d4.K t2.-",
+        ],
+    );
+    for (buttons, active) in [
+        (&["s1"][..], "h1.0 t1.0"),
+        (&["s2"], "h1.0 t2.0"),
+        (&["s1", "s2"], "h1.0 t1.0 t2.0"),
+        (&[], ""),
+    ] {
+        assert_eq!(parts(&after(&document, buttons).unwrap()), active, "{buttons:?}");
+    }
+}
+
+#[test]
+fn ca_90_a_diode_without_direct_current_should_warn_and_a_solenoid_should_be_a_load() {
+    let document = mains(
+        "source.ac.ln",
+        &[("d1", "power.diode", ""), ("h1", LAMP, ""), ("y1", "coil.solenoid", "")],
+        &["g.L d1.A y1.A1", "d1.K h1.X1", "h1.X2 y1.A2 g.N"],
+    );
+    let warnings = compile(&document).unwrap().warnings().to_vec();
+    assert_eq!(warnings, vec![Warning::DiodeWithoutDirect(cid("d1"))]);
+    assert_eq!(started(&document), "y1");
+}

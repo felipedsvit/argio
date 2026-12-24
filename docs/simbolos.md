@@ -1,13 +1,13 @@
 # Símbolos: biblioteca visual e catálogo
 
-A biblioteca visual (181 símbolos, em `testes/symbols`, fora deste repositório) é a referência do desenho. O catálogo (`argio-catalog`, 167 tipos) é a referência dos terminais e do comportamento. Os desenhos ficam em `crates/argio-desktop/src/symbol/` ([ADR-033](ADR.md#adr-033--desenho-dos-símbolos-e-terminais-dos-detectores)).
+A biblioteca visual (181 símbolos, em `testes/symbols`, fora deste repositório) é a referência do desenho. O catálogo (`argio-catalog`, 177 tipos) é a referência dos terminais e do comportamento. Os desenhos ficam em `crates/argio-desktop/src/symbol/` ([ADR-033](ADR.md#adr-033--desenho-dos-símbolos-e-terminais-dos-detectores)).
 
 ## Regras de alinhamento
 
 - Coordenadas em unidades de grade, com `y` para baixo e origem no centro do símbolo.
 - Terminais de cima em `y = −2` e de baixo em `y = 2`. Cada polo ocupa uma coluna, a 2 unidades da vizinha: um polo em `0`, dois em `±1`, três em `−2, 0, 2` e quatro em `−3, −1, 1, 3`. Os conjuntos de cinco condutores usam colunas a 1 unidade.
 - O detector de três fios tem `BN` (+) em `(0, −2)`, `BU` (−) em `(0, 2)` e a saída `BK` em `(2, 0)`. O de quatro fios tem `BK` em `(2, −1)` e `WH` em `(2, 1)`.
-- Todo terminal tem um traço que acaba nele, em qualquer estado. O teste `every_lead_should_end_on_a_terminal` confere os 167 tipos.
+- Todo terminal tem um traço que acaba nele, em qualquer estado. O teste `every_lead_should_end_on_a_terminal` confere os 177 tipos.
 - As letras do desenho são nomes de terminais e siglas da norma, ficam de pé em qualquer rotação e não se traduzem.
 
 ## Correspondência
@@ -226,12 +226,29 @@ A biblioteca visual (181 símbolos, em `testes/symbols`, fora deste repositório
 | `connector.in.5` | — |
 | `connector.out.5` | — |
 
+### Conversores, diodo e eletroválvula
+
+A entrada fica em cima, a saída embaixo e o comando à direita, a 3 unidades do centro (a 2 no variador CC monofásico), em `y = −1, 0, 1`. A partida eletrônica tem `A1` em `(3, −1)` e `A2` em `(3, 1)`.
+
+| Tipo do catálogo | Símbolo da biblioteca visual |
+| --- | --- |
+| `power.diode` | `Diode` |
+| `supply.rectifier` | `Rectifier` |
+| `supply.psu.1ph` | `PowerSupply` |
+| `supply.psu.3ph` | `PowerSupplyThreePhase` |
+| `coil.solenoid` | `SolenoidCoil` |
+| `power.soft_starter` | `SoftStarter` |
+| `power.drive.ac.ii` | `DriveSinglePhase` |
+| `power.drive.ac.iii` | `DriveThreePhase` |
+| `power.drive.dc.ii` | — |
+| `power.drive.dc.iii` | — |
+
 ## Só na biblioteca visual
 
-Os 41 símbolos abaixo não têm tipo no catálogo.
+Os 33 símbolos abaixo não têm tipo no catálogo.
 
-- **Tipos que o motor ainda não tem** (21) — `Diode`, `Rectifier`, `PowerSupply`, `PowerSupplyThreePhase`, `TransformerThreePhase`, `SolenoidCoil`, `Relay`, `SoftStarter`, `DriveSinglePhase`, `DriveThreePhase`, `RectifierBlock`, `RectifierBlockTwoThree`, `RectifierBlockThreeTwo`, `RectifierBlockThree`, `ControllerAc`, `ControllerDc`, `FlashingLamp`, `Bell`, `Horn`, `Selector2Positions`, `Selector3Positions`.
+- **Tipos que o motor ainda não tem** (13) — `TransformerThreePhase`, `Relay`, `RectifierBlock`, `RectifierBlockTwoThree`, `RectifierBlockThreeTwo`, `RectifierBlockThree`, `ControllerAc`, `ControllerDc`, `FlashingLamp`, `Bell`, `Horn`, `Selector2Positions`, `Selector3Positions`.
 - **Variações de desenho de um tipo que já existe** (12) — `FuseStriker`, `FuseTripolarStriker`, `LimitSwitchLever`, `ThermalContactNO`, `ThermalContact`, `ThermalContactNONC`, `ThermalContactChangeover`, `PhotoelectricBarrier`, `TerminalTwo`, `TerminalThree`, `TerminalFour`, `Connector`.
 - **Fios, que são desenhados pelo editor e não são componentes** (8) — `PhaseWire`, `NeutralWire`, `ProtectiveWire`, `ThreeWires`, `Junction`, `Crossing`, `Branch`, `ProtectiveEarth`.
 
-No sentido contrário, 47 tipos do catálogo não têm símbolo próprio na biblioteca visual.
+No sentido contrário, 49 tipos do catálogo não têm símbolo próprio na biblioteca visual.

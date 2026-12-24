@@ -13,6 +13,7 @@ pub enum Icon {
     Open,
     Save,
     SaveAs,
+    Print,
     Undo,
     Redo,
     Search,
@@ -157,6 +158,13 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
             block(12.5, 9.0, 14.5, 12.5);
             thick(&[(8.0, 11.0), (13.5, 4.0)], 3.0);
             fill(&[(6.6, 12.8), (7.0, 10.2), (9.2, 12.0)]);
+        }
+        Icon::Print => {
+            block(4.5, 1.5, 11.5, 5.0);
+            block(1.0, 5.5, 15.0, 9.0);
+            block(1.0, 9.0, 3.5, 12.0);
+            block(12.5, 9.0, 15.0, 12.0);
+            block(4.5, 10.0, 11.5, 14.5);
         }
         Icon::Undo => {
             path(&[(3.0, 6.0), (10.0, 6.0), (13.0, 9.0), (10.0, 12.0), (6.0, 12.0)]);

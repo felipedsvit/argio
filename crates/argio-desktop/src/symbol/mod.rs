@@ -8,6 +8,7 @@ mod blocks;
 mod bounds;
 mod coils;
 mod contacts;
+mod converters;
 mod detectors;
 mod dimensions;
 mod indicators;
@@ -30,12 +31,13 @@ pub use state::{Ink, RenderMode, State};
 use crate::view::{View, vec};
 use actuators::{head, manual};
 use argio_app::model::{
-    Actuator, BATTERY, Component, ContactState, Definition, ElectricalRole, SIREN, ThroughSymbol,
-    find,
+    Actuator, BATTERY, Component, ContactState, Definition, ElectricalRole, RECTIFIER, SIREN,
+    ThroughSymbol, find,
 };
 use blocks::{block, socket, through};
 use coils::{coil, counter, latch};
 use contacts::{common, contactor_mark, contacts};
+use converters::{Face, converter, diode, solenoid};
 use eframe::egui::{Color32, Painter};
 use indicators::{buzzer, lamp, siren};
 use loads::{brake, emitter, resistor};
@@ -120,6 +122,19 @@ fn shape(pen: &Pen<'_>, definition: &Definition, state: State, active: Color32) 
         ElectricalRole::Resistor { .. } => resistor(pen, state.active, active),
         ElectricalRole::Brake { .. } => brake(pen, state.active, active),
         ElectricalRole::Emitter { .. } => emitter(pen, state.active, active),
+        ElectricalRole::Solenoid { .. } => solenoid(pen, state.active, active),
+        ElectricalRole::Diode { .. } => diode(pen),
+        ElectricalRole::Starter { pins, .. } => {
+            converter(pen, pins, None, Face::Starter, (state.active, active));
+        }
+        ElectricalRole::Converter { pins, output, commanded, .. } => {
+            let face = match (commanded, definition.key) {
+                (true, _) => Face::Drive,
+                (false, RECTIFIER) => Face::Rectifier,
+                (false, _) => Face::Supply,
+            };
+            converter(pen, pins, Some(output), face, (state.active, active));
+        }
     }
 }
 

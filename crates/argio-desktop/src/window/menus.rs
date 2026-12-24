@@ -4,7 +4,7 @@ use super::families::Group;
 use super::reader::entitle;
 use super::widgets::item;
 use super::{
-    Dialog, NEW, Next, OPEN, REDO, SAVE, SAVE_AS, START, STOP, UNDO, Window, keys, picked,
+    Dialog, NEW, Next, OPEN, PRINT, REDO, SAVE, SAVE_AS, START, STOP, UNDO, Window, keys, picked,
     shortcut, updates,
 };
 use crate::canvas::Tool;
@@ -80,6 +80,14 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         }
         if item(ui, open, texts.save_as(), Some(SAVE_AS)) {
             self.save_as();
+        }
+        ui.separator();
+        let drawn = self.has_drawing();
+        if item(ui, drawn, texts.export_pdf(), None) {
+            self.export();
+        }
+        if item(ui, drawn, texts.print(), Some(PRINT)) {
+            self.print();
         }
         ui.separator();
         if item(ui, true, texts.quit(), None) {

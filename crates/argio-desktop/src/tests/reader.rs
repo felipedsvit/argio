@@ -423,6 +423,23 @@ fn ca_71_ca_72_dc_motors_and_brake_should_be_spoken() {
     assert_eq!(heard.matches("Y1 liberado").count(), 1, "{heard}");
 }
 
+/// O leitor de tela diz o que está ligado e o sentido que o variador dá ao motor (CA-88 a CA-90).
+#[test]
+fn ca_88_ca_89_ca_90_converters_should_be_spoken() {
+    let mut screen = Screen::converters();
+    let texts = screen.harness.state().texts();
+    let named = |label: &str, kind: &str| format!("{label}, {}", texts.kind(kind));
+    screen.press("Simular");
+    assert!(about(&screen, &named("T1", "supply.psu.1ph")).starts_with("ligado"));
+    assert!(about(&screen, &named("Y1", "coil.solenoid")).starts_with("ligada"));
+    assert!(!about(&screen, &named("Q1", "power.soft_starter")).starts_with("ligado"));
+    screen.request("S1, Botão NA", Action::Click);
+    let heard = screen.listen().join(" | ");
+    for said in ["M1 gira à direita", "M2 gira à esquerda", "M3 gira à direita", "Q1 ligado"] {
+        assert_eq!(heard.matches(said).count(), 1, "{said}: {heard}");
+    }
+}
+
 /// O leitor de tela diz a posição dos motores de passo (CA-76 e CA-77).
 #[test]
 fn ca_76_ca_77_stepper_positions_should_be_spoken() {

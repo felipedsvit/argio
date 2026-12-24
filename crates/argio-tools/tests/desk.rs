@@ -725,6 +725,60 @@ fn ca_69_ca_70_transformer_and_resistor_bank_should_be_reported_by_the_tools() {
 }
 
 #[test]
+fn ca_88_ca_89_ca_90_converters_should_be_reported_by_the_tools() {
+    let folder = Folder::new();
+    let mut desk = folder.desk(true);
+    edit(
+        &mut desk,
+        json!([
+            insert("source.ac.3lnpe", "G1"),
+            insert("button.momentary.no", "S1"),
+            insert("supply.rectifier", "T1"),
+            insert("coil.solenoid", "Y1"),
+            insert("power.soft_starter", "Q1"),
+            insert("motor.ac.3ph", "M1"),
+            insert("motor.dc.pm", "M2"),
+            connect("G1.L1", "T1.L"),
+            connect("G1.N", "T1.N"),
+            connect("T1.+", "Y1.A1"),
+            connect("T1.-", "Y1.A2"),
+            connect("G1.L1", "S1.1"),
+            connect("S1.2", "Q1.A1"),
+            connect("Q1.A2", "G1.N"),
+            connect("G1.L1", "Q1.L1"),
+            connect("G1.L2", "Q1.L2"),
+            connect("G1.L3", "Q1.L3"),
+            connect("Q1.T1", "M1.U1"),
+            connect("Q1.T2", "M1.V1"),
+            connect("Q1.T3", "M1.W1"),
+            connect("G1.PE", "M1.PE"),
+            connect("G1.L2", "M2.A1"),
+            connect("G1.N", "M2.A2"),
+        ]),
+    );
+    let result = call(&mut desk, "simulate", json!({ "events": [["S1"]] }));
+    let (rest, on) = (&result["states"][0], &result["states"][1]);
+    assert_eq!(rest["energized"], json!(["T1", "Y1"]), "{result}");
+    assert_eq!(rest["faults"], json!({ "M2": "wrong_current" }), "{result}");
+    assert_eq!(on["energized"], json!(["Q1", "T1", "Y1"]), "{result}");
+    assert_eq!(on["running"]["M1"]["turning"], "right", "{result}");
+    assert_eq!(on["closed"], json!(["Q1.L1-T1", "Q1.L2-T2", "Q1.L3-T3", "S1"]), "{result}");
+    assert_eq!(result["warnings"][0]["code"], "motor_fault", "{result}");
+    let drawn = call(&mut desk, "catalog", json!({}));
+    let kinds = drawn["types"].as_array().unwrap();
+    let role = |key: &str| kinds.iter().find(|kind| kind["type"] == key).unwrap()["role"].clone();
+    for (key, expected) in [
+        ("supply.rectifier", "converter"),
+        ("power.drive.dc.iii", "converter"),
+        ("power.soft_starter", "starter"),
+        ("coil.solenoid", "solenoid"),
+        ("power.diode", "diode"),
+    ] {
+        assert_eq!(role(key), expected);
+    }
+}
+
+#[test]
 fn ca_71_ca_72_dc_motors_and_brake_should_be_reported_by_the_tools() {
     let folder = Folder::new();
     let mut desk = folder.desk(true);

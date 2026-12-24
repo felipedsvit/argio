@@ -144,7 +144,7 @@ fn points(document: &Document) -> impl Iterator<Item = Pos2> {
     components.chain(junctions).chain(bends).map(|at| vec((at.x(), at.y())).to_pos2())
 }
 
-fn bounds(document: &Document) -> Option<Rect> {
+pub fn bounds(document: &Document) -> Option<Rect> {
     let mut all = points(document);
     let first = all.next()?;
     Some(all.fold(Rect::from_min_max(first, first), |mut bounds, at| {

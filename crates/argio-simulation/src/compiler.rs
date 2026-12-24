@@ -1,7 +1,8 @@
 use crate::network::Nets;
 use crate::{Blocker, Warning};
 use argio_catalog::{
-    CheckedDocument, ContactState, EARTH, ElectricalRole, MotorKind, Polarity, Timing,
+    CheckedDocument, ContactState, DRIVE_COMMANDS, EARTH, ElectricalRole, MotorKind, Output,
+    Polarity, Timing,
 };
 use argio_domain::{ComponentId, Document, Endpoint, JunctionId, Label};
 use std::collections::{BTreeMap, BTreeSet};
@@ -52,6 +53,10 @@ pub(crate) enum Effect {
     Clear(usize),
     /// Motor monofásico: só gira, e quem diz como é [`Motor`].
     Spin,
+    /// Entrada de um conversor: consome, e quem aparece é a saída.
+    Input,
+    /// Comando de um variador, em [`Circuit::coils`].
+    Command(usize),
     /// Elemento de um banco de resistores: pode conduzir pelo ponto comum de uma estrela.
     Bank,
 }
@@ -89,12 +94,46 @@ pub(crate) struct Conductor {
     pub(crate) net: u32,
     /// Se é o condutor de proteção (PE), que nunca alimenta uma carga.
     pub(crate) earth: bool,
-    /// A carga que precisa estar alimentada para o condutor existir: o primário de um
-    /// transformador, no caso do secundário.
-    pub(crate) gate: Option<usize>,
+    /// O sinal, em corrente contínua. `None` em corrente alternada.
+    pub(crate) polarity: Option<Polarity>,
+    /// O que precisa ocorrer para o condutor existir, no secundário de um transformador e na saída
+    /// de um conversor.
+    pub(crate) gate: Option<Gate>,
     /// A alimentação a que pertence: zero para a fonte, e uma por secundário. Uma carga só é
     /// alimentada entre condutores do mesmo sistema.
     pub(crate) system: usize,
+}
+
+/// O que liga os condutores que não são da fonte.
+#[derive(Clone, Copy)]
+pub(crate) struct Gate {
+    pub(crate) feed: Feed,
+    /// As bobinas de comando de um variador: a que precisa estar ligada e a que precisa estar
+    /// desligada.
+    pub(crate) command: Option<(usize, usize)>,
+}
+
+/// A entrada que alimenta um transformador ou conversor, sempre em corrente alternada.
+#[derive(Clone, Copy)]
+pub(crate) enum Feed {
+    /// A carga entre dois condutores.
+    Load(usize),
+    /// As redes das três fases, que precisam ser distintas.
+    Phases([u32; 3]),
+}
+
+/// Um conversor e os seus condutores.
+pub(crate) struct Converter {
+    pub(crate) id: ComponentId,
+    /// A alimentação que ele cria, como em [`Conductor::system`].
+    pub(crate) system: usize,
+}
+
+/// Um diodo, do anodo para o catodo.
+pub(crate) struct Diode {
+    pub(crate) id: ComponentId,
+    pub(crate) anode: u32,
+    pub(crate) cathode: u32,
 }
 
 /// Circuito executável, independente do documento de origem.
@@ -104,7 +143,8 @@ pub struct Circuit {
     pub(crate) conductors: Vec<Conductor>,
     pub(crate) switches: Vec<Switch>,
     pub(crate) loads: Vec<Load>,
-    /// Bobinas de relé e biestáveis, em ordem de identificador.
+    /// Bobinas de relé e biestáveis, em ordem de identificador, e depois os comandos das partidas
+    /// eletrônicas e dos variadores.
     pub(crate) coils: Vec<ComponentId>,
     /// Se cada bobina de [`Circuit::coils`] é biestável, e por isso guarda o estado.
     pub(crate) latching: Vec<bool>,
@@ -112,6 +152,8 @@ pub struct Circuit {
     /// Os motores, em ordem de identificador.
     pub(crate) motors: Vec<Motor>,
     pub(crate) timers: Vec<Timer>,
+    pub(crate) converters: Vec<Converter>,
+    pub(crate) diodes: Vec<Diode>,
     warnings: Vec<Warning>,
 }
 
@@ -142,7 +184,7 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
         .enumerate()
         .map(|(i, (id, ..))| (id, i))
         .collect();
-    let latching: Vec<bool> = document
+    let mut latching: Vec<bool> = document
         .roles()
         .filter(|(.., role)| {
             matches!(role, ElectricalRole::Coil { .. } | ElectricalRole::Latch { .. })
@@ -157,7 +199,9 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
     let (mut positive, mut negative, mut switches, mut loads) = (None, None, vec![], vec![]);
     let mut timers = vec![];
     let mut motors = vec![];
-    let mut secondaries: Vec<(usize, [(&'static str, u32); 2])> = vec![];
+    let mut commands: Vec<ComponentId> = vec![];
+    let mut derived: Vec<Conductor> = vec![];
+    let (mut converters, mut diodes, mut systems) = (vec![], vec![], 1usize..);
     let mut mains: BTreeMap<&'static str, u32> = BTreeMap::new();
     for (id, component, role) in document.roles() {
         let mut ends = role.terminals().map(|t| net_of[&(id, t)]);
@@ -281,6 +325,7 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
             ElectricalRole::Lamp { .. }
             | ElectricalRole::Sounder { .. }
             | ElectricalRole::Brake { .. }
+            | ElectricalRole::Solenoid { .. }
             | ElectricalRole::Emitter { .. } => {
                 loads.push(Load { id: id.clone(), nets: (a, b), effect: Effect::Lamp, part: 0 });
             }
@@ -290,8 +335,63 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
             ElectricalRole::Transformer { .. } => {
                 // O primário é uma carga, e o secundário só existe enquanto ela estiver alimentada.
                 loads.push(Load { id: id.clone(), nets: (a, b), effect: Effect::Lamp, part: 0 });
+                let gate = Some(Gate { feed: Feed::Load(loads.len() - 1), command: None });
+                let system = systems.next().unwrap_or_default();
+                derived.extend(["B1", "B2"].map(|name| Conductor {
+                    name,
+                    net: net_of[&(id, name)],
+                    earth: false,
+                    polarity: None,
+                    gate,
+                    system,
+                }));
+            }
+            ElectricalRole::Diode { .. } => {
+                diodes.push(Diode { id: id.clone(), anode: a, cathode: b });
+            }
+            ElectricalRole::Starter { run, .. } => {
+                let coil = coils.len() + commands.len();
+                commands.push(id.clone());
+                let effect = Effect::Relay(coil);
+                loads.push(Load { id: id.clone(), nets: pair(run), effect, part: 0 });
+                paths(&mut switches, (id, role), &net_of, Driver::Coil(coil));
+            }
+            ElectricalRole::Converter { input, output, commanded, .. } => {
                 let at = |name| net_of[&(id, name)];
-                secondaries.push((loads.len() - 1, [("B1", at("B1")), ("B2", at("B2"))]));
+                let feed = if let [one, two, three] = *input {
+                    Feed::Phases([at(one), at(two), at(three)])
+                } else {
+                    loads.push(Load {
+                        id: id.clone(),
+                        nets: (a, b),
+                        effect: Effect::Input,
+                        part: 0,
+                    });
+                    Feed::Load(loads.len() - 1)
+                };
+                let system = systems.next().unwrap_or_default();
+                converters.push(Converter { id: id.clone(), system });
+                if commanded {
+                    let first = coils.len() + commands.len();
+                    let [forward, reverse, common] = DRIVE_COMMANDS;
+                    for (index, name) in [forward, reverse].into_iter().enumerate() {
+                        commands.push(id.clone());
+                        let effect = Effect::Command(first + index);
+                        let nets = pair([name, common]);
+                        loads.push(Load { id: id.clone(), nets, effect, part: index + 1 });
+                    }
+                    let gate = |on, off| Gate { feed, command: Some((first + on, first + off)) };
+                    derived.extend(outputs(output, system, gate(0, 1), false, at));
+                    derived.extend(outputs(output, system, gate(1, 0), true, at));
+                } else {
+                    derived.extend(outputs(
+                        output,
+                        system,
+                        Gate { feed, command: None },
+                        false,
+                        at,
+                    ));
+                }
             }
             ElectricalRole::ResistorBank { elements, .. } => {
                 for (part, element) in elements.iter().enumerate() {
@@ -309,8 +409,15 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
         let Some((positive, negative)) = positive.zip(negative) else {
             return Err(vec![Blocker::MissingSource]);
         };
-        [("+", positive), ("-", negative)]
-            .map(|(name, net)| Conductor { name, net, earth: false, gate: None, system: 0 })
+        [("+", positive, Polarity::Positive), ("-", negative, Polarity::Negative)]
+            .map(|(name, net, polarity)| Conductor {
+                name,
+                net,
+                earth: false,
+                polarity: Some(polarity),
+                gate: None,
+                system: 0,
+            })
             .to_vec()
     } else {
         mains
@@ -319,19 +426,15 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
                 name,
                 net,
                 earth: name == EARTH,
+                polarity: None,
                 gate: None,
                 system: 0,
             })
             .collect()
     };
     let mut conductors = conductors;
-    for (system, (gate, ends)) in secondaries.iter().enumerate() {
-        for (name, net) in *ends {
-            let found =
-                Conductor { name, net, earth: false, gate: Some(*gate), system: system + 1 };
-            conductors.push(found);
-        }
-    }
+    conductors.extend(derived);
+    latching.resize(coils.len() + commands.len(), false);
     let mut warnings = warnings(document.document());
     let earthed: BTreeSet<&ComponentId> = loads
         .iter()
@@ -343,18 +446,55 @@ pub fn compile(document: &CheckedDocument) -> Result<Circuit, Vec<Blocker>> {
         .map(|load| &load.id)
         .collect();
     warnings.extend(earthed.into_iter().map(|id| Warning::EarthLoad(id.clone())));
+    if conductors.iter().all(|conductor| conductor.polarity.is_none()) {
+        warnings.extend(diodes.iter().map(|diode| Warning::DiodeWithoutDirect(diode.id.clone())));
+    }
     Ok(Circuit {
         nets,
         conductors,
         switches,
         loads,
-        coils: coils.into_keys().cloned().collect(),
+        coils: coils.into_keys().cloned().chain(commands).collect(),
         latching,
         counters,
         motors,
         timers,
+        converters,
+        diodes,
         warnings,
     })
+}
+
+/// Os condutores da saída de um conversor. No sentido contrário, a corrente contínua troca de sinal
+/// e as três fases trocam as duas primeiras de lugar.
+fn outputs(
+    output: Output,
+    system: usize,
+    gate: Gate,
+    reversed: bool,
+    at: impl Fn(&'static str) -> u32,
+) -> Vec<Conductor> {
+    let one = |name, net, polarity| Conductor {
+        name,
+        net,
+        earth: false,
+        polarity,
+        gate: Some(gate),
+        system,
+    };
+    match output {
+        Output::Direct([positive, negative]) => {
+            let ends = if reversed { [negative, positive] } else { [positive, negative] };
+            vec![
+                one(ends[0], at(ends[0]), Some(Polarity::Positive)),
+                one(ends[1], at(ends[1]), Some(Polarity::Negative)),
+            ]
+        }
+        Output::Three([u, v, w]) => {
+            let ends = if reversed { [v, u, w] } else { [u, v, w] };
+            ends.map(|name| one(name, at(name), None)).to_vec()
+        }
+    }
 }
 
 /// Um interruptor por caminho do componente, todos com o mesmo acionamento.
@@ -378,6 +518,7 @@ fn blockers(document: &CheckedDocument) -> Vec<Blocker> {
     let (mut alternating, mut live) = (Vec::new(), BTreeSet::new());
     // Motores de corrente contínua, que não se misturam com a corrente alternada.
     let mut direct: Vec<ComponentId> = Vec::new();
+    let mut rectified = false;
     let supplies: Vec<_> = document
         .roles()
         .filter(|(id, _, role)| match role {
@@ -393,7 +534,14 @@ fn blockers(document: &CheckedDocument) -> Vec<Blocker> {
                 direct.push((*id).clone());
                 false
             }
-            ElectricalRole::Motor { .. } | ElectricalRole::Transformer { .. } => {
+            ElectricalRole::Converter { output, .. } => {
+                alternating.push((*id).clone());
+                rectified |= matches!(output, Output::Direct(_));
+                false
+            }
+            ElectricalRole::Motor { .. }
+            | ElectricalRole::Transformer { .. }
+            | ElectricalRole::Starter { .. } => {
                 alternating.push((*id).clone());
                 false
             }
@@ -414,10 +562,16 @@ fn blockers(document: &CheckedDocument) -> Vec<Blocker> {
             | ElectricalRole::Lamp { .. }
             | ElectricalRole::Sounder { .. }
             | ElectricalRole::Resistor { .. }
+            | ElectricalRole::Solenoid { .. }
+            | ElectricalRole::Diode { .. }
             | ElectricalRole::Emitter { .. } => false,
         })
         .map(|(id, ..)| id.clone())
         .collect();
+    // A saída de um retificador ou de uma fonte alimenta motores de corrente contínua.
+    if rectified {
+        direct.clear();
+    }
     if !alternating.is_empty() {
         if supplies.is_empty() && direct.is_empty() {
             if live.len() < 2 {

@@ -344,6 +344,7 @@ fn is_load(role: ElectricalRole) -> bool {
             | ElectricalRole::Sounder { .. }
             | ElectricalRole::Resistor { .. }
             | ElectricalRole::Brake { .. }
+            | ElectricalRole::Solenoid { .. }
             | ElectricalRole::Emitter { .. }
     )
 }
@@ -353,8 +354,10 @@ fn precedence(role: ElectricalRole) -> u8 {
     match role {
         ElectricalRole::Source { .. } | ElectricalRole::Pole { .. } => 0,
         ElectricalRole::Button { .. } => 1,
-        ElectricalRole::Contact { .. } => 2,
-        ElectricalRole::Coil { .. } | ElectricalRole::Latch { .. } => 3,
+        ElectricalRole::Contact { .. } | ElectricalRole::Diode { .. } => 2,
+        ElectricalRole::Coil { .. }
+        | ElectricalRole::Latch { .. }
+        | ElectricalRole::Solenoid { .. } => 3,
         ElectricalRole::Counter { .. } => 4,
         ElectricalRole::Lamp { .. } => 5,
         ElectricalRole::Sounder { .. } => 6,
@@ -365,6 +368,8 @@ fn precedence(role: ElectricalRole) -> u8 {
         | ElectricalRole::Mains { .. }
         | ElectricalRole::Motor { .. }
         | ElectricalRole::Transformer { .. }
-        | ElectricalRole::ResistorBank { .. } => 9,
+        | ElectricalRole::ResistorBank { .. }
+        | ElectricalRole::Starter { .. }
+        | ElectricalRole::Converter { .. } => 9,
     }
 }

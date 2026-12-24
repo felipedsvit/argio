@@ -165,7 +165,7 @@ pub fn spoken(component: &Component, state: State, running: &Running, texts: Tex
             format!("{held}, {closed}")
         }
         Some(ElectricalRole::Button { .. }) => closed.to_owned(),
-        Some(ElectricalRole::Coil { .. }) if running.is_on() => {
+        Some(ElectricalRole::Coil { .. } | ElectricalRole::Solenoid { .. }) if running.is_on() => {
             if state.active { texts.energized() } else { texts.not_energized() }.to_owned()
         }
         Some(ElectricalRole::Latch { .. }) if running.is_on() => {
@@ -177,6 +177,11 @@ pub fn spoken(component: &Component, state: State, running: &Running, texts: Tex
         Some(ElectricalRole::Motor { .. }) if running.is_on() => motion_text(state.motion, texts),
         Some(ElectricalRole::Transformer { .. }) if running.is_on() => {
             if state.active { texts.energized() } else { texts.not_energized() }.to_owned()
+        }
+        Some(ElectricalRole::Starter { .. } | ElectricalRole::Converter { .. })
+            if running.is_on() =>
+        {
+            if state.active { texts.switched_on() } else { texts.switched_off() }.to_owned()
         }
         Some(ElectricalRole::Brake { .. }) if running.is_on() => {
             if state.active { texts.brake_released() } else { texts.brake_applied() }.to_owned()
@@ -207,6 +212,10 @@ pub fn spoken(component: &Component, state: State, running: &Running, texts: Tex
             | ElectricalRole::Lamp { .. }
             | ElectricalRole::Sounder { .. }
             | ElectricalRole::Resistor { .. }
+            | ElectricalRole::Solenoid { .. }
+            | ElectricalRole::Diode { .. }
+            | ElectricalRole::Starter { .. }
+            | ElectricalRole::Converter { .. }
             | ElectricalRole::Emitter { .. }
             | ElectricalRole::Block { .. }
             | ElectricalRole::Through { .. }

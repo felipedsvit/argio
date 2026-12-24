@@ -384,7 +384,56 @@ pub enum ElectricalRole {
         /// Os dois terminais.
         poles: [&'static str; 2],
     },
+    /// Bobina de eletroválvula, uma carga. A válvula que ela comanda não faz parte do esquema.
+    Solenoid {
+        /// Os dois terminais.
+        poles: [&'static str; 2],
+    },
+    /// Diodo: em corrente contínua, conduz só do anodo para o catodo.
+    Diode {
+        /// O anodo, por onde a corrente entra.
+        anode: &'static str,
+        /// O catodo, por onde ela sai.
+        cathode: &'static str,
+    },
+    /// Partida eletrônica: três caminhos que fecham enquanto o comando estiver energizado, como os
+    /// polos de um contator com a própria bobina. A rampa não é simulada.
+    Starter {
+        /// Os terminais, com a posição de cada um.
+        pins: &'static [Pin],
+        /// Os caminhos da entrada para a saída.
+        paths: &'static [Path],
+        /// O par que comanda a partida.
+        run: [&'static str; 2],
+    },
+    /// Conversor: retificador, fonte de alimentação ou variador de velocidade. A saída é uma
+    /// alimentação nova e isolada, que existe enquanto a entrada, de corrente alternada, estiver
+    /// alimentada.
+    Converter {
+        /// Os terminais, com a posição de cada um.
+        pins: &'static [Pin],
+        /// A entrada: dois terminais, entre dois condutores vivos quaisquer, ou três, nas três
+        /// fases.
+        input: &'static [&'static str],
+        /// O que sai.
+        output: Output,
+        /// Se a saída só existe com um comando de marcha: `FWD` com `COM` para a frente, e `REV`
+        /// com `COM` no sentido contrário. Com os dois, não há saída.
+        commanded: bool,
+    },
 }
+
+/// A saída de um conversor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Output {
+    /// Corrente contínua: o positivo e o negativo.
+    Direct([&'static str; 2]),
+    /// Três fases, na ordem que gira à direita.
+    Three([&'static str; 3]),
+}
+
+/// Os terminais de comando de um variador: para a frente, no sentido contrário e o comum.
+pub const DRIVE_COMMANDS: [&str; 3] = ["FWD", "REV", "COM"];
 
 impl ElectricalRole {
     /// Os terminais, com a posição de cada um sem rotação, na ordem da definição. Todos são
@@ -403,6 +452,8 @@ impl ElectricalRole {
             | Self::Motor { pins, .. }
             | Self::Transformer { pins }
             | Self::ResistorBank { pins, .. }
+            | Self::Starter { pins, .. }
+            | Self::Converter { pins, .. }
             | Self::Mains { pins } => (pins, [None, None]),
             Self::Source { positive, negative } => (&[], pair([positive, negative])),
             Self::Pole { terminal, .. } => (&[], [Some(Pin::new(terminal, 0, 2)), None]),
@@ -411,7 +462,9 @@ impl ElectricalRole {
             | Self::Sounder { poles }
             | Self::Resistor { poles }
             | Self::Brake { poles }
+            | Self::Solenoid { poles }
             | Self::Emitter { poles } => (&[], pair(poles)),
+            Self::Diode { anode, cathode } => (&[], pair([anode, cathode])),
         };
         listed.iter().copied().chain(ends.into_iter().flatten())
     }
@@ -425,7 +478,9 @@ impl ElectricalRole {
     #[must_use]
     pub fn paths(&self) -> &'static [Path] {
         match *self {
-            Self::Contact { paths, .. } | Self::Button { paths, .. } => paths,
+            Self::Contact { paths, .. }
+            | Self::Button { paths, .. }
+            | Self::Starter { paths, .. } => paths,
             Self::Source { .. }
             | Self::Mains { .. }
             | Self::Pole { .. }
@@ -441,6 +496,9 @@ impl ElectricalRole {
             | Self::Lamp { .. }
             | Self::Resistor { .. }
             | Self::Brake { .. }
+            | Self::Solenoid { .. }
+            | Self::Diode { .. }
+            | Self::Converter { .. }
             | Self::Emitter { .. } => &[],
         }
     }
@@ -466,17 +524,24 @@ impl ElectricalRole {
             | Self::Lamp { .. }
             | Self::Resistor { .. }
             | Self::Brake { .. }
+            | Self::Solenoid { .. }
+            | Self::Diode { .. }
+            | Self::Starter { .. }
+            | Self::Converter { .. }
             | Self::Emitter { .. } => &[],
         }
     }
 
     /// Se o terminal pode ficar sem fio e mesmo assim simular: o condutor de uma alimentação, que
-    /// ninguém precisa usar, e o ponto zero de um autotransformador.
+    /// ninguém precisa usar, o ponto zero de um autotransformador e o comando de inversão de um
+    /// variador.
     #[must_use]
     pub fn is_optional(&self, terminal: &str) -> bool {
         match self {
             Self::Mains { .. } => true,
             Self::Through { symbol: ThroughSymbol::Autotransformer, .. } => terminal == "0",
+            // Um variador que só gira para um lado não usa o outro comando.
+            Self::Converter { .. } => terminal == DRIVE_COMMANDS[1],
             Self::Source { .. }
             | Self::Pole { .. }
             | Self::Contact { .. }
@@ -493,6 +558,9 @@ impl ElectricalRole {
             | Self::Lamp { .. }
             | Self::Resistor { .. }
             | Self::Brake { .. }
+            | Self::Solenoid { .. }
+            | Self::Diode { .. }
+            | Self::Starter { .. }
             | Self::Emitter { .. } => false,
         }
     }
@@ -524,6 +592,10 @@ impl ElectricalRole {
             | Self::Sounder { .. }
             | Self::Resistor { .. }
             | Self::Brake { .. }
+            | Self::Solenoid { .. }
+            | Self::Diode { .. }
+            | Self::Starter { .. }
+            | Self::Converter { .. }
             | Self::Emitter { .. } => &[],
         }
     }
@@ -567,7 +639,10 @@ impl ElectricalRole {
             Self::ResistorBank { .. } => "R",
             Self::Lamp { .. } | Self::Sounder { .. } => "H",
             Self::Resistor { .. } => "R",
-            Self::Brake { .. } => "Y",
+            Self::Brake { .. } | Self::Solenoid { .. } => "Y",
+            Self::Diode { .. } => "V",
+            Self::Starter { .. } => "Q",
+            Self::Converter { .. } => "T",
         }
     }
 }
@@ -602,10 +677,23 @@ impl Definition {
         );
         match field {
             Field::Note => true,
-            Field::Voltage => ac || motor || matches!(self.role, ElectricalRole::Source { .. }),
+            Field::Voltage => {
+                ac || motor
+                    || matches!(
+                        self.role,
+                        ElectricalRole::Source { .. } | ElectricalRole::Converter { .. }
+                    )
+            }
             Field::Frequency => ac,
             Field::Power | Field::Poles => motor,
-            Field::Current => motor || protection,
+            Field::Current => {
+                motor
+                    || protection
+                    || matches!(
+                        self.role,
+                        ElectricalRole::Starter { .. } | ElectricalRole::Converter { .. }
+                    )
+            }
             Field::Curve => protection,
             Field::Adjustment => {
                 self.key.starts_with("protection.motor_breaker.")
@@ -851,6 +939,85 @@ const RESISTORS_III: &[Pin] = &[
     column!("W2", 2, 2),
 ];
 
+/// Conversores: a entrada em cima, a saída embaixo e o comando à direita.
+const RECTIFIER_II: &[Pin] =
+    &[column!("L", -1, -2), column!("N", 1, -2), column!("+", -1, 2), column!("-", 1, 2)];
+const RECTIFIER_III: &[Pin] = &[
+    column!("L1", -2, -2),
+    column!("L2", 0, -2),
+    column!("L3", 2, -2),
+    column!("+", -1, 2),
+    column!("-", 1, 2),
+];
+const STARTER: &[Pin] = &[
+    column!("L1", -2, -2),
+    column!("L2", 0, -2),
+    column!("L3", 2, -2),
+    column!("T1", -2, 2),
+    column!("T2", 0, 2),
+    column!("T3", 2, 2),
+    column!("A1", 3, -1),
+    column!("A2", 3, 1),
+];
+const STARTER_PATHS: &[Path] = paths!(Open; ("L1", "T1"), ("L2", "T2"), ("L3", "T3"));
+const DRIVE_AC_II: &[Pin] = &[
+    column!("L", -1, -2),
+    column!("N", 1, -2),
+    column!("U", -2, 2),
+    column!("V", 0, 2),
+    column!("W", 2, 2),
+    column!("FWD", 3, -1),
+    column!("REV", 3, 0),
+    column!("COM", 3, 1),
+];
+const DRIVE_AC_III: &[Pin] = &[
+    column!("L1", -2, -2),
+    column!("L2", 0, -2),
+    column!("L3", 2, -2),
+    column!("U", -2, 2),
+    column!("V", 0, 2),
+    column!("W", 2, 2),
+    column!("FWD", 3, -1),
+    column!("REV", 3, 0),
+    column!("COM", 3, 1),
+];
+const DRIVE_DC_II: &[Pin] = &[
+    column!("L", -1, -2),
+    column!("N", 1, -2),
+    column!("A1", -1, 2),
+    column!("A2", 1, 2),
+    column!("FWD", 2, -1),
+    column!("REV", 2, 0),
+    column!("COM", 2, 1),
+];
+const DRIVE_DC_III: &[Pin] = &[
+    column!("L1", -2, -2),
+    column!("L2", 0, -2),
+    column!("L3", 2, -2),
+    column!("A1", -1, 2),
+    column!("A2", 1, 2),
+    column!("FWD", 3, -1),
+    column!("REV", 3, 0),
+    column!("COM", 3, 1),
+];
+const TWO_LINES: &[&str] = &["L", "N"];
+const THREE_LINES: &[&str] = &["L1", "L2", "L3"];
+
+/// Um conversor, pelos terminais, a entrada, a saída e se precisa de comando.
+macro_rules! converter {
+    ($key:expr, $pins:ident, $input:ident, $output:expr, $commanded:literal) => {
+        Definition {
+            key: $key,
+            role: ElectricalRole::Converter {
+                pins: $pins,
+                input: $input,
+                output: $output,
+                commanded: $commanded,
+            },
+        }
+    };
+}
+
 /// Dois enrolamentos, o de baixa velocidade em cima e o de alta embaixo.
 const MOTOR_TWO_WINDINGS: &[Pin] = &[
     column!("1U", -2, -2),
@@ -904,10 +1071,12 @@ pub const CONDUCTORS: [&str; 5] = ["phase", "neutral", "earth", "plus", "minus"]
 
 /// Chave da bateria: uma fonte como a `source.dc2`, com outro símbolo.
 pub const BATTERY: &str = "source.battery";
+/// Chave do retificador, que tem símbolo diferente do das fontes de alimentação.
+pub const RECTIFIER: &str = "supply.rectifier";
 /// Chave da sirene, que tem símbolo diferente do da cigarra.
 pub const SIREN: &str = "signal.siren";
 
-static DEFINITIONS: [Definition; 167] = [
+static DEFINITIONS: [Definition; 177] = [
     Definition { key: "source.dc2", role: ElectricalRole::Source { positive: "+", negative: "-" } },
     Definition {
         key: "contact.aux.no",
@@ -1616,6 +1785,25 @@ static DEFINITIONS: [Definition; 167] = [
             elements: &[["U1", "U2"], ["V1", "V2"], ["W1", "W2"]],
         },
     },
+    Definition { key: "power.diode", role: ElectricalRole::Diode { anode: "A", cathode: "K" } },
+    converter!(RECTIFIER, RECTIFIER_II, TWO_LINES, Output::Direct(["+", "-"]), false),
+    converter!("supply.psu.1ph", RECTIFIER_II, TWO_LINES, Output::Direct(["+", "-"]), false),
+    converter!("supply.psu.3ph", RECTIFIER_III, THREE_LINES, Output::Direct(["+", "-"]), false),
+    Definition { key: "coil.solenoid", role: ElectricalRole::Solenoid { poles: ["A1", "A2"] } },
+    Definition {
+        key: "power.soft_starter",
+        role: ElectricalRole::Starter { pins: STARTER, paths: STARTER_PATHS, run: ["A1", "A2"] },
+    },
+    converter!("power.drive.ac.ii", DRIVE_AC_II, TWO_LINES, Output::Three(["U", "V", "W"]), true),
+    converter!(
+        "power.drive.ac.iii",
+        DRIVE_AC_III,
+        THREE_LINES,
+        Output::Three(["U", "V", "W"]),
+        true
+    ),
+    converter!("power.drive.dc.ii", DRIVE_DC_II, TWO_LINES, Output::Direct(["A1", "A2"]), true),
+    converter!("power.drive.dc.iii", DRIVE_DC_III, THREE_LINES, Output::Direct(["A1", "A2"]), true),
     through_size!("cable.multicore.2", Cable, 2),
     through_size!("cable.multicore.3", Cable, 3),
     through_size!("cable.multicore.4", Cable, 4),
@@ -1718,7 +1906,9 @@ mod tests {
             }
             let switching = matches!(
                 definition.role,
-                ElectricalRole::Contact { .. } | ElectricalRole::Button { .. }
+                ElectricalRole::Contact { .. }
+                    | ElectricalRole::Button { .. }
+                    | ElectricalRole::Starter { .. }
             );
             assert_eq!(!paths.is_empty(), switching, "{}", definition.key);
         }

@@ -213,6 +213,7 @@ messages! {
         update_cancelled installer_failed update_privacy
         save_package saving_package package_manual
         menu_file new_project open save save_as quit
+        export_pdf print exported print_opened print_failed nothing_to_print
         menu_edit undo redo rotate remove reroute arrange_selection arrange_all
         menu_assistant menu_preferences menu_language follow_system show_numbers terminals_title variation_wires_removed
         menu_layers layers_colors layers_show_all layer_hidden
@@ -244,7 +245,7 @@ messages! {
         delay_on delay_off advance_time unit_ms retained not_retained
         turning_right turning_left turning stopped star delta
         fault_missing_phase fault_repeated_phase fault_winding fault_unearthed
-        fault_missing_field fault_both_windings fault_rotor_open fault_missing_capacitor
+        fault_missing_field fault_both_windings fault_rotor_open fault_missing_capacitor fault_wrong_current
         speed_low speed_high brake_released brake_applied
         section_supply section_protection section_switching section_components
         section_sensors group_ac group_dc group_conductors group_joints group_terminals

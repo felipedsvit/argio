@@ -117,8 +117,12 @@ impl Group {
     /// Começos de chave dos tipos do grupo.
     const fn keys(self) -> &'static [&'static str] {
         match self {
-            Self::Ac => &["source.ac.", "supply.", "power.autotransformer."],
-            Self::Dc => &["source.dc", "source.battery"],
+            Self::Ac => {
+                &["source.ac.", "supply.socket", "supply.transformer", "power.autotransformer."]
+            }
+            Self::Dc => {
+                &["source.dc", "source.battery", "supply.rectifier", "supply.psu.", "power.diode"]
+            }
             Self::Conductors => &["cable."],
             Self::Joints => &["connector."],
             Self::Terminals => &["terminal_block."],
@@ -134,7 +138,7 @@ impl Group {
             Self::Motors => &["motor."],
             Self::Coils => &["coil.", "signal.pulse_counter"],
             Self::Signals => &["lamp.", "signal.siren", "signal.buzzer"],
-            Self::Power => &["power.resistor."],
+            Self::Power => &["power.resistor.", "power.soft_starter", "power.drive."],
             Self::Inductive => &["detector.inductive."],
             Self::Capacitive => &["detector.capacitive."],
             Self::Photoelectric => &["detector.photo."],

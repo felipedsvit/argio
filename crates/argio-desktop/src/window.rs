@@ -15,10 +15,11 @@ mod updates;
 mod widgets;
 
 use crate::canvas::reader::list;
-use crate::canvas::{Canvas, Tool};
+use crate::canvas::{Canvas, Tool, UNIT};
 use crate::command::Mistake;
 use crate::i18n::{Choice, Language, Texts};
 use crate::log;
+use crate::pdf::Sheet;
 use crate::symbol::{self, Ink, RenderMode, Standard, SymbolMetadata, ValidationStatus};
 use crate::view::{self, View};
 use argio_app::editor::{Edit, EditError, Selection};
@@ -29,7 +30,7 @@ use argio_app::model::{
     WireId, correspondence, find, terminals, variations,
 };
 use argio_app::workspace::{Abandoned, ActiveProject, Event, Workspace};
-use argio_app::{Action, ActionError, Version};
+use argio_app::{Action, ActionError, VERSION, Version};
 use argio_tools::live::Host;
 use argio_tools::{Code, Element, Problem, Report, check, problems};
 use argio_update::Updater;
@@ -47,6 +48,9 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 pub use title::resize_borders;
+
+/// Extensão da folha exportada.
+pub const PDF: &str = "pdf";
 
 /// O que o usuário pediu e que substitui ou fecha o projeto atual.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,6 +72,8 @@ pub enum Ask {
     Open,
     /// Com o nome sugerido.
     Save(String),
+    /// Destino do PDF, com o nome sugerido.
+    Export(String),
     /// Destino de um pacote já verificado, com o nome sugerido.
     SavePackage(String),
 }
@@ -132,6 +138,10 @@ pub struct Window<D = RealDisk> {
     /// Pedido de escolha de arquivo, atendido por quem tem acesso ao sistema.
     ask: Option<Ask>,
     package_destination: Option<PathBuf>,
+    /// O PDF pronto, à espera de um destino: o desenho como estava quando a pessoa pediu.
+    sheet: Option<Vec<u8>>,
+    /// O PDF a abrir no programa do sistema, de onde a pessoa imprime.
+    to_print: Option<PathBuf>,
     /// Se o diálogo do sistema está aberto.
     choosing: bool,
     /// O que fazer quando o salvamento terminar.
@@ -182,6 +192,7 @@ const NEW: KeyboardShortcut = shortcut(Modifiers::COMMAND, Key::N);
 const OPEN: KeyboardShortcut = shortcut(Modifiers::COMMAND, Key::O);
 const SAVE: KeyboardShortcut = shortcut(Modifiers::COMMAND, Key::S);
 const SAVE_AS: KeyboardShortcut = shortcut(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::S);
+const PRINT: KeyboardShortcut = shortcut(Modifiers::COMMAND, Key::P);
 const UNDO: KeyboardShortcut = shortcut(Modifiers::COMMAND, Key::Z);
 const REDO: KeyboardShortcut = shortcut(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
 const START: KeyboardShortcut = shortcut(Modifiers::NONE, Key::F5);
@@ -210,6 +221,8 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             dialog: None,
             ask: None,
             package_destination: None,
+            sheet: None,
+            to_print: None,
             choosing: false,
             after_save: None,
             report: None,
@@ -363,7 +376,8 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
     pub fn picked(&mut self, ask: &Ask, path: Option<PathBuf>) {
         self.choosing = false;
         let Some(path) = path else {
-            if !matches!(ask, Ask::SavePackage(_)) {
+            self.sheet = None;
+            if !matches!(ask, Ask::SavePackage(_) | Ask::Export(_)) {
                 self.after_save = None;
                 self.tabs.discard.clear();
             }
@@ -382,8 +396,81 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                 let target = self.tabs.save_target.take().unwrap_or(self.tabs.active);
                 self.save_tab(target, name.into(), complete);
             }
+            Ask::Export(_) => {
+                let complete = path.extension().is_some_and(|extension| extension == PDF);
+                let mut name = path.into_os_string();
+                if !complete {
+                    name.push(".");
+                    name.push(PDF);
+                }
+                if let Some(sheet) = self.sheet.take() {
+                    self.workspace.export(name.into(), sheet, complete);
+                }
+            }
             Ask::SavePackage(_) => self.package_destination = Some(path),
         }
+    }
+
+    /// Se há um desenho para pôr na folha.
+    fn has_drawing(&self) -> bool {
+        let document = self.project().editor().document().document();
+        !self.tabs.home && !(document.components().is_empty() && document.wires().is_empty())
+    }
+
+    /// O PDF do desenho como está agora, em uma folha (ADR-036). Sem desenho, ou sem a fonte, avisa.
+    fn pdf(&mut self) -> Option<Vec<u8>> {
+        self.finish_renaming();
+        let texts = self.texts;
+        let document = self.project().editor().document();
+        let made = self.canvas.sheet(document.document(), texts).and_then(|(shapes, bounds)| {
+            let hidden = self.canvas.layers.count();
+            // Quem recebe o papel precisa saber que falta algo nele.
+            let hidden = (hidden > 0).then(|| texts.layers_hidden(&hidden.to_string()));
+            let notes: Vec<_> = hidden.into_iter().chain([format!("ArgIO {VERSION}")]).collect();
+            let name = self.name();
+            let name = name.strip_suffix(&format!(".{EXTENSION}")).unwrap_or(&name);
+            Sheet { shapes: &shapes, bounds, unit: UNIT, name, notes: &notes }.pdf()
+        });
+        if made.is_none() {
+            self.status = Some(Texts::nothing_to_print);
+        }
+        made
+    }
+
+    /// Pede o destino do PDF.
+    fn export(&mut self) {
+        if self.choosing {
+            return;
+        }
+        self.sheet = self.pdf();
+        if self.sheet.is_some() {
+            let name = PathBuf::from(self.name()).with_extension(PDF);
+            self.ask = Some(Ask::Export(name.to_string_lossy().into_owned()));
+        }
+    }
+
+    /// Onde fica o PDF que o programa do sistema imprime. É sempre o mesmo, na pasta de dados da
+    /// pessoa, para não deixar cópias do desenho para trás.
+    fn print_path(&self) -> Option<PathBuf> {
+        Some(self.preferences.as_ref()?.with_file_name("impressao.pdf"))
+    }
+
+    fn print(&mut self) {
+        let Some(sheet) = self.pdf() else { return };
+        match self.print_path() {
+            Some(path) => self.workspace.export(path, sheet, true),
+            None => self.print_failed(),
+        }
+    }
+
+    /// O PDF que o sistema precisa abrir agora. Se não conseguir, chamar
+    /// [`print_failed`](Self::print_failed).
+    pub fn next_print(&mut self) -> Option<PathBuf> {
+        self.to_print.take()
+    }
+
+    pub fn print_failed(&mut self) {
+        self.status = Some(Texts::print_failed);
     }
 
     fn name(&self) -> String {
@@ -483,6 +570,22 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                     } else {
                         Dialog::Failure(reason, Some(path))
                     });
+                }
+                Event::Exported(path, confirmed) => {
+                    let printing = self.print_path().as_ref() == Some(&path);
+                    self.status = Some(match (printing, confirmed) {
+                        (true, _) => Texts::print_opened,
+                        (false, true) => Texts::exported,
+                        (false, false) => Texts::saved_unconfirmed,
+                    });
+                    if printing {
+                        self.to_print = Some(path);
+                    }
+                }
+                Event::ExportFailed(path, error) => {
+                    let reason = Problem::save(&error).code;
+                    log::problem(reason);
+                    self.dialog = Some(Dialog::Failure(reason, Some(path)));
                 }
                 Event::Interrupted => {
                     self.report_save(self.tabs.active, Err(None));
@@ -639,6 +742,8 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             self.save_as();
         } else if pressed(SAVE) {
             self.save();
+        } else if pressed(PRINT) {
+            self.print();
         } else if pressed(NEW) {
             self.request(Next::New);
         } else if pressed(OPEN) {
@@ -1355,6 +1460,10 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
 impl<D: Disk + Send + Sync + 'static> Window<D> {
     pub fn canvas(&self) -> &Canvas {
         &self.canvas
+    }
+
+    pub fn hide(&mut self, layer: crate::layers::Layer) {
+        self.canvas.layers.toggle(layer);
     }
 
     /// Mostra um aviso na barra de estado.

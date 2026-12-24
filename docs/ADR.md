@@ -46,6 +46,8 @@ Os registros abaixo propõem uma arquitetura para essa primeira versão. O repos
 | [032](#adr-032--valores-de-exibição) | Valores de exibição | Proposta |
 | [033](#adr-033--desenho-dos-símbolos-e-terminais-dos-detectores) | Desenho dos símbolos e terminais dos detectores | Proposta |
 | [034](#adr-034--janela-no-estilo-de-um-programa-de-cad) | Janela no estilo de um programa de CAD | Proposta |
+| [035](#adr-035--conversores-partida-eletrônica-e-diodo) | Conversores, partida eletrônica e diodo | Proposta |
+| [036](#adr-036--folha-em-pdf-e-impressão) | Folha em PDF e impressão | Proposta |
 
 Uma ADR aceita não muda de conteúdo: uma nova a substitui e as duas passam a se referenciar. Correções de texto são permitidas.
 
@@ -938,7 +940,7 @@ do rótulo. O documento continua elétrico e o motor ignora esses dados.
 
 ## ADR-033 — Desenho dos símbolos e terminais dos detectores
 
-**Proposta** — Os 167 tipos seguem o desenho da [biblioteca visual](simbolos.md), com
+**Proposta** — Os tipos seguem o desenho da [biblioteca visual](simbolos.md), com
 os terminais do catálogo. A caneta ganha arcos, setas e letras. As letras são nomes de
 terminais e siglas da norma, ficam de pé em qualquer rotação e não passam pelo catálogo
 de textos. O desenho continua a mostrar o estado durante a simulação.
@@ -994,3 +996,81 @@ conferido em Linux com X11. Falta conferir em Wayland, Windows e macOS.
 
 **Verificação** — [CA-83 e CA-87](PRD.md#cenários-de-aceite), o percurso da janela nos três idiomas,
 em três tamanhos, e o contraste nos dois temas.
+
+## ADR-035 — Conversores, partida eletrônica e diodo
+
+**Proposta** — O retificador, as fontes de alimentação e os variadores criam um **sistema de
+condutores à parte**, como o transformador da [ADR-022](#adr-022--transformadores-e-resistor-trifásico).
+A partida eletrônica é um conjunto de contatos com o próprio comando, e o diodo leva o potencial de
+corrente contínua em um só sentido. Os tipos novos entram no formato na versão 22.
+
+- **Tipos** — `supply.rectifier` e `supply.psu.1ph` (`L`, `N`, `+`, `-`), `supply.psu.3ph` (`L1`,
+  `L2`, `L3`, `+`, `-`), `power.drive.ac.ii` e `power.drive.ac.iii` (saída `U`, `V`, `W`),
+  `power.drive.dc.ii` e `power.drive.dc.iii` (saída `A1`, `A2`), `power.soft_starter` (`L1` a `L3`,
+  `T1` a `T3`, comando em `A1` e `A2`), `power.diode` (`A`, `K`) e `coil.solenoid` (`A1`, `A2`). Nos
+  variadores, `II` tem entrada monofásica, e `III`, trifásica.
+- **Entrada** — Só corrente alternada. A de dois terminais é uma carga entre dois condutores vivos
+  quaisquer, e a de três precisa de três fases distintas. Faltando uma, não há saída.
+- **Saída** — Existe enquanto a entrada estiver alimentada. É isolada: uma carga entre ela e a rede
+  não recebe corrente, ligá-la à rede ou a outra fonte por fio é `short_circuit`, e ao PE,
+  `earth_short`, com a mesma decisão por padrão da ADR-022.
+- **Comando dos variadores** — `FWD` e `REV`, cada um com `COM`, são cargas comuns, e podem vir da
+  rede ou de uma fonte. `REV` pode ficar sem fio. Com os dois energizados não há saída. O comando
+  entra no estado que a simulação repete até estabilizar, como uma bobina, e por isso um variador
+  que corta o próprio comando é `oscillation`.
+- **Sentido** — No variador CA, `REV` troca a ordem das fases, e no CC, a polaridade. O motor decide
+  o sentido pelas regras que já tinha.
+- **Partida eletrônica** — `L1`-`T1`, `L2`-`T2` e `L3`-`T3` fecham enquanto `A1`-`A2` estiver
+  energizado. Não é um sistema à parte, porque o contator de desvio, comum nela, liga cada entrada à
+  própria saída e não pode ser curto.
+- **Diodo** — Em corrente contínua, leva o positivo do anodo para o catodo e o negativo no sentido
+  contrário. Duas fontes podem alimentar o mesmo ponto por diodos. É curto só quando junta os dois
+  polos da mesma alimentação ou chega ao PE, e a lista de causa inclui o diodo. Entre duas cargas, a
+  favor da corrente, continua `loads_in_series`. Em corrente alternada ele não conduz, porque a meia
+  onda não é simulada, e o aviso `diode_without_direct` diz isso quando o esquema não tem corrente
+  contínua.
+- **Corrente e motor** — Com um retificador no esquema, motores CC e CA convivem. Um motor na
+  corrente errada não gira e tem o defeito `wrong_current`. Uma bateria com corrente alternada
+  continua `mixed_supplies`.
+- **Relatório** — Conversores com saída, partidas comandadas e eletroválvulas aparecem em
+  `energized`. Os papéis novos no catálogo são `converter`, `starter`, `diode` e `solenoid`.
+- **Formato** — A versão 22 acrescenta só tipos, com o DTO da versão 21.
+- **Fora do modelo** — Rampa, velocidade, tensão, ondulação, meia onda, ponte montada com diodos
+  avulsos, blocos de comando separados (C06-05, C06-06, C06-11 e C06-12) e controladores de motor
+  de passo.
+
+**Verificação** — [CA-88, CA-89 e CA-90](PRD.md#cenários-de-aceite), em
+`argio-app/tests/acceptance.rs`. As ferramentas são conferidas em `argio-tools/tests/desk.rs`, e o
+desenho automático, em `argio-app/tests/arrange.rs`.
+
+## ADR-036 — Folha em PDF e impressão
+
+**Proposta** — `Arquivo > Exportar PDF…` grava o desenho em uma folha, e `Imprimir…` (`Ctrl+P`) abre
+a mesma folha no leitor de PDF do sistema, de onde a pessoa imprime.
+
+- **Um desenho só** — A folha usa as formas que a tela desenharia (`canvas/sheet.rs`), em um contexto
+  do `egui` à parte, no tema claro, sem grade, seleção, marcas de edição nem estado da simulação.
+  Símbolo novo já sai no PDF.
+- **PDF à mão** — `pdf.rs` escreve uma página com traços, preenchimentos e texto. Não entra
+  dependência nova, porque o que se usa do formato é pouco e fixo. O texto é texto: dá para procurar
+  e copiar.
+- **Fonte** — A Ubuntu Light, que já vem no programa, vai inteira no arquivo, cerca de 360 KB. As
+  fontes padrão do PDF não têm letras como `Ω`. Uma letra que a fonte não tem sai como o quadrado
+  dela.
+- **Folha** — A4 deitada. Se uma unidade de grade ficar menor que 2,5 mm, A3. Um desenho maior que
+  isso é reduzido para caber. A unidade não passa de 5 mm. A margem esquerda tem 20 mm, e as outras,
+  10 mm.
+- **Legenda** — Nome do projeto, formato do papel e versão do ArgIO. Com camadas ocultas (ADR-028),
+  elas ficam fora da folha, e a legenda diz quantas são. Não há data, porque o programa não conhece o
+  fuso horário da pessoa.
+- **Gravação** — Pela thread de E/S, atômica, por `argio_storage::export`. O projeto não conta como
+  salvo. Sem a confirmação do diálogo do sistema, um arquivo que existe não é substituído.
+- **Impressão** — Não há API de impressão comum aos três sistemas sem dependência nova, e o leitor de
+  PDF já tem escolha de impressora, cópias e prévia. O arquivo é sempre `impressao.pdf`, na pasta de
+  dados da pessoa, para não acumular cópias do desenho.
+- **Fora desta decisão** — Várias folhas, carimbo com campos editáveis, imagem, DXF e exportação pela
+  linha de comando ou por assistentes: o desenho dos símbolos está em `argio-desktop`.
+
+**Verificação** — [CA-91](PRD.md#cenários-de-aceite), em `argio-desktop/src/tests/print.rs`, e as
+falhas de disco em `argio-storage/tests/export.rs`. Abrir o leitor do sistema fica em `main.rs`, sem
+teste automatizado.

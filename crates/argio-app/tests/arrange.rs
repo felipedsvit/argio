@@ -453,6 +453,43 @@ fn ca_71_dc_motors_and_brake_should_be_drawn_readably() {
     assert_readable(editor.document().document());
 }
 
+/// Fonte, partida eletrônica, variador, diodo e eletroválvula: a entrada em cima, a saída embaixo e
+/// o comando ao lado.
+#[test]
+fn ca_88_ca_89_ca_90_converters_should_be_drawn_readably() {
+    let wired = [
+        "G1.L1 T1.L Q1.L1 T2.L1 S1.1",
+        "G1.L2 Q1.L2 T2.L2",
+        "G1.L3 Q1.L3 T2.L3",
+        "G1.N T1.N Q1.A2 T2.COM",
+        "S1.2 Q1.A1 T2.FWD",
+        "Q1.T1 M1.U1",
+        "Q1.T2 M1.V1",
+        "Q1.T3 M1.W1",
+        "T2.U M2.U1",
+        "T2.V M2.V1",
+        "T2.W M2.W1",
+        "G1.PE M1.PE M2.PE",
+        "T1.+ Y1.A1 V1.K",
+        "T1.- Y1.A2 V1.A",
+    ];
+    let parts = [
+        ("G1", "source.ac.3lnpe"),
+        ("T1", "supply.psu.1ph"),
+        ("Q1", "power.soft_starter"),
+        ("T2", "power.drive.ac.iii"),
+        ("S1", PUSH),
+        ("M1", "motor.ac.3ph"),
+        ("M2", "motor.ac.3ph"),
+        ("Y1", "coil.solenoid"),
+        ("V1", "power.diode"),
+    ];
+    let wanted: Vec<_> = wired.iter().map(|net| (*net).to_owned()).collect();
+    let editor = build(&parts, &wanted);
+    assert_eq!(nets_of(&editor), expected(&wanted));
+    assert_readable(editor.document().document());
+}
+
 /// Motores de duas velocidades, Dahlander, rotor bobinado e trifásico como monofásico: de quatro a
 /// sete terminais, com o PE ao lado.
 #[test]

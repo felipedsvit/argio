@@ -4,7 +4,7 @@
 use super::focus::Region;
 use super::reader::entitle;
 use super::widgets::{galley, icon_button};
-use super::{Next, OPEN, REDO, SAVE, SAVE_AS, UNDO, Window, keys, picked};
+use super::{Next, OPEN, PRINT, REDO, SAVE, SAVE_AS, UNDO, Window, keys, picked};
 use crate::command::Mistake;
 use crate::icons::{self, Icon};
 use crate::theme::{self, skin};
@@ -30,6 +30,7 @@ enum Quick {
     Open,
     Save,
     SaveAs,
+    Print,
     Undo,
     Redo,
 }
@@ -84,7 +85,8 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             let text = galley(ui, &name, 14.0, color, middle.span(), 1);
             let half = text.size().x / 2.0;
             // No meio da janela, ou o mais perto dele que os botões deixarem.
-            let center = bar.center().x.clamp(middle.min + half, middle.max - half);
+            // Um nome comprido ocupa tudo, e o arredondamento pode deixar o fim antes do começo.
+            let center = bar.center().x.min(middle.max - half).max(middle.min + half);
             ui.painter().galley(pos2(center, bar.center().y - text.size().y / 2.0), text, color);
         });
         self.region(Region::Title, &response.response);
@@ -101,6 +103,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             (Quick::Open, Icon::Open, texts.open(), OPEN, true),
             (Quick::Save, Icon::Save, texts.save(), SAVE, open),
             (Quick::SaveAs, Icon::SaveAs, texts.save_as(), SAVE_AS, open),
+            (Quick::Print, Icon::Print, texts.print(), PRINT, self.has_drawing()),
             (Quick::Undo, Icon::Undo, texts.undo(), UNDO, undo),
             (Quick::Redo, Icon::Redo, texts.redo(), REDO, redo),
         ] {
@@ -111,6 +114,7 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
                     Quick::Open => self.request(Next::Open),
                     Quick::Save => self.save(),
                     Quick::SaveAs => self.save_as(),
+                    Quick::Print => self.print(),
                     Quick::Undo => self.perform(&Action::Undo),
                     Quick::Redo => self.perform(&Action::Redo),
                 }

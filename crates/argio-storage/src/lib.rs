@@ -23,7 +23,7 @@ pub use fingerprint::Fingerprint;
 pub use format::{MAX_BYTES, ReadError, WriteError, read, write};
 pub use log::append_log;
 pub use preferences::{Preferences, PreferencesError};
-pub use project::{Expected, OpenError, SaveError, Saved, backup_path, open, save};
+pub use project::{Expected, OpenError, SaveError, Saved, backup_path, export, open, save};
 pub use recovery::{
     Abandoned, Origin, RecoveredCopy, RecoveryError, RecoverySession, SessionId, SessionIdError,
     abandoned,

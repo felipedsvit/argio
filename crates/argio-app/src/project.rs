@@ -260,6 +260,10 @@ impl<F: FnMut() -> Uuid> Project<F> {
             | ElectricalRole::Sounder { .. }
             | ElectricalRole::Resistor { .. }
             | ElectricalRole::Brake { .. }
+            | ElectricalRole::Solenoid { .. }
+            | ElectricalRole::Diode { .. }
+            | ElectricalRole::Starter { .. }
+            | ElectricalRole::Converter { .. }
             | ElectricalRole::Emitter { .. } => None,
         }
     }

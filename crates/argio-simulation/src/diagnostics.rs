@@ -51,6 +51,9 @@ pub enum Fault {
     RotorOpen,
     /// O terminal que faz o papel do capacitor não chega a um dos dois condutores do motor.
     MissingCapacitor,
+    /// A alimentação não é do tipo do motor: contínua em um motor de corrente alternada, ou o
+    /// contrário. Não gira.
+    WrongCurrent,
 }
 
 /// O estado de um motor em um estado estável.
@@ -100,6 +103,9 @@ pub enum Warning {
     /// Uma carga tem um terminal ligado ao condutor de proteção (PE), e por isso nunca é
     /// alimentada.
     EarthLoad(ComponentId),
+    /// Um diodo em um esquema sem corrente contínua, onde ele nunca conduz: a meia onda não é
+    /// simulada.
+    DiodeWithoutDirect(ComponentId),
 }
 
 /// Motivo pelo qual a simulação foi encerrada. As listas saem em ordem de identificador.

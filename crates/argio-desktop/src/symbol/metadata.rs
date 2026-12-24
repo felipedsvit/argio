@@ -75,6 +75,9 @@ pub fn metadata(kind: &TypeKey) -> Option<SymbolMetadata> {
         | ElectricalRole::Transformer { .. }
         | ElectricalRole::ResistorBank { .. }
         | ElectricalRole::Brake { .. }
+        | ElectricalRole::Diode { .. }
+        | ElectricalRole::Starter { .. }
+        | ElectricalRole::Converter { .. }
         | ElectricalRole::Emitter { .. } => draft(),
         ElectricalRole::Through { symbol, .. } => match symbol {
             ThroughSymbol::Cable => reviewing("03-01-05"),
@@ -109,7 +112,7 @@ pub fn metadata(kind: &TypeKey) -> Option<SymbolMetadata> {
             Actuator::Manual => reviewing("07-13-01, 02-13-04"),
             Actuator::Limit | Actuator::Detector(_) => draft(),
         },
-        ElectricalRole::Coil { .. } => reviewing("07-15-01"),
+        ElectricalRole::Coil { .. } | ElectricalRole::Solenoid { .. } => reviewing("07-15-01"),
         ElectricalRole::Latch { .. } => reviewing("07-15-04"),
         ElectricalRole::Counter { .. } | ElectricalRole::Motor { .. } => draft(),
         ElectricalRole::Lamp { .. } => reviewing("11-15-03"),

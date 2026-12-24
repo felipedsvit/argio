@@ -103,6 +103,8 @@ Temporizadores, motores, proteções, eletrônica de potência, lógica program�
 | RF-46 | Valores de exibição | Guardar e editar valores e observações do esquema sem alterar o comportamento elétrico. |
 | RF-47 | Símbolos alinhados aos fios | Cada terminal fica na ponta de um traço do símbolo, na grade. O detector de três fios tem o positivo em cima, o negativo embaixo e a saída à direita. Projetos anteriores abrem com as mesmas ligações. |
 | RF-48 | Biblioteca, painéis e escala | Procurar um tipo pelo nome, sem acentos, e inseri-lo com um clique, arrastando ou pelo teclado. Abrir e fechar o painel lateral e o console. Ampliar, reduzir e enquadrar o desenho pela barra de estado. |
+| RF-49 | Conversores, diodo e eletroválvula | Retificador, fontes de alimentação mono e trifásica, partida eletrônica e variadores CA e CC alimentam o que vem depois deles enquanto a entrada e o comando existirem. O variador inverte o sentido pelo comando. O diodo conduz em um só sentido, em corrente contínua. |
+| RF-50 | Imprimir e exportar PDF | Gravar o desenho inteiro em uma folha A4 ou A3 deitada, em vetores, com moldura, nome do projeto e versão, e entregá-la ao leitor de PDF do sistema para imprimir. |
 
 ## Linha de comando e assistentes de IA
 
@@ -291,8 +293,12 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | CA-83 | Inserir, ligar, mover, girar e remover pela linha de comando. Tentar comando inválido, desfazer e alternar a grade pelo teclado. Percorrer os menus, a faixa, a biblioteca e os grupos de propriedades nos três idiomas. | Cada edição bem-sucedida ocupa uma etapa no histórico. A recusa é anunciada e mantém o texto. A grade pode sumir, e as coordenadas continuam inteiras. Os controles têm foco visível e nomes acessíveis. |
 | CA-84 | Abrir dois projetos, iniciar uma simulação e trocar de aba enquanto a primeira grava. | A gravação, o histórico e o tempo continuam pertencendo ao projeto de origem. |
 | CA-85 | Anotar uma fonte e um sensor, desfazer a edição e salvar em formato v20. | O valor com unidade pode ser descrito, reaberto e desfeito. A simulação tem o mesmo resultado. |
-| CA-86 | Abrir projetos das versões 19 e 20 com detectores de três e quatro fios, em várias rotações, e simulá-los. | Os fios chegam aos terminais novos por trechos retos, sem mudar as ligações, a posição dos componentes nem o traçado anterior. A simulação responde à detecção. O projeto é gravado na versão 21. |
+| CA-86 | Abrir projetos das versões 19 e 20 com detectores de três e quatro fios, em várias rotações, e simulá-los. | Os fios chegam aos terminais novos por trechos retos, sem mudar as ligações, a posição dos componentes nem o traçado anterior. A simulação responde à detecção. O projeto é gravado na versão atual. |
 | CA-87 | Procurar um tipo na biblioteca e arrastá-lo para o desenho. Soltá-lo fora do desenho. Fechar e reabrir o painel lateral e o console. Ampliar, voltar a 100% e enquadrar. | O tipo é inserido no ponto da grade em que foi solto, e fora do desenho nada muda. Cada painel volta com o mesmo conteúdo. A escala mostrada acompanha o desenho, que fica inteiro à vista ao enquadrar. |
+| CA-88 | Alimentar uma lâmpada, um relé e dois motores CC por retificador e por fontes mono e trifásica. Tirar uma fase, pôr a saída em curto e no PE, ligar um motor à corrente errada e juntar uma bateria ao esquema. | A saída só existe com a entrada alimentada, é isolada da rede e dá a polaridade aos motores. Sem as três fases, a fonte trifásica não tem saída. O curto e a ligação ao PE encerram. O motor na corrente errada não gira e avisa `wrong_current`. A bateria é recusada como `mixed_supplies`. |
+| CA-89 | Comandar um motor por partida eletrônica, com e sem contator de desvio, e por variadores CA e CC, para a frente, no sentido contrário e com os dois comandos. Ligar a saída do variador à rede, e fazer um variador desligar o próprio comando. | O motor gira enquanto houver comando e inverte com o outro comando. Com os dois, para. O desvio não é curto na partida eletrônica, e a rede na saída do variador é. O comando que se desliga encerra com `oscillation`. |
+| CA-90 | Pôr diodos a favor, contra, em paralelo com uma bobina, entre duas cargas, entre dois comandos e na saída de duas fontes. Repetir em corrente alternada. Energizar uma eletroválvula. | O diodo conduz só do anodo para o catodo e separa os comandos e as fontes. Contra a bobina, não muda nada, e ao contrário é curto. Duas cargas em série por ele encerram com `loads_in_series`. Sem corrente contínua, sai o aviso `diode_without_direct`. A eletroválvula aparece entre as bobinas energizadas. |
+| CA-91 | Exportar o circuito de selo antes e durante a simulação, com camadas ocultas, e um desenho largo com nome comprido. Escolher um arquivo que já existe sem confirmar, desistir, e imprimir pelo teclado. | A folha tem todos os rótulos, igual nos dois momentos, e o projeto não muda nem fica salvo. As camadas ocultas ficam de fora e a legenda diz quantas são. O desenho largo sai em A3, e o nome é cortado com reticências. O arquivo existente fica como estava. Imprimir entrega o PDF ao sistema, e sem desenho só avisa. |
 | CA-61 | Energizar uma bobina com atraso de 1500 ms e um contato temporizado por ela. Apertar S1, esperar, soltar antes do fim do atraso e depois do fim. Repetir com atraso só para desenergizar e com os dois, em NA e em NF. Pedir atraso num tipo que não o aceita e um atraso acima de uma hora. | O contato só muda quando o tempo decorrido alcança o atraso, e soltar antes não muda nada. O atraso de desenergização segura o contato depois de a bobina cair. Sem atraso, o contato é igual ao auxiliar. Um laço temporizado pisca e não trava; sem atraso, oscila e para. O tipo sem atraso é recusado com `delay_not_accepted`, e o atraso acima de uma hora com `invalid_delay`. |
 
 ### Rastreabilidade
@@ -347,6 +353,8 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | RF-46 | CA-85 |
 | RF-47 | CA-86 |
 | RF-48 | CA-87 |
+| RF-49 | CA-88, CA-89, CA-90 |
+| RF-50 | CA-91 |
 | Acessibilidade | CA-40 |
 | Desempenho | CA-13, CA-20 |
 | Distribuição | CA-29 |

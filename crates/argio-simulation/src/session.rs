@@ -28,6 +28,8 @@ pub struct Session {
     /// O estado de cada motor, em [`Circuit::motors`].
     motors: Vec<Motion>,
     switches: Vec<bool>,
+    /// Se a saída de cada conversor existe, em [`Circuit::converters`].
+    outputs: Vec<bool>,
     pressed: BTreeSet<ComponentId>,
     tripped: BTreeSet<ComponentId>,
     clock: u64,
@@ -62,6 +64,7 @@ impl Session {
             loads: vec![],
             motors: vec![],
             switches: vec![],
+            outputs: vec![],
             pressed: BTreeSet::new(),
             tripped: BTreeSet::new(),
             clock: 0,
@@ -129,17 +132,10 @@ impl Session {
         self.clock
     }
 
-    /// Cargas alimentadas, como bobinas, lâmpadas e avisos sonoros, em ordem de identificador. Um
-    /// componente com mais de uma entrada aparece uma vez.
+    /// Cargas alimentadas, como bobinas, lâmpadas e avisos sonoros, e conversores com saída, em
+    /// ordem de identificador. Um componente com mais de uma entrada aparece uma vez.
     pub fn active(&self) -> impl Iterator<Item = &ComponentId> {
-        let on: BTreeSet<_> = self
-            .circuit
-            .loads
-            .iter()
-            .zip(&self.loads)
-            .filter(|(load, on)| **on && !matches!(load.effect, Effect::Spin))
-            .map(|(load, _)| &load.id)
-            .collect();
+        let on: BTreeSet<_> = self.active_parts().map(|(id, _)| id).collect();
         on.into_iter()
     }
 
@@ -152,10 +148,21 @@ impl Session {
             .loads
             .iter()
             .zip(&self.loads)
-            .filter(|(load, on)| **on && !matches!(load.effect, Effect::Spin))
+            .filter(|(load, on)| {
+                let hidden =
+                    matches!(load.effect, Effect::Spin | Effect::Input | Effect::Command(_));
+                **on && !hidden
+            })
             .map(|(load, _)| (&load.id, load.part))
+            .chain(self.converting().map(|id| (id, 0)))
             .collect();
         on.into_iter()
+    }
+
+    /// Os conversores com saída.
+    fn converting(&self) -> impl Iterator<Item = &ComponentId> {
+        let converters = self.circuit.converters.iter().zip(&self.outputs);
+        converters.filter(|(_, on)| **on).map(|(converter, _)| &converter.id)
     }
 
     /// Os motores e como estão, em ordem de identificador: parados, girando para um lado ou para o
@@ -203,6 +210,7 @@ impl Session {
                 self.loads = next.loads;
                 self.motors = next.motors;
                 self.switches = next.switches;
+                self.outputs = next.outputs;
                 self.count();
                 self.step(&next.fields);
                 return Ok(self);
@@ -229,6 +237,8 @@ impl Session {
                 Effect::Lamp
                 | Effect::Spin
                 | Effect::Bank
+                | Effect::Input
+                | Effect::Command(_)
                 | Effect::Relay(_)
                 | Effect::Set(_)
                 | Effect::Reset(_) => {}
@@ -335,7 +345,7 @@ impl Session {
         coils.chain(outputs).chain(due).collect()
     }
 
-    /// Bobinas cujo estado varia dentro do ciclo iniciado no passo `first`.
+    /// Bobinas e comandos cujo estado varia dentro do ciclo iniciado no passo `first`.
     fn unstable(
         &self,
         current: &[u64],
@@ -349,10 +359,12 @@ impl Session {
             }
         }
         let coils = self.circuit.coils.iter().enumerate();
-        coils
+        // Um variador tem dois comandos e aparece uma vez.
+        let found: BTreeSet<_> = coils
             .filter(|(i, _)| varies[i / 64] >> (i % 64) & 1 == 1)
             .map(|(_, id)| id.clone())
-            .collect()
+            .collect();
+        found.into_iter().collect()
     }
 }
 

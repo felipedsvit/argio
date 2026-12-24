@@ -339,6 +339,10 @@ pub(super) fn tour(
     look(&mut screen, "simulação ligada");
     screen.press(texts.stop());
 
+    screen.key(COMMAND, Key::P);
+    screen.settle();
+    look(&mut screen, "impressão");
+
     let coil = screen.symbol("K1");
     screen.click(coil);
     screen.key(Modifiers::NONE, Key::Delete);
@@ -531,6 +535,15 @@ fn untranslated(source: &str) -> Vec<String> {
         "N1",
         "contactor.",
         "protection.motor_breaker.",
+        // O nome do formato, igual nos três idiomas, e o que abre um arquivo em cada sistema.
+        "PDF",
+        "pdf",
+        "impressao.pdf",
+        "SystemRoot",
+        "explorer.exe",
+        "macos",
+        "/usr/bin/open",
+        "/usr/bin/xdg-open",
     ];
     let outside = |text: &str| {
         let parts = text.split('{').map(|part| part.split_once('}').map_or(part, |(_, rest)| rest));
@@ -567,6 +580,8 @@ fn every_visible_text_should_come_from_the_catalog() {
             let name = path.file_name().unwrap().to_str().unwrap();
             if path.is_dir() && name != "tests" {
                 folders.push(path);
+            } else if ["pdf.rs", "font.rs"].contains(&name) {
+                // Só tem a sintaxe do arquivo: as palavras da folha chegam prontas da janela.
             } else if name.ends_with(".rs") && name != "tests.rs" && name != "i18n.rs" {
                 let found = untranslated(&fs::read_to_string(&path).unwrap());
                 assert!(found.is_empty(), "{}: {found:?}", path.display());

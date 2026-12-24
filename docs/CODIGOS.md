@@ -20,6 +20,7 @@ ARGIO_ATUALIZAR=1 cargo test --locked -p argio-tools --lib code
 | `unlinked_contact` | Um contato não está associado a uma bobina. | O contato |
 | `loose_junction` | Uma junção une menos de dois fios. É um aviso e não impede a simulação. | A junção |
 | `earth_load` | Uma carga tem um terminal no condutor de proteção (PE) e nunca é alimentada. É um aviso. | A carga |
+| `diode_without_direct` | Um diodo está em um esquema sem corrente contínua e nunca conduz. É um aviso. | O diodo |
 | `motor_fault` | Um motor alimentado tem um defeito: falta ou repete fase, enrolamentos sem fechamento, ou PE sem ligação. É um aviso. | O motor |
 | `short_circuit` | Os polos da fonte, ou dois condutores vivos da alimentação, estão ligados. Encerra a simulação. | Os contatos e botões do caminho, se houver |
 | `earth_short` | Um condutor da alimentação está ligado ao condutor de proteção (PE). Encerra a simulação. | Os contatos e botões do caminho, se houver |

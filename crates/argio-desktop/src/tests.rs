@@ -6,6 +6,7 @@ mod disk;
 mod keyboard;
 mod languages;
 mod log;
+mod print;
 mod reader;
 
 use crate::canvas::{Canvas, Tool};
@@ -136,6 +137,15 @@ impl Screen {
         let mut screen = Self::empty();
         let path = screen.path("motores-cc.aio");
         fs::write(&path, include_str!("../../../fuzz/seeds/aio-v15-dc-motors.aio")).unwrap();
+        screen.open(path);
+        screen
+    }
+
+    /// Uma janela com fontes, partida eletrônica, variadores, diodo e eletroválvula.
+    fn converters() -> Self {
+        let mut screen = Self::empty();
+        let path = screen.path("conversores.aio");
+        fs::write(&path, include_str!("../../../fuzz/seeds/aio-v22-converters.aio")).unwrap();
         screen.open(path);
         screen
     }

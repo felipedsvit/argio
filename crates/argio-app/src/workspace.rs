@@ -33,6 +33,10 @@ pub enum Event {
     /// O arquivo continua como estava, e o projeto, pendente. `false` se ele já não é o projeto
     /// ativo, e repetir gravaria outro no lugar.
     SaveFailed(PathBuf, SaveError, bool),
+    /// O PDF foi gravado. `false` se o sistema não confirmou que chegou ao dispositivo.
+    Exported(PathBuf, bool),
+    /// O PDF não foi gravado, e o que houver no destino continua como estava.
+    ExportFailed(PathBuf, SaveError),
     /// A thread de entrada e saída parou. O que estava em andamento precisa ser pedido de novo.
     Interrupted,
     /// Há trabalho de sessões que terminaram sem salvar, em [`Workspace::recoverable`].
@@ -58,6 +62,7 @@ enum Done {
     SessionStarted(Result<Arc<RecoverySession>, RecoveryError>),
     Opened(u64, PathBuf, Result<(CheckedDocument, ProjectFile), OpenError>),
     Saved(PathBuf, Version, Result<Saved, SaveError>),
+    Exported(PathBuf, Result<Option<io::Error>, SaveError>),
     Copied(Version, Result<(), RecoveryError>),
     Cleared(io::Result<()>),
     Found(io::Result<Vec<Abandoned>>),
@@ -258,6 +263,15 @@ impl<D: Disk + Send + Sync + 'static> Workspace<D> {
         });
     }
 
+    /// Grava um arquivo feito a partir do projeto, como o PDF. O projeto não fica salvo por isso.
+    /// `replace` confirma a substituição do que houver no destino.
+    pub fn export(&mut self, path: PathBuf, bytes: Vec<u8>, replace: bool) {
+        self.worker.send("export", move |disk| {
+            let result = argio_storage::export(disk, &path, &bytes, replace);
+            Done::Exported(path, result)
+        });
+    }
+
     /// Grava as preferências da pessoa. Não tem relação com o projeto nem com o histórico dele.
     pub fn save_preferences(&mut self, path: PathBuf, preferences: Preferences) {
         self.worker
@@ -391,6 +405,10 @@ impl<D: Disk + Send + Sync + 'static> Workspace<D> {
                 }
                 Some(event)
             }
+            Done::Exported(path, result) => Some(match result {
+                Ok(unconfirmed) => Event::Exported(path, unconfirmed.is_none()),
+                Err(error) => Event::ExportFailed(path, error),
+            }),
             Done::Copied(version, result) => {
                 self.copying = false;
                 match result {

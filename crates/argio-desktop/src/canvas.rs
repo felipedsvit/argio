@@ -3,6 +3,9 @@
 mod keys;
 pub mod reader;
 mod scenery;
+mod sheet;
+
+pub use sheet::UNIT;
 
 use crate::i18n::Texts;
 use crate::layers::Layers;
@@ -107,6 +110,8 @@ pub struct Canvas {
     pub show_values: bool,
     /// Esconde apenas as linhas da grade.
     pub hide_grid: bool,
+    /// Só o desenho, para a folha impressa, sem as marcas que ajudam a editar.
+    technical: bool,
     view: View,
     gesture: Option<Gesture>,
     fitted: bool,
@@ -844,8 +849,13 @@ impl Canvas {
                 frame(palette.accent, 2.0);
             }
             let ink = Ink { line: palette.line, active: palette.active, dark: palette.dark };
-            let mode =
-                if running.is_on() { RenderMode::Simulation(state) } else { RenderMode::Editor };
+            let mode = if running.is_on() {
+                RenderMode::Simulation(state)
+            } else if self.technical {
+                RenderMode::Technical
+            } else {
+                RenderMode::Editor
+            };
             symbol::draw(painter, &self.view, component, mode, ink);
             let mut note = note(document, component, state, running.is_on(), texts);
             if self.show_values {
@@ -930,7 +940,18 @@ impl Canvas {
         let body = view::body(component);
         let (right, up, down) =
             (body.max.x - center.x, center.y - body.min.y, body.max.y - center.y);
-        let (label, below) = if vertical {
+        // Os fios de comando saem todos pela direita, então o texto vai para a esquerda.
+        let commanded = find(&component.kind).is_some_and(|found| {
+            let role = found.role;
+            matches!(
+                role,
+                ElectricalRole::Starter { .. } | ElectricalRole::Converter { commanded: true, .. }
+            )
+        });
+        let (label, below) = if vertical && commanded && component.rotation == Rotation::R0 {
+            let x = body.min.x - center.x - 0.2;
+            ((vec2(x, -0.1), Align2::RIGHT_BOTTOM), (vec2(x, 0.0), Align2::RIGHT_TOP))
+        } else if vertical {
             // Um terminal ao lado, como a saída de um detector, também pede espaço.
             let side = terminals(component)
                 .map(|(_, at)| i16::try_from(at.0 - component.at.x()).unwrap_or(0))
@@ -1044,6 +1065,7 @@ pub(crate) fn motion_text(motion: Motion, texts: Texts) -> String {
         Fault::BothWindings => texts.fault_both_windings(),
         Fault::RotorOpen => texts.fault_rotor_open(),
         Fault::MissingCapacitor => texts.fault_missing_capacitor(),
+        Fault::WrongCurrent => texts.fault_wrong_current(),
     });
     let speed = motion.speed.map(|found| match found {
         Speed::Low => texts.speed_low(),
@@ -1073,7 +1095,9 @@ fn state_note(
                 (!clear).then(|| (coil.to_owned(), false))
             }
         },
-        ElectricalRole::Coil { .. } if running && state.active => {
+        ElectricalRole::Coil { .. } | ElectricalRole::Solenoid { .. }
+            if running && state.active =>
+        {
             Some((texts.energized().to_owned(), false))
         }
         ElectricalRole::Latch { .. } if running && state.latched => {
@@ -1094,6 +1118,11 @@ fn state_note(
         }
         ElectricalRole::Transformer { .. } if running && state.active => {
             Some((texts.energized().to_owned(), false))
+        }
+        ElectricalRole::Starter { .. } | ElectricalRole::Converter { .. }
+            if running && state.active =>
+        {
+            Some((texts.switched_on().to_owned(), false))
         }
         ElectricalRole::Brake { .. } if running && state.active => {
             Some((texts.brake_released().to_owned(), false))
@@ -1144,6 +1173,10 @@ fn state_note(
         | ElectricalRole::Lamp { .. }
         | ElectricalRole::Sounder { .. }
         | ElectricalRole::Resistor { .. }
+        | ElectricalRole::Solenoid { .. }
+        | ElectricalRole::Diode { .. }
+        | ElectricalRole::Starter { .. }
+        | ElectricalRole::Converter { .. }
         | ElectricalRole::Emitter { .. }
         | ElectricalRole::Source { .. }
         | ElectricalRole::Mains { .. }

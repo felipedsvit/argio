@@ -79,6 +79,10 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
         // O esquema só usa coordenadas inteiras: o encaixe não se desliga, e por isso não é botão.
         mark(ui, texts.chip_snap(), texts.snap_always());
         let count = self.report.as_ref().map_or(0, |(_, report)| report.problems.len());
+        // Durante a simulação, não há o que estar pronto.
+        if running && count == 0 {
+            return;
+        }
         let text = match count {
             0 => texts.ready().to_owned(),
             count => texts.problems(count),

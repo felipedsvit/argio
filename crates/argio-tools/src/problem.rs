@@ -125,6 +125,12 @@ impl Problem {
                  connect it between two live conductors",
             )
             .about(document, [id]),
+            Warning::DiodeWithoutDirect(id) => Self::new(
+                Code::DiodeWithoutDirect,
+                "this diode never conducts: the schematic has no direct current, and half-wave \
+                 rectification is not simulated; use supply.rectifier to get direct current",
+            )
+            .about(document, [id]),
         }
     }
 
@@ -148,6 +154,9 @@ impl Problem {
             }
             Fault::MissingCapacitor => {
                 "this motor capacitor terminal W1 must reach one of the two supply conductors of U1 and V1, so it does not turn"
+            }
+            Fault::WrongCurrent => {
+                "this motor is powered with the wrong kind of current, direct instead of alternating or the opposite, so it does not turn"
             }
             Fault::MissingField => {
                 "this motor armature is powered but its field is not, so it does not turn"

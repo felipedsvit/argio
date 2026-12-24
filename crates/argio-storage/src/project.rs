@@ -1,6 +1,6 @@
 //! Abertura e salvamento de um arquivo de projeto.
 
-use crate::atomic_write::{create, replace, replace_with, writable};
+use crate::atomic_write::{self, create, replace, replace_with, writable};
 use crate::disk::Disk;
 use crate::fingerprint::Fingerprint;
 use crate::format::{self, MAX_BYTES, ReadError, WriteError};
@@ -46,6 +46,31 @@ pub enum SaveError {
     /// O arquivo não pôde ser lido ou substituído.
     #[error("could not write the file")]
     Io(#[from] io::Error),
+}
+
+/// Grava um arquivo que não é um projeto, como o PDF de um esquema. Não guarda a versão anterior.
+///
+/// `replace` diz que a pessoa já confirmou a substituição do que houver no destino. Devolve
+/// `Some` se o conteúdo está lá, mas o sistema não confirmou que chegou ao dispositivo.
+///
+/// # Errors
+///
+/// [`SaveError::Exists`] sem `replace`, se o destino existir, e [`SaveError::Io`] nas outras falhas.
+/// O arquivo continua como estava.
+pub fn export<D: Disk>(
+    disk: &D,
+    path: &Path,
+    bytes: &[u8],
+    replace: bool,
+) -> Result<Option<io::Error>, SaveError> {
+    let target = disk.resolve(path)?;
+    if replace {
+        return Ok(atomic_write::replace(disk, &target, bytes)?);
+    }
+    create(disk, &target, bytes).map_err(|error| {
+        let taken = error.kind() == io::ErrorKind::AlreadyExists;
+        if taken { SaveError::Exists } else { error.into() }
+    })
 }
 
 /// O que o destino deve conter para ser substituído sem perguntar.

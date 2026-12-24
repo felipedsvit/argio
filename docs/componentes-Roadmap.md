@@ -10,27 +10,27 @@ Nas linhas `Implementado` e `Parcial`, chave e terminais são os do código ([de
 
 **79 componentes e 208 variações** acompanhados, nas categorias 1 a 11 e 19. As ferramentas de desenho ficam fora.
 
-Situação das variações: **148** `Implementado`, **32** `Parcial`, **0** `Proposto`, **0** `A definir`, **28** `Adiado`. O programa tem **167 tipos**, com de um a dez terminais. Além deles, fios e junções.
+Situação das variações: **158** `Implementado`, **32** `Parcial`, **0** `Proposto`, **0** `A definir`, **18** `Adiado`. O programa tem **177 tipos**, com de um a dez terminais. Além deles, fios e junções.
 
 **Adiadas** — As categorias 12 a 18 não são acompanhadas por enquanto: 12 Lógica, 13 Ladder, 14 GRAFCET, 15 Entrada/Saída e 16 Atuadores pneumáticos (39 componentes e 55 variações no catálogo), e 17 e 18, Símbolos 2D e 3D, que são formas de representar.
 
-Por enquanto, só o que é **elétrico**, sem eletrônica; os sensores continuam. Nas categorias acompanhadas, ficam `Adiado`: diodo, retificador e fontes de alimentação (categoria 1); partida eletrônica, inversor, variadores e controlador de motor de passo (categoria 6); todos os relés eletrônicos (categoria 11); o intertravamento, que é mecânico (C04-09); e a bobina de eletroválvula, que só comanda pneumática (C10-04). Continuam contados na tabela.
+Por enquanto, só o que é **elétrico**; os sensores continuam. Diodo, retificador, fontes de alimentação, partida eletrônica, variadores e a bobina de eletroválvula entraram com a [ADR-035](ADR.md#adr-035--conversores-partida-eletrônica-e-diodo). Nas categorias acompanhadas, ficam `Adiado`: os blocos de comando separados e os controladores de motor de passo (categoria 6); todos os relés eletrônicos (categoria 11); e o intertravamento, que é mecânico (C04-09). Continuam contados na tabela.
 
 | # | Categoria | Componentes | Variações | Implementado | Parcial | Adiado |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| 1 | Alimentações | 7 | 19 | 15 | 0 | 4 |
+| 1 | Alimentações | 7 | 19 | 19 | 0 | 0 |
 | 2 | Fusíveis, Seccionadoras | 3 | 15 | 15 | 0 | 0 |
 | 3 | Disjuntores | 5 | 15 | 15 | 0 | 0 |
 | 4 | Contatores, Interruptores | 3 | 9 | 8 | 0 | 1 |
 | 5 | Motores | 12 | 12 | 12 | 0 | 0 |
-| 6 | Potência | 8 | 14 | 2 | 1 | 11 |
+| 6 | Potência | 8 | 14 | 7 | 1 | 6 |
 | 7 | Contatos | 4 | 16 | 16 | 0 | 0 |
 | 8 | Acionamentos | 5 | 20 | 20 | 0 | 0 |
 | 9 | Detectores | 7 | 39 | 8 | 31 | 0 |
-| 10 | Bobinas, Sinalizações | 8 | 10 | 9 | 0 | 1 |
+| 10 | Bobinas, Sinalizações | 8 | 10 | 10 | 0 | 0 |
 | 11 | Relés eletrônicos | 11 | 11 | 0 | 0 | 11 |
 | 19 | Cabos e Conexões | 6 | 28 | 28 | 0 | 0 |
-| | **Total** | **79** | **208** | **148** | **32** | **28** |
+| | **Total** | **79** | **208** | **158** | **32** | **18** |
 
 ### Regra de contagem e pontos a confirmar
 
@@ -137,10 +137,10 @@ Perfil: FONTE.
 | C01-11 | Alimentação | − | `source.dc.minus` | - | polo de retorno; todos os `−` são o mesmo ponto; não se mistura com fonte de dois polos | 1 terminal, em baixo; prefixo G | P | Implementado |
 | C01-12 | Alimentação | +− | `source.dc2` | +, - | fonte ideal; exatamente uma por circuito, sem polos avulsos | prefixo G | — | Implementado |
 | C01-13 | Transformador | Transformador | `supply.transformer` | A1, A2, B1, B2 | isolação: o secundário é uma fonte à parte, alimentada enquanto o primário estiver; a relação fica no rótulo e não entra na simulação | relação no rótulo | AC, T | Implementado |
-| C01-14 | Diodo | Diodo | `power.diode` | A, K | conduz num só sentido | orientação do símbolo importa | P | Adiado |
-| C01-15 | Retificador | Retificador | `supply.rectifier` | L, N, +, − | saída CC com entrada CA | símbolo de ponte | AC, T | Adiado |
-| C01-16 | Fonte de alimentação | I | `supply.psu.1ph` | L, N, +, − | saída CC se houver L e N | tensão de saída no rótulo | AC, T | Adiado |
-| C01-17 | Fonte de alimentação | III | `supply.psu.3ph` | L1, L2, L3, +, − | saída CC se houver as três fases | tensão de saída no rótulo | AC, T | Adiado |
+| C01-14 | Diodo | Diodo | `power.diode` | A, K | conduz num só sentido | orientação do símbolo importa | P | Implementado |
+| C01-15 | Retificador | Retificador | `supply.rectifier` | L, N, +, − | saída CC com entrada CA | símbolo de ponte | AC, T | Implementado |
+| C01-16 | Fonte de alimentação | I | `supply.psu.1ph` | L, N, +, − | saída CC se houver L e N | tensão de saída no rótulo | AC, T | Implementado |
+| C01-17 | Fonte de alimentação | III | `supply.psu.3ph` | L1, L2, L3, +, − | saída CC se houver as três fases | tensão de saída no rótulo | AC, T | Implementado |
 | C01-18 | Bateria | Bateria | `source.battery` | +, - | fonte ideal, como `source.dc2`; exatamente uma fonte por circuito, sem polos avulsos | duas células; prefixo G | — | Implementado |
 | C01-19 | Tomada | Tomada | `supply.socket` | L, N, PE | repassa cada condutor, sem ligar os terminais entre si | símbolo de tomada; prefixo X | — | Implementado |
 
@@ -232,13 +232,13 @@ Perfil: POTÊNCIA.
 | C06-01 | Resistor | I | `power.resistor.i` | 1, 2 | carga: com corrente quando sozinho entre os polos; em série com outra carga, encerra a simulação | valor no rótulo; prefixo R | — | Parcial |
 | C06-02 | Resistor | III | `power.resistor.iii` | U1, U2, V1, V2, W1, W2 | três cargas; em estrela, o ponto comum pode flutuar | três elementos | T, AC | Implementado |
 | C06-03 | Autotransformador | III | `power.autotransformer.iii` | L1, L2, L3, T1, T2, T3, 0 | cada entrada segue para a saída de mesmo número; a redução não é simulada e o ponto zero é opcional | derivações | T, AC | Implementado |
-| C06-04 | Soft starter | Partida eletrônica | `power.soft_starter` | L1, L2, L3, T1, T2, T3 | rampa de partida e parada | bloco com entradas e saídas | T, AC, C | Adiado |
+| C06-04 | Soft starter | Partida eletrônica | `power.soft_starter` | L1, L2, L3, T1, T2, T3, A1, A2 | conduz enquanto comandado; a rampa não é simulada | bloco com entradas e saídas | T, AC, C | Implementado |
 | C06-05 | Controle de partida eletrônica CA | Controle | `control.soft_starter` | a definir | ordens de partida e parada | bloco de comando | T, C | Adiado |
 | C06-06 | Controle de inversor eletrônico CA | Controle | `control.inverter` | a definir | ordens de marcha, sentido e velocidade | bloco de comando | T, C | Adiado |
-| C06-07 | Variador de velocidade | CA II | `power.drive.ac.ii` | L1, L2, L3, U, V, W (a definir) | velocidade e sentido comandados | versão II | T, AC, C, M | Adiado |
-| C06-08 | Variador de velocidade | CA III | `power.drive.ac.iii` | L1, L2, L3, U, V, W (a definir) | velocidade e sentido comandados | versão III | T, AC, C, M | Adiado |
-| C06-09 | Variador de velocidade | CC II | `power.drive.dc.ii` | L, N, A1, A2 (a definir) | velocidade e sentido comandados | versão II | T, AC, C, M | Adiado |
-| C06-10 | Variador de velocidade | CC III | `power.drive.dc.iii` | L, N, A1, A2 (a definir) | velocidade e sentido comandados | versão III | T, AC, C, M | Adiado |
+| C06-07 | Variador de velocidade | CA II | `power.drive.ac.ii` | L, N, U, V, W, FWD, REV, COM | velocidade e sentido comandados | entrada monofásica | T, AC, C, M | Implementado |
+| C06-08 | Variador de velocidade | CA III | `power.drive.ac.iii` | L1, L2, L3, U, V, W, FWD, REV, COM | velocidade e sentido comandados | entrada trifásica | T, AC, C, M | Implementado |
+| C06-09 | Variador de velocidade | CC II | `power.drive.dc.ii` | L, N, A1, A2, FWD, REV, COM | velocidade e sentido comandados | entrada monofásica | T, AC, C, M | Implementado |
+| C06-10 | Variador de velocidade | CC III | `power.drive.dc.iii` | L1, L2, L3, A1, A2, FWD, REV, COM | velocidade e sentido comandados | entrada trifásica | T, AC, C, M | Implementado |
 | C06-11 | Controle de variador | CA | `control.drive.ac` | a definir | referência de velocidade | bloco de comando | T, C | Adiado |
 | C06-12 | Controle de variador | CC | `control.drive.dc` | a definir | referência de velocidade | bloco de comando | T, C | Adiado |
 | C06-13 | Controlador de motor de passo | CLK/DIR | `power.stepper_driver.clk_dir` | CLK, DIR, fases | um passo por pulso, sentido por DIR | bloco | T, C | Adiado |
@@ -349,7 +349,7 @@ Perfil: BOBINA e SINALIZAÇÃO.
 | C10-01 | Bobina de contator/relé | Contator/relé | `coil.relay` | A1, A2 | mesmo comportamento da monoestável | mesmo tipo de C10-02 | — | Implementado |
 | C10-02 | Bobina | Monoestável | `coil.relay` | A1, A2 | energizada enquanto alimentada; comanda vários contatos | prefixo K | — | Implementado |
 | C10-03 | Bobina | Biestável | `coil.latching` | A1, A2, B1, B2 | guarda o estado; define e apaga | símbolo de retenção | T, P | Implementado |
-| C10-04 | Bobina | Eletroválvula | `coil.solenoid` | A1, A2 | atua a válvula pneumática vinculada | prefixo Y; a válvula comandada está na categoria 16, adiada | P | Adiado |
+| C10-04 | Bobina | Eletroválvula | `coil.solenoid` | A1, A2 | atua a válvula pneumática vinculada | prefixo Y; a válvula comandada não faz parte do esquema | P | Implementado |
 | C10-05 | Sinalizador | vermelho | `lamp.pilot` com `color` = `red` | X1, X2 | acesa quando alimentada (igual nas três) | preenchimento aceso na cor, com a sigla `RD` sob o rótulo | — | Implementado |
 | C10-06 | Sinalizador | verde | `lamp.pilot` com `color` = `green` | X1, X2 | acesa quando alimentada (igual nas três) | preenchimento aceso na cor, com a sigla `GN` sob o rótulo | — | Implementado |
 | C10-07 | Sinalizador | âmbar | `lamp.pilot` com `color` = `amber` | X1, X2 | acesa quando alimentada (igual nas três) | preenchimento aceso na cor, com a sigla `AM` sob o rótulo | — | Implementado |

@@ -9,6 +9,7 @@ mod i18n;
 mod icons;
 mod layers;
 mod log;
+mod pdf;
 mod symbol;
 #[cfg(test)]
 mod tests;
@@ -26,12 +27,13 @@ use eframe::icon_data::from_png_bytes;
 use i18n::Choice;
 use log::Log;
 use rfd::AsyncFileDialog;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::Instant;
-use window::{Ask, Next, Window};
+use window::{Ask, Next, PDF, Window};
 
 type Picked = (Ask, Option<PathBuf>);
 
@@ -92,6 +94,10 @@ impl App {
                 let chosen = dialog.add_filter(kind, &[EXTENSION]).set_file_name(name).save_file();
                 thread::Builder::new().spawn(move || answer(ask, pollster::block_on(chosen)))
             }
+            Ask::Export(name) => {
+                let chosen = dialog.add_filter("PDF", &[PDF]).set_file_name(name).save_file();
+                thread::Builder::new().spawn(move || answer(ask, pollster::block_on(chosen)))
+            }
             Ask::SavePackage(name) => {
                 let chosen = dialog
                     .set_title(self.window.texts().save_package())
@@ -120,10 +126,31 @@ impl eframe::App for App {
         if let Some(ask) = self.window.next_ask() {
             self.choose(ask, ui.ctx(), frame);
         }
+        if let Some(path) = self.window.next_print()
+            && view(&path).is_err()
+        {
+            self.window.print_failed();
+        }
         if let Some(started) = self.started.take() {
             tracing::info!(first_frame_ms = started.elapsed().as_millis());
         }
     }
+}
+
+/// Abre o PDF no programa do sistema, sem esperar que ele feche.
+fn view(path: &Path) -> std::io::Result<()> {
+    let program = if cfg!(windows) {
+        let root = std::env::var_os("SystemRoot").map(PathBuf::from).filter(|p| p.is_absolute());
+        root.ok_or(std::io::ErrorKind::NotFound)?.join("explorer.exe")
+    } else if cfg!(target_os = "macos") {
+        PathBuf::from("/usr/bin/open")
+    } else {
+        PathBuf::from("/usr/bin/xdg-open")
+    };
+    let mut child = Command::new(program).arg(path).spawn()?;
+    // Alguém precisa recolher o processo quando ele terminar.
+    thread::Builder::new().spawn(move || drop(child.wait()))?;
+    Ok(())
 }
 
 fn main() -> eframe::Result {

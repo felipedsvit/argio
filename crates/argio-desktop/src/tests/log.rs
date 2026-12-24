@@ -29,7 +29,7 @@ fn lines(folder: &Path) -> Vec<String> {
         "find_copies",
         "finish",
     ];
-    let others = ["save_preferences", "discard_copy"];
+    let others = ["save_preferences", "discard_copy", "export"];
     let texts: BTreeSet<_> =
         codes.chain(operations).chain(others).map(|text| format!("\"{text}\"")).collect();
     let log = fs::read_to_string(folder.join("registro.log")).unwrap();
