@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <circle cx="8" cy="8" r="4" fill="none" stroke="#e1e5ec" stroke-width="1.333"/>
+  <circle cx="8" cy="8" r="1.5" fill="none" stroke="#e1e5ec" stroke-width="1.333"/>
+  <polyline points="12,8 14.5,8" fill="none" stroke="#e1e5ec" stroke-width="1.333"/>
+  <polyline points="10.828,10.828 12.596,12.596" fill="none" stroke="#e1e5ec" stroke-width="1.333"/>
+  <polyline points="8,12 8,14.5" fill="none" stroke="#e1e5ec" stroke-width="1.333"/>
+  <polyline points="5.172,10.828 3.404,12.596" fill="none" stroke="#e1e5ec" stroke-width="1.333"/>
+  <polyline points="4,8 1.5,8" fill="none" stroke="#e1e5ec" stroke-width="1.333"/>
+  <polyline points="5.172,5.172 3.404,3.404" fill="none" stroke="#e1e5ec" stroke-width="1.333"/>
+  <polyline points="8,4 8,1.5" fill="none" stroke="#e1e5ec" stroke-width="1.333"/>
+  <polyline points="10.828,5.172 12.596,3.404" fill="none" stroke="#e1e5ec" stroke-width="1.333"/>
+</svg>

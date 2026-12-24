@@ -1,0 +1,38 @@
+# ArgIO
+
+Editor e simulador desktop de esquemas elétricos de comando, escrito em Rust. Também pode ser operado por linha de comando e por assistentes de IA, com um servidor MCP próprio.
+
+> A simulação representa apenas estados lógicos de comando. Ela não calcula tensão, corrente nem dimensionamento e não substitui a revisão de um profissional habilitado.
+
+## Situação
+
+Em desenvolvimento, sem versão publicada. A janela está em português, espanhol e inglês e só foi conferida em Linux.
+
+## Compilar e executar
+
+Requer o `rustup`, que instala a versão definida em `rust-toolchain.toml`, além de `cmake` e um compilador de C.
+
+```sh
+cargo run -p argio-desktop
+cargo run -p argio-cli -- simulate docs/exemplos/selo.aio S1 - S0
+cargo run -p argio-cli -- mcp --folder docs/exemplos
+cargo test --locked
+```
+
+Os pacotes de Linux (`.deb`, `.rpm` e AppImage) são gerados em contêineres Docker com `packaging/linux/build.sh`.
+
+## Documentação
+
+- [Requisitos](docs/PRD.md)
+- [Decisões de arquitetura](docs/ADR.md)
+- [Modelo de domínio](docs/DDD.md)
+- [Ferramentas](docs/FERRAMENTAS.md)
+- [Códigos de problema](docs/CODIGOS.md)
+
+## Segurança
+
+Veja [SECURITY.md](SECURITY.md).
+
+## Licença
+
+Copyright © 2026. Todos os direitos reservados. O uso do aplicativo segue o [aviso](LICENSES/AVISOS.md), ainda em minuta. Componentes e fontes de terceiros seguem as próprias licenças; a fonte Inter, em `fonts/layout/Inter`, usa a [SIL Open Font License 1.1](fonts/layout/Inter/LICENSE.txt).

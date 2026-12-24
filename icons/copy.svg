@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <polyline points="2,11 2,1.5 9,1.5" fill="none" stroke="#e1e5ec" stroke-width="1.333"/>
+  <polygon points="5,4 11,4 11,14.5 5,14.5" fill="#e1e5ec"/>
+  <polygon points="11,7 14,7 14,14.5 11,14.5" fill="#e1e5ec"/>
+  <polygon points="11.7,4 14,6.3 11.7,6.3" fill="#e1e5ec"/>
+</svg>
