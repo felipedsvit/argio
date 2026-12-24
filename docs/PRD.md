@@ -380,4 +380,11 @@ O aceite da primeira versão exige que os cenários CA-01 a CA-49 passem e que c
 
 ## Pontos a confirmar
 
-O público, o recorte de componentes e a fidelidade lógica são propostas para a primeira versão. Antes de publicar os pacotes, definir os sistemas e distribuições mínimos, as arquiteturas de Windows e Linux, a licença do projeto, a contratação dos certificados de assinatura e da conta Apple Developer. O `.dmg` para macOS é a proposta registrada na [ADR-006](ADR.md). Também falta confirmar a convenção gráfica dos símbolos.
+Definido em 24/12/2026 para a primeira entrega, que é só de Linux e sem atualização automática:
+
+- **Sistemas mínimos** — Debian 13, Ubuntu 24.04 LTS e Fedora 44, ou mais novos, os que `packaging/linux/test.sh` confere. O AppImage pode funcionar em outros com glibc 2.35 ou mais nova, sem conferência.
+- **Arquitetura** — Só x86_64.
+- **Licença** — [AGPL-3.0-only](../LICENSE). Os avisos de segurança elétrica e de privacidade estão em [`LICENSES/AVISOS.md`](../LICENSES/AVISOS.md).
+- **Convenção dos símbolos** — IEC 60617. A conferência de cada símbolo contra a norma continua em revisão.
+
+O público, o recorte de componentes e a fidelidade lógica continuam como propostas. Antes de entregar para Windows e macOS, falta contratar o certificado de assinatura e a conta Apple Developer. O `.dmg` para macOS é a proposta registrada na [ADR-006](ADR.md).
