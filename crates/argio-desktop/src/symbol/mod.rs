@@ -25,6 +25,7 @@ mod tests;
 mod transformers;
 
 pub use bounds::sensitive;
+pub use dimensions::line_px;
 pub use metadata::{Standard, SymbolMetadata, ValidationStatus, metadata};
 pub use state::{Ink, RenderMode, State};
 

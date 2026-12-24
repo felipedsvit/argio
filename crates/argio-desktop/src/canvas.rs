@@ -889,7 +889,8 @@ impl Canvas {
     }
 
     fn paint_wires(&self, painter: &Painter, palette: &Palette, document: &Document, texts: Texts) {
-        let width = (self.view.scale() * 0.1).clamp(1.0, 3.0);
+        // Mesma espessura dos símbolos, para que o desenho tenha um só peso de linha.
+        let width = symbol::line_px(self.view.scale());
         let mut degree: BTreeMap<&Endpoint, usize> = BTreeMap::new();
         for (id, wire) in document.wires() {
             if self.layers.hides_wire(wire) {

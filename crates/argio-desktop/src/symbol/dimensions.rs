@@ -13,11 +13,25 @@ pub const CONTACT_Y: f32 = 0.8;
 /// Quanto a ponta de uma lâmina aberta se afasta para a esquerda.
 pub const CONTACT_GAP: f32 = 0.75;
 
-/// Espessura nominal do traço. Na tela, fica entre 1 e 4 pixels.
+/// Espessura nominal do traço, em unidades de grade. Símbolos e cabos usam a mesma, para que o
+/// desenho tenha um só peso de linha.
 pub const LINE_WIDTH: f32 = 0.11;
+
+/// Menor e maior espessura do traço na tela, em pixels.
+const LINE_MIN_PX: f32 = 1.0;
+const LINE_MAX_PX: f32 = 4.0;
 
 /// Quantas vezes o traço grosso, da lâmina fechada, é mais largo que o normal.
 pub const THICK_LINE_FACTOR: f32 = 2.2;
+
+/// Teto da lâmina grossa na tela, em pixels. Sem ele, o zoom alto deixaria a lâmina pesada demais.
+pub const THICK_LINE_MAX_PX: f32 = 6.0;
+
+/// Espessura do traço na tela, em pixels, para `scale` pixels por unidade de grade. Vale para
+/// símbolos e cabos.
+pub fn line_px(scale: f32) -> f32 {
+    (scale * LINE_WIDTH).clamp(LINE_MIN_PX, LINE_MAX_PX)
+}
 
 /// Comprimento de cada traço e de cada intervalo da linha tracejada.
 pub const DASH_LENGTH: f32 = 0.2;

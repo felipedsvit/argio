@@ -1,6 +1,9 @@
 use super::bounds::{SymbolBounds, bounds};
 use super::contacts::{contact_tip, link_x};
-use super::dimensions::{BODY_HALF_WIDTH, CONTACT_Y, DETECTOR_RADIUS, LINE_WIDTH, TERMINAL_Y};
+use super::dimensions::{
+    BODY_HALF_WIDTH, CONTACT_Y, DETECTOR_RADIUS, LINE_WIDTH, TERMINAL_Y, THICK_LINE_FACTOR,
+    THICK_LINE_MAX_PX, line_px,
+};
 use super::pen::Pen;
 use super::state::State;
 use super::{ValidationStatus, metadata, sensitive, shape};
@@ -119,6 +122,17 @@ fn sensitive_area_should_cover_the_drawing() {
         assert!(area.min_x <= drawn.min_x && area.max_x >= drawn.max_x, "{}", definition.key);
         assert!(area.min_x <= -BODY_HALF_WIDTH && area.max_x >= BODY_HALF_WIDTH);
     }
+}
+
+#[test]
+fn line_width_should_grow_with_zoom_within_limits() {
+    // Cabos e símbolos usam esta função. Abaixo e acima dos limites, a espessura para de mudar.
+    assert!((line_px(18.0) - 18.0 * LINE_WIDTH).abs() < 1e-4);
+    assert_eq!(line_px(1.0), 1.0);
+    assert_eq!(line_px(100.0), 4.0);
+    // A lâmina grossa, no zoom máximo, fica no teto e não cresce sem limite.
+    let thick = (THICK_LINE_FACTOR * line_px(100.0)).min(THICK_LINE_MAX_PX);
+    assert_eq!(thick, THICK_LINE_MAX_PX);
 }
 
 /// A medida vem do desenho: o detector vai até a ponta esquerda do losango.

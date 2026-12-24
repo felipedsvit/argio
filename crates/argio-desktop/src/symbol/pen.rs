@@ -2,7 +2,7 @@
 //! e leva à tela. A mesma caneta mede: em vez de desenhar, guarda os limites do que seria desenhado.
 
 use super::bounds::SymbolBounds;
-use super::dimensions::{DASH_LENGTH, LINE_WIDTH, THICK_LINE_FACTOR};
+use super::dimensions::{DASH_LENGTH, LINE_WIDTH, THICK_LINE_FACTOR, THICK_LINE_MAX_PX, line_px};
 use crate::view::View;
 use argio_app::model::Rotation;
 use eframe::egui::{Align2, Color32, FontId, Painter, Pos2, Shape, Stroke, Vec2, vec2};
@@ -46,7 +46,7 @@ impl<'a> Pen<'a> {
         rotation: Rotation,
         color: Color32,
     ) -> Self {
-        let stroke = Stroke::new((view.scale() * LINE_WIDTH).clamp(1.0, 4.0), color);
+        let stroke = Stroke::new(line_px(view.scale()), color);
         Self {
             sink: Sink::Paint { painter, view },
             at,
@@ -143,7 +143,8 @@ impl<'a> Pen<'a> {
     }
 
     pub(super) fn thick(&self, points: &[(f32, f32)]) {
-        let stroke = Stroke::new(self.stroke.width * THICK_LINE_FACTOR, self.stroke.color);
+        let width = (self.stroke.width * THICK_LINE_FACTOR).min(THICK_LINE_MAX_PX);
+        let stroke = Stroke::new(width, self.stroke.color);
         Self { stroke, width: self.width * THICK_LINE_FACTOR, ..*self }.line(points);
     }
 
