@@ -241,7 +241,12 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
     pub(super) fn has_in_hand(&self, tool: &Tool) -> bool {
         match (&self.canvas.tool, tool) {
             (Tool::Insert(held, _), Tool::Insert(kind, _)) => held == kind,
-            (Tool::Wire(_), Tool::Wire(_)) | (Tool::Join, Tool::Join) => true,
+            (Tool::Wire(_), Tool::Wire(_))
+            | (Tool::Join, Tool::Join)
+            | (Tool::Select, Tool::Select)
+            | (Tool::Move(_), Tool::Move(_))
+            | (Tool::Zoom(_), Tool::Zoom(_))
+            | (Tool::Pan, Tool::Pan) => true,
             _ => false,
         }
     }

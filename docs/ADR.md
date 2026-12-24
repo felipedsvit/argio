@@ -967,7 +967,7 @@ alimentação, mas poderia pô-lo sobre um vizinho.
 ## ADR-034 — Janela no estilo de um programa de CAD
 
 **Proposta** — A janela é refeita com a aparência do protótipo: barra de título própria, menus,
-faixa de componentes em cinco abas, abas de projeto, painel lateral, console e barra de estado.
+faixa de componentes em cinco abas e uma de opções, abas de projeto, painel lateral, console e barra de estado.
 Substitui, da [ADR-029](#adr-029--faixa-de-comandos-e-área-de-desenho), a faixa, os menus, o catálogo
 e as cores. O projeto, o formato, as ferramentas e a simulação não mudam.
 
@@ -980,6 +980,11 @@ e as cores. O projeto, o formato, as ferramentas e a simulação não mudam.
   teste confere que todos têm lugar. Cada grupo mostra os tipos que couberem, com o desenho real do
   símbolo, e os demais ficam no menu dele. Abaixo de 1000 × 640, cada grupo é só um menu, e o console
   mostra só a linha.
+- **Aba de opções** — `window/options.rs` reúne as ações sobre o desenho (RF-51). Cada botão chama a
+  mesma função do menu, do atalho ou da barra de estado, e nada existe só na aba, a não ser as
+  ferramentas de mover, de ampliar uma área e de mover a vista. Elas são variantes de `Tool`, e a de
+  mover também tem o atalho `M`. A aba não aparece na biblioteca, que só lista tipos. Durante a
+  simulação a faixa é desabilitada, menos esta aba, em que cada botão decide por si.
 - **Biblioteca** — Fica no painel lateral, junto das propriedades. A procura ignora maiúsculas e
   acentos. `A` ou `Insert` leva a ela, e `Enter` pega o primeiro resultado. Depois da escolha, o
   painel volta ao que mostrava. Um tipo também pode ser arrastado para o desenho.
@@ -994,8 +999,8 @@ e as cores. O projeto, o formato, as ferramentas e a simulação não mudam.
 encaixe nas bordas da tela. Os atalhos do sistema para mover e fechar continuam. Isso só foi
 conferido em Linux com X11. Falta conferir em Wayland, Windows e macOS.
 
-**Verificação** — [CA-83 e CA-87](PRD.md#cenários-de-aceite), o percurso da janela nos três idiomas,
-em três tamanhos, e o contraste nos dois temas.
+**Verificação** — [CA-83, CA-87 e CA-92](PRD.md#cenários-de-aceite), o percurso da janela nos três
+idiomas, em três tamanhos, e o contraste nos dois temas.
 
 ## ADR-035 — Conversores, partida eletrônica e diodo
 

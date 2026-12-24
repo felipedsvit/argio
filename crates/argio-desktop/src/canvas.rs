@@ -42,6 +42,12 @@ pub enum Tool {
     Wire(Option<Draft>),
     /// Une os fios que passam pelo ponto clicado.
     Join,
+    /// Leva a seleção de um ponto de partida, que pode ainda não ter sido escolhido, a outro.
+    Move(Option<Xy>),
+    /// Amplia a área entre dois cantos.
+    Zoom(Option<Vec2>),
+    /// Arrasta a vista.
+    Pan,
 }
 
 /// Fio em andamento.
@@ -84,9 +90,18 @@ fn route_to(change: &Change, place: Xy) -> Option<Vec<Xy>> {
 /// Gesto em andamento com o botão principal.
 #[derive(Clone, Debug, PartialEq)]
 enum Gesture {
-    Move { start: Vec2, delta: Xy },
-    Frame { start: Vec2 },
-    Wire { start: Pos2 },
+    Move {
+        start: Vec2,
+        delta: Xy,
+    },
+    Frame {
+        start: Vec2,
+    },
+    /// Uma ferramenta de dois pontos, com o primeiro já escolhido.
+    Tool {
+        start: Pos2,
+    },
+    Pan,
 }
 
 /// Maior seleção cujos fios são retraçados durante o arraste. Acima disso, o cálculo não caberia em
@@ -95,6 +110,9 @@ const LIVE: usize = 20;
 
 /// Distância, em pontos de tela, a partir da qual um clique vira arraste.
 const DRAG: f32 = 6.0;
+
+/// Menor lado, em unidades de grade, da área que a ferramenta de ampliar aceita.
+const SMALLEST_ZOOM: f32 = 0.5;
 
 /// Estado da área de desenho. Não faz parte do projeto.
 #[derive(Default)]
@@ -259,8 +277,17 @@ impl Canvas {
     pub fn leave_tab(&mut self) {
         self.gesture = None;
         self.preview = None;
-        if matches!(self.tool, Tool::Wire(Some(_))) {
-            self.tool = Tool::Wire(None);
+        match self.tool {
+            Tool::Wire(Some(_)) => self.tool = Tool::Wire(None),
+            Tool::Move(Some(_)) => self.tool = Tool::Move(None),
+            Tool::Zoom(Some(_)) => self.tool = Tool::Zoom(None),
+            Tool::Select
+            | Tool::Insert(..)
+            | Tool::Wire(None)
+            | Tool::Join
+            | Tool::Move(None)
+            | Tool::Zoom(None)
+            | Tool::Pan => {}
         }
     }
 
@@ -293,6 +320,22 @@ impl Canvas {
         self.fitted = false;
     }
 
+    /// Mostra a seleção no maior tamanho que couber, com uma folga em volta.
+    pub fn zoom_selection(&mut self, document: &Document) {
+        let Selection { components, junctions, wires } = &self.selection;
+        let bodies = components.iter().filter_map(|id| document.components().get(id));
+        let joints = junctions.iter().filter_map(|id| document.junctions().get(id));
+        let lines = wires.iter().filter_map(|id| document.wires().get(id));
+        let spot = |at: Xy| Rect::from_min_max(vec(at).to_pos2(), vec(at).to_pos2());
+        let areas = bodies
+            .map(view::body)
+            .chain(joints.map(|joint| spot((joint.at.x(), joint.at.y()))))
+            .chain(lines.flat_map(|wire| view::line(document, wire)).map(spot));
+        if let Some(area) = areas.reduce(Rect::union) {
+            self.view.zoom_to(area.expand(2.0));
+        }
+    }
+
     /// Se o desenho inteiro está na área visível.
     pub fn shows_all(&self, document: &Document) -> bool {
         self.view.shows(document)
@@ -300,7 +343,8 @@ impl Canvas {
 
     /// Se há um arraste ou um fio começado.
     pub fn is_busy(&self) -> bool {
-        self.gesture.is_some() || matches!(self.tool, Tool::Wire(Some(_)))
+        self.gesture.is_some()
+            || matches!(self.tool, Tool::Wire(Some(_)) | Tool::Move(Some(_)) | Tool::Zoom(Some(_)))
     }
 
     /// Seleciona e destaca componentes, e traz o primeiro para a área visível.
@@ -362,6 +406,9 @@ impl Canvas {
             && view::position(document, end).is_none()
         {
             self.tool = Tool::Select;
+        }
+        if matches!(self.tool, Tool::Move(Some(_))) && self.selection == Selection::default() {
+            self.tool = Tool::Move(None);
         }
     }
 
@@ -435,6 +482,9 @@ impl Canvas {
             let moved = self.view.to_drawing(at) - *start;
             *delta = (view::round(moved.x), view::round(moved.y));
         }
+        if self.gesture == Some(Gesture::Pan) {
+            self.view.pan(ui.input(|input| input.pointer.delta()));
+        }
         if released && let Some(gesture) = self.gesture.take() {
             self.release(project, gesture, at)?;
         }
@@ -453,8 +503,12 @@ impl Canvas {
             self.select(project.editor().document().document(), at, modifiers);
             return Ok(());
         }
-        if self.tool == Tool::Wire(None) {
-            self.gesture = Some(Gesture::Wire { start: at });
+        if self.tool == Tool::Pan {
+            self.gesture = Some(Gesture::Pan);
+            return Ok(());
+        }
+        if matches!(self.tool, Tool::Wire(None) | Tool::Move(None) | Tool::Zoom(None)) {
+            self.gesture = Some(Gesture::Tool { start: at });
         }
         self.act(project, self.view.spot(at), modifiers.shift)
     }
@@ -487,9 +541,51 @@ impl Canvas {
                 let (_, (x, y)) = view::anchor(document, spot, &self.layers);
                 self.selection = project.perform(&Action::Edit(Edit::Join(view::point((x, y)))))?;
             }
+            Tool::Move(None) => {
+                let base = spot.snap();
+                self.tool = Tool::Move(None);
+                if self.selection == Selection::default() {
+                    // Sem seleção, move o que estiver no ponto de partida.
+                    let hit = view::hit_with(document, spot, &self.layers);
+                    self.selection = hit.map(chosen).unwrap_or_default();
+                }
+                if self.selection != Selection::default() {
+                    self.tool = Tool::Move(Some((base.x(), base.y())));
+                }
+            }
+            Tool::Move(Some(base)) => {
+                if let Some(edit) = self.moved(base, spot) {
+                    let moved = project.perform(&Action::Edit(edit));
+                    // Depois de uma recusa, dá para tentar em outro lugar.
+                    if moved.is_err() {
+                        self.tool = Tool::Move(Some(base));
+                    }
+                    moved?;
+                } else {
+                    self.tool = Tool::Move(Some(base));
+                }
+            }
+            Tool::Zoom(None) => self.tool = Tool::Zoom(Some(spot.exact_place())),
+            Tool::Zoom(Some(corner)) => {
+                let area = Rect::from_two_pos(corner.to_pos2(), spot.exact_place().to_pos2());
+                if area.width() < SMALLEST_ZOOM || area.height() < SMALLEST_ZOOM {
+                    self.tool = Tool::Zoom(Some(corner));
+                } else {
+                    self.view.zoom_to(area);
+                }
+            }
+            Tool::Pan => self.tool = Tool::Pan,
             Tool::Select => {}
         }
         Ok(())
+    }
+
+    /// A seleção levada do ponto de partida até um lugar. `None` se ela ficaria onde está.
+    fn moved(&self, base: Xy, spot: Spot) -> Option<Edit> {
+        let to = spot.snap();
+        let (dx, dy) = (to.x() - base.0, to.y() - base.1);
+        let selection = self.selection.clone();
+        ((dx, dy) != (0, 0)).then_some(Edit::Move { selection, dx, dy })
     }
 
     fn select(&mut self, document: &Document, at: Pos2, modifiers: Modifiers) {
@@ -501,7 +597,7 @@ impl Canvas {
             Some(Hit::Terminal(end, place)) => {
                 let draft = Draft { from: Anchor::Existing(end), start: place, bends: vec![] };
                 self.tool = Tool::Wire(Some(draft));
-                self.gesture = Some(Gesture::Wire { start: at });
+                self.gesture = Some(Gesture::Tool { start: at });
                 return;
             }
             Some(Hit::Component(id)) => picked.components.insert(id),
@@ -558,14 +654,17 @@ impl Canvas {
                 let document = project.editor().document().document();
                 extend(&mut self.selection, inside(document, frame, &self.layers));
             }
-            Gesture::Wire { start } => {
-                // Um clique simples deixa o fio preso ao ponteiro, e o próximo clique continua.
-                if start.distance(at) > DRAG
-                    && let Tool::Wire(Some(draft)) = std::mem::take(&mut self.tool)
-                {
-                    self.extend_wire(project, draft, self.view.spot(at))?;
+            Gesture::Tool { start } => {
+                // Um clique simples deixa a ferramenta presa ao ponteiro, e o próximo continua.
+                let begun = matches!(
+                    self.tool,
+                    Tool::Wire(Some(_)) | Tool::Move(Some(_)) | Tool::Zoom(Some(_))
+                );
+                if begun && start.distance(at) > DRAG {
+                    self.act(project, self.view.spot(at), false)?;
                 }
             }
+            Gesture::Pan => {}
         }
         Ok(())
     }
@@ -632,7 +731,16 @@ impl Canvas {
                 let (kind, rotation) = (kind.clone(), *rotation);
                 Some(Edit::Insert { kind, label, at: spot.snap(), rotation })
             }
-            (_, Tool::Wire(None) | Tool::Join | Tool::Select) => None,
+            (_, Tool::Move(Some(base))) => self.moved(*base, spot),
+            (
+                _,
+                Tool::Wire(None)
+                | Tool::Join
+                | Tool::Select
+                | Tool::Move(None)
+                | Tool::Zoom(_)
+                | Tool::Pan,
+            ) => None,
         }
     }
 
@@ -974,6 +1082,13 @@ impl Canvas {
         }
     }
 
+    /// O retângulo de uma seleção ou de uma ampliação, de um canto até um ponto da tela.
+    fn paint_frame(&self, painter: &Painter, palette: &Palette, corner: Vec2, to: Pos2) {
+        let frame = Rect::from_two_pos(self.view.to_screen(corner), to);
+        painter.rect_filled(frame, 0, palette.accent.gamma_multiply(0.1));
+        painter.rect_stroke(frame, 0, Stroke::new(1.0, palette.accent), StrokeKind::Inside);
+    }
+
     fn paint_tool(
         &self,
         ui: &Ui,
@@ -984,21 +1099,30 @@ impl Canvas {
         at: Pos2,
     ) {
         if let Some(Gesture::Frame { start }) = &self.gesture {
-            let frame = Rect::from_two_pos(self.view.to_screen(*start), at);
-            painter.rect_filled(frame, 0, palette.accent.gamma_multiply(0.1));
-            painter.rect_stroke(frame, 0, Stroke::new(1.0, palette.accent), StrokeKind::Inside);
+            self.paint_frame(painter, palette, *start, at);
+        }
+        if let Tool::Zoom(Some(corner)) = &self.tool {
+            self.paint_frame(painter, palette, *corner, at);
         }
         let ring = |at: Xy| {
             let radius = (self.view.scale() * 0.4).clamp(5.0, 12.0);
             let stroke = Stroke::new(2.0, palette.accent);
             painter.circle_stroke(self.view.to_screen(vec(at)), radius, stroke);
         };
+        if self.tool == Tool::Pan {
+            if response.contains_pointer() {
+                let held = self.gesture == Some(Gesture::Pan);
+                ui.set_cursor_icon(if held { CursorIcon::Grabbing } else { CursorIcon::Grab });
+            }
+            return;
+        }
         if response.contains_pointer() {
             scenery::crosshair(painter, at, palette.weak);
             ui.set_cursor_icon(CursorIcon::None);
         }
         match &self.tool {
-            Tool::Insert(..) => {}
+            Tool::Move(Some(base)) => ring(*base),
+            Tool::Insert(..) | Tool::Move(None) | Tool::Zoom(_) | Tool::Pan => {}
             Tool::Wire(_) | Tool::Join => {
                 ring(view::anchor(document, self.view.spot(at), &self.layers).1);
             }
@@ -1182,6 +1306,23 @@ fn state_note(
         | ElectricalRole::Mains { .. }
         | ElectricalRole::Pole { .. } => None,
     }
+}
+
+/// Só o elemento encontrado. Um terminal vale pelo componente dele.
+fn chosen(hit: Hit) -> Selection {
+    let mut picked = Selection::default();
+    match hit {
+        Hit::Terminal(Endpoint::Terminal(id, _), _) | Hit::Component(id) => {
+            picked.components.insert(id);
+        }
+        Hit::Terminal(Endpoint::Junction(id), _) | Hit::Junction(id, _) => {
+            picked.junctions.insert(id);
+        }
+        Hit::Wire(id) => {
+            picked.wires.insert(id);
+        }
+    }
+    picked
 }
 
 fn extend(selection: &mut Selection, more: Selection) {

@@ -253,6 +253,12 @@ messages! {
         group_surge group_contactors group_switches group_contacts group_actuators
         group_motors group_coils group_signals group_power group_inductive
         group_capacitive group_photoelectric group_magnetic group_physical short_names
+        section_options group_modify group_zoom group_simulation group_tidy
+        group_show group_sheet select_tool move_tool pan_tool
+        zoom_window zoom_selection short_grid short_numbers short_values
+        short_fit hint_move_start hint_move_end hint_zoom_start hint_zoom_end
+        hint_pan hint_move_start_keys hint_move_end_keys hint_zoom_start_keys hint_zoom_end_keys
+        hint_pan_keys
         title_bar menu_titles close_window maximize restore minimize list_commands
         open_preferences open_library search_symbol library nothing_found side_panel
         minimize_console fit_drawing zoom_in zoom_out mode_edit mode_simulation

@@ -141,30 +141,32 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
 
     /// Mostra ou esconde fios por tipo de condutor e componentes por cor. Só muda o desenho.
     pub(super) fn layers_menu(&mut self, ui: &mut Ui) {
+        ui.menu_button(self.texts.menu_layers(), |ui| self.layers_list(ui));
+    }
+
+    pub(super) fn layers_list(&mut self, ui: &mut Ui) {
         let texts = self.texts;
-        ui.menu_button(texts.menu_layers(), |ui| {
-            let layers = Layers::all();
-            let (conductors, colors): (Vec<Layer>, Vec<Layer>) =
-                layers.into_iter().partition(|layer| matches!(layer, Layer::Conductor(_)));
-            let conductors = (Group::Conductors.title(texts), conductors);
-            for (title, group) in [conductors, (texts.layers_colors(), colors)] {
-                ui.label(RichText::new(title).weak());
-                for layer in &group {
-                    let name = match layer {
-                        Layer::Conductor(key) => texts.conductor_name(key),
-                        Layer::Color(key) => texts.color_name(key),
-                    };
-                    let mut shown = !self.canvas.layers.is_hidden(*layer);
-                    if picked(&ui.checkbox(&mut shown, name)) {
-                        self.canvas.layers.toggle(*layer);
-                    }
+        let layers = Layers::all();
+        let (conductors, colors): (Vec<Layer>, Vec<Layer>) =
+            layers.into_iter().partition(|layer| matches!(layer, Layer::Conductor(_)));
+        let conductors = (Group::Conductors.title(texts), conductors);
+        for (title, group) in [conductors, (texts.layers_colors(), colors)] {
+            ui.label(RichText::new(title).weak());
+            for layer in &group {
+                let name = match layer {
+                    Layer::Conductor(key) => texts.conductor_name(key),
+                    Layer::Color(key) => texts.color_name(key),
+                };
+                let mut shown = !self.canvas.layers.is_hidden(*layer);
+                if picked(&ui.checkbox(&mut shown, name)) {
+                    self.canvas.layers.toggle(*layer);
                 }
             }
-            ui.add_space(4.0);
-            let any = self.canvas.layers.count() > 0;
-            if item(ui, any, texts.layers_show_all(), None) {
-                self.canvas.layers.show_all();
-            }
-        });
+        }
+        ui.add_space(4.0);
+        let any = self.canvas.layers.count() > 0;
+        if item(ui, any, texts.layers_show_all(), None) {
+            self.canvas.layers.show_all();
+        }
     }
 }

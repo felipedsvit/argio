@@ -317,6 +317,7 @@ pub(super) fn tour(
         texts.section_switching(),
         texts.section_components(),
         texts.section_sensors(),
+        texts.section_options(),
         texts.section_supply(),
     ] {
         screen.press(section);
@@ -611,5 +612,11 @@ fn ca_83_wide_electrical_ribbon_should_be_readable_in_each_language() {
             assert!(screen.shows(texts.kind(key)), "{section}: {key}");
             assert_readable(&mut screen, &format!("{} {section}", language.name()));
         }
+        // Todas as opções à vista, com a edição e com a simulação.
+        screen.harness.set_size(vec2(1720.0, 900.0));
+        screen.press(texts.section_options());
+        assert_readable(&mut screen, &format!("{} opções", language.name()));
+        screen.press(texts.simulate());
+        assert_readable(&mut screen, &format!("{} opções na simulação", language.name()));
     }
 }

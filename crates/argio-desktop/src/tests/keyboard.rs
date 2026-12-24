@@ -780,6 +780,7 @@ fn every_command_should_be_reachable_at_200_percent_in_every_language() {
             texts.section_switching(),
             texts.section_components(),
             texts.section_sensors(),
+            texts.section_options(),
         ];
         wanted.extend(sections.map(str::to_owned));
         let groups = [texts.group_ac(), texts.group_dc(), texts.group_conductors()];

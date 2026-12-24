@@ -98,13 +98,14 @@ Temporizadores, motores, proteções, eletrônica de potência, lógica program�
 | RF-41 | Trocar um componente por uma variação do mesmo tipo | O painel de propriedades e as ferramentas trocam um contato, botão, sensor ou dispositivo multipolar por uma variação dele, como NA por NF, NPN por PNP ou 1 por 3 polos, mantendo posição, rótulo, vínculo com a bobina e os fios dos terminais que existem nos dois tipos. O fio de um terminal que some é desligado, na mesma etapa, e desfazer o devolve. |
 | RF-42 | Esconder o desenho por camada | A janela esconde e mostra, por camada, os fios de cada tipo de condutor e os componentes de cada cor, sem mudar o projeto nem a simulação. O que está escondido não responde ao mouse, segue alcançável pelo teclado e é anunciado como oculto, e a barra de estado diz quantas camadas estão escondidas. |
 | RF-43 | Detector com saídas complementares | Detectores NPN e PNP de quatro fios comutam as saídas NA e NF juntas. |
-| RF-44 | Faixa de componentes e linha de comando | Os menus dão acesso às ações, e cinco abas da faixa, a todos os tipos do catálogo, em grupos. A janela agrupa propriedades, aceita edições pela linha de comando e mostra coordenadas e grade. |
+| RF-44 | Faixa de componentes e linha de comando | Os menus dão acesso às ações, e cinco abas da faixa, a todos os tipos do catálogo, em grupos. A sexta é a de opções (RF-51). A janela agrupa propriedades, aceita edições pela linha de comando e mostra coordenadas e grade. |
 | RF-45 | Abas de projeto | Editar, salvar, recuperar e simular projetos independentes na mesma janela. |
 | RF-46 | Valores de exibição | Guardar e editar valores e observações do esquema sem alterar o comportamento elétrico. |
 | RF-47 | Símbolos alinhados aos fios | Cada terminal fica na ponta de um traço do símbolo, na grade. O detector de três fios tem o positivo em cima, o negativo embaixo e a saída à direita. Projetos anteriores abrem com as mesmas ligações. |
 | RF-48 | Biblioteca, painéis e escala | Procurar um tipo pelo nome, sem acentos, e inseri-lo com um clique, arrastando ou pelo teclado. Abrir e fechar o painel lateral e o console. Ampliar, reduzir e enquadrar o desenho pela barra de estado. |
 | RF-49 | Conversores, diodo e eletroválvula | Retificador, fontes de alimentação mono e trifásica, partida eletrônica e variadores CA e CC alimentam o que vem depois deles enquanto a entrada e o comando existirem. O variador inverte o sentido pelo comando. O diodo conduz em um só sentido, em corrente contínua. |
 | RF-50 | Imprimir e exportar PDF | Gravar o desenho inteiro em uma folha A4 ou A3 deitada, em vetores, com moldura, nome do projeto e versão, e entregá-la ao leitor de PDF do sistema para imprimir. |
+| RF-51 | Aba de opções | Uma aba da faixa reúne o que se faz com o desenho: selecionar, mover de um ponto a outro, girar, remover, desfazer, refazer, ampliar, reduzir, voltar a 100%, enquadrar, ampliar uma área ou a seleção, mover a vista, simular, avançar o tempo, organizar, exibir, exportar e imprimir. O que não vale no momento fica desabilitado. |
 
 ## Linha de comando e assistentes de IA
 
@@ -142,6 +143,7 @@ Os valores abaixo são propostas para a primeira versão.
 | Alternar entre painéis e área de desenho | `F6`, `Shift+F6` |
 | Percorrer componentes e terminais | `Tab`, `Shift+Tab` |
 | Mover a seleção; girar; remover | Setas; `R`; `Delete` |
+| Mover a seleção de um ponto a outro | `M`, e `Enter` em cada ponto |
 | Abrir o catálogo para inserir | `Insert` ou `A` |
 | Iniciar um fio no terminal em foco; concluir; cancelar | `W`; `Enter`; `Esc` |
 | Iniciar e parar a simulação | `F5`, `Shift+F5` |
@@ -299,6 +301,7 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | CA-89 | Comandar um motor por partida eletrônica, com e sem contator de desvio, e por variadores CA e CC, para a frente, no sentido contrário e com os dois comandos. Ligar a saída do variador à rede, e fazer um variador desligar o próprio comando. | O motor gira enquanto houver comando e inverte com o outro comando. Com os dois, para. O desvio não é curto na partida eletrônica, e a rede na saída do variador é. O comando que se desliga encerra com `oscillation`. |
 | CA-90 | Pôr diodos a favor, contra, em paralelo com uma bobina, entre duas cargas, entre dois comandos e na saída de duas fontes. Repetir em corrente alternada. Energizar uma eletroválvula. | O diodo conduz só do anodo para o catodo e separa os comandos e as fontes. Contra a bobina, não muda nada, e ao contrário é curto. Duas cargas em série por ele encerram com `loads_in_series`. Sem corrente contínua, sai o aviso `diode_without_direct`. A eletroválvula aparece entre as bobinas energizadas. |
 | CA-91 | Exportar o circuito de selo antes e durante a simulação, com camadas ocultas, e um desenho largo com nome comprido. Escolher um arquivo que já existe sem confirmar, desistir, e imprimir pelo teclado. | A folha tem todos os rótulos, igual nos dois momentos, e o projeto não muda nem fica salvo. As camadas ocultas ficam de fora e a legenda diz quantas são. O desenho largo sai em A3, e o nome é cortado com reticências. O arquivo existente fica como estava. Imprimir entrega o PDF ao sistema, e sem desenho só avisa. |
+| CA-92 | Pela aba de opções, mover um componente com dois cliques, arrastando e pelo teclado, e cancelar. Usar cada zoom e mover a vista. Girar, remover, desfazer e refazer. Iniciar, avançar e parar a simulação. Repetir em uma janela pequena e nos três idiomas. | Cada movimento ocupa uma etapa no histórico, e cancelar não muda nada. Os zooms e a vista não mudam o projeto. Durante a simulação, editar fica desabilitado, e parar, ampliar e exibir continuam valendo. Cada botão tem nome e estado para o leitor de tela. |
 | CA-61 | Energizar uma bobina com atraso de 1500 ms e um contato temporizado por ela. Apertar S1, esperar, soltar antes do fim do atraso e depois do fim. Repetir com atraso só para desenergizar e com os dois, em NA e em NF. Pedir atraso num tipo que não o aceita e um atraso acima de uma hora. | O contato só muda quando o tempo decorrido alcança o atraso, e soltar antes não muda nada. O atraso de desenergização segura o contato depois de a bobina cair. Sem atraso, o contato é igual ao auxiliar. Um laço temporizado pisca e não trava; sem atraso, oscila e para. O tipo sem atraso é recusado com `delay_not_accepted`, e o atraso acima de uma hora com `invalid_delay`. |
 
 ### Rastreabilidade
@@ -355,6 +358,7 @@ Fora da tabela: soltar os 500 componentes de uma só vez para a janela por 0,3 s
 | RF-48 | CA-87 |
 | RF-49 | CA-88, CA-89, CA-90 |
 | RF-50 | CA-91 |
+| RF-51 | CA-92 |
 | Acessibilidade | CA-40 |
 | Desempenho | CA-13, CA-20 |
 | Distribuição | CA-29 |

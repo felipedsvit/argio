@@ -6,6 +6,7 @@ mod disk;
 mod keyboard;
 mod languages;
 mod log;
+mod options;
 mod print;
 mod reader;
 

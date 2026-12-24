@@ -3,8 +3,8 @@
 //! Um lugar é o terminal em foco ou o cursor de grade. As ferramentas agem nele como agiriam sob o
 //! ponteiro.
 
-use super::{Canvas, Draft, Palette, Tool, keep_keys};
-use crate::view::{self, Hit, Spot, Xy, vec};
+use super::{Canvas, Draft, Palette, Tool, chosen, keep_keys};
+use crate::view::{self, Spot, Xy, vec};
 use argio_app::editor::{Edit, Selection};
 use argio_app::model::{ComponentId, Document, Endpoint};
 use argio_app::workspace::ActiveProject;
@@ -17,6 +17,9 @@ const ARROWS: [(Key, Xy); 4] = [
     (Key::ArrowUp, (0, -1)),
     (Key::ArrowDown, (0, 1)),
 ];
+
+/// Quantas unidades de grade cada seta move a vista.
+const PAN: f32 = 2.0;
 
 /// Uma parada do `Tab`: um componente ou um terminal dele, e onde fica.
 pub(super) type Stop = (ComponentId, Option<Endpoint>, Xy);
@@ -64,7 +67,8 @@ impl Canvas {
     pub fn take_up(&mut self, tool: Tool, keyed: bool) {
         self.tool = tool;
         self.keyed = keyed;
-        if keyed && self.cursor.is_none() && self.terminal.is_none() {
+        // Mover a vista não precisa de um lugar.
+        if keyed && self.tool != Tool::Pan && self.cursor.is_none() && self.terminal.is_none() {
             self.show_cursor();
         }
     }
@@ -119,6 +123,10 @@ impl Canvas {
                 self.use_tool(project, false)?;
             }
         }
+        if pressed(Modifiers::NONE, Key::M) {
+            self.gesture = None;
+            self.take_up(Tool::Move(None), true);
+        }
         let add = pressed(Modifiers::SHIFT, Key::Enter);
         if add || pressed(Modifiers::NONE, Key::Enter) {
             self.keyed = true;
@@ -139,6 +147,10 @@ impl Canvas {
                 continue;
             }
             self.keyed = true;
+            if self.tool == Tool::Pan {
+                self.view.pan(-vec((dx, dy)) * self.view.scale() * PAN);
+                continue;
+            }
             // Com uma ferramenta na mão, as setas escolhem onde usá-la.
             if self.tool != Tool::Select && self.cursor.is_none() {
                 self.cursor = self.place(project.editor().document().document());
@@ -175,20 +187,11 @@ impl Canvas {
     /// Seleciona o que está sob o cursor.
     fn pick(&mut self, document: &Document, add: bool) {
         let Some(at) = self.cursor else { return };
-        let mut picked = Selection::default();
-        match view::hit(document, Spot::exact(at)) {
-            Some(Hit::Terminal(Endpoint::Terminal(id, _), _) | Hit::Component(id)) => {
-                picked.components.insert(id);
-            }
-            Some(Hit::Terminal(Endpoint::Junction(id), _) | Hit::Junction(id, _)) => {
-                picked.junctions.insert(id);
-            }
-            Some(Hit::Wire(id)) => {
-                picked.wires.insert(id);
-            }
+        let picked = match view::hit(document, Spot::exact(at)) {
+            Some(hit) => chosen(hit),
             None if add => return,
-            None => {}
-        }
+            None => Selection::default(),
+        };
         self.selection =
             if add { std::mem::take(&mut self.selection) } else { Selection::default() };
         self.choose(picked, add);
@@ -273,8 +276,21 @@ impl Canvas {
                 painter.line_segment([at + arm * 3.0, at + arm * reach], stroke);
             }
         }
-        if let (true, Tool::Wire(Some(Draft { start, .. }))) = (self.keyed, &self.tool) {
-            painter.circle_filled(self.view.to_screen(vec(*start)), radius * 0.5, palette.accent);
+        let begun = match &self.tool {
+            Tool::Wire(Some(Draft { start, .. })) | Tool::Move(Some(start)) => Some(*start),
+            Tool::Select
+            | Tool::Insert(..)
+            | Tool::Wire(None)
+            | Tool::Join
+            | Tool::Move(None)
+            | Tool::Zoom(_)
+            | Tool::Pan => None,
+        };
+        if let Some(start) = begun.filter(|_| self.keyed) {
+            painter.circle_filled(self.view.to_screen(vec(start)), radius * 0.5, palette.accent);
+        }
+        if let (true, Tool::Zoom(Some(corner)), Some(at)) = (self.keyed, &self.tool, self.cursor) {
+            self.paint_frame(painter, palette, *corner, self.view.to_screen(vec(at)));
         }
     }
 }

@@ -143,6 +143,11 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             Tool::Wire(None) => (texts.hint_wire_start(), texts.hint_wire_start_keys()),
             Tool::Wire(Some(_)) => (texts.hint_wire_end(), texts.hint_wire_end_keys()),
             Tool::Join => (texts.hint_join(), texts.hint_join_keys()),
+            Tool::Move(None) => (texts.hint_move_start(), texts.hint_move_start_keys()),
+            Tool::Move(Some(_)) => (texts.hint_move_end(), texts.hint_move_end_keys()),
+            Tool::Zoom(None) => (texts.hint_zoom_start(), texts.hint_zoom_start_keys()),
+            Tool::Zoom(Some(_)) => (texts.hint_zoom_end(), texts.hint_zoom_end_keys()),
+            Tool::Pan => (texts.hint_pan(), texts.hint_pan_keys()),
             Tool::Select if running => (texts.hint_press(), texts.hint_press_keys()),
             Tool::Select => (texts.hint_select(), texts.hint_select_keys()),
         };

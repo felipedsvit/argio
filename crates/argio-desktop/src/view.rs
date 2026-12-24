@@ -80,6 +80,12 @@ impl View {
         (self.center, self.scale) = (bounds.center().to_vec2(), fits.min(scale));
     }
 
+    /// Mostra uma área do desenho no maior tamanho que couber, dentro dos limites da ampliação.
+    pub fn zoom_to(&mut self, bounds: Rect) {
+        self.show_box(bounds, *SCALES.end());
+        self.scale = self.scale.max(*SCALES.start());
+    }
+
     /// Mostra o desenho inteiro.
     pub fn fit(&mut self, document: &Document) {
         let Some(bounds) = bounds(document) else {
@@ -122,6 +128,11 @@ impl Spot {
     /// Um ponto da grade escolhido pelo teclado. Só alcança o que está exatamente nele.
     pub fn exact(at: Xy) -> Self {
         Self { at: vec(at), reach: 0.1 }
+    }
+
+    /// O ponto do desenho, sem encaixar na grade.
+    pub fn exact_place(self) -> Vec2 {
+        self.at
     }
 
     /// O ponto da grade mais próximo, dentro dos limites do formato.

@@ -6,6 +6,7 @@ mod families;
 mod focus;
 mod library;
 mod menus;
+mod options;
 mod reader;
 mod ribbon;
 mod status;
@@ -1490,6 +1491,10 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
 
     pub fn is_idle(&self) -> bool {
         self.tabs_idle() && !self.updates.saving()
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.project().simulation().is_some()
     }
 
     pub fn is_closing(&self) -> bool {

@@ -13,9 +13,21 @@ pub(super) enum Section {
     Switching,
     Components,
     Sensors,
+    /// As ações sobre o desenho. Não tem tipos.
+    Options,
 }
 
 impl Section {
+    /// As abas da faixa.
+    pub(super) const RIBBON: [Self; 6] = [
+        Self::Supply,
+        Self::Protection,
+        Self::Switching,
+        Self::Components,
+        Self::Sensors,
+        Self::Options,
+    ];
+    /// As que têm tipos do catálogo, que são também as seções da biblioteca.
     pub(super) const ALL: [Self; 5] =
         [Self::Supply, Self::Protection, Self::Switching, Self::Components, Self::Sensors];
 
@@ -26,6 +38,7 @@ impl Section {
             Self::Switching => texts.section_switching(),
             Self::Components => texts.section_components(),
             Self::Sensors => texts.section_sensors(),
+            Self::Options => texts.section_options(),
         }
     }
 
@@ -53,11 +66,19 @@ impl Section {
                 Group::Magnetic,
                 Group::Physical,
             ],
+            Self::Options => &[
+                Group::Modify,
+                Group::Zoom,
+                Group::Simulation,
+                Group::Tidy,
+                Group::Show,
+                Group::Sheet,
+            ],
         }
     }
 }
 
-/// Um grupo de tipos.
+/// Um grupo de tipos ou, na aba de opções, de ações.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Group {
     Ac,
@@ -83,6 +104,12 @@ pub(super) enum Group {
     Photoelectric,
     Magnetic,
     Physical,
+    Modify,
+    Zoom,
+    Simulation,
+    Tidy,
+    Show,
+    Sheet,
 }
 
 impl Group {
@@ -111,6 +138,12 @@ impl Group {
             Self::Photoelectric => texts.group_photoelectric(),
             Self::Magnetic => texts.group_magnetic(),
             Self::Physical => texts.group_physical(),
+            Self::Modify => texts.group_modify(),
+            Self::Zoom => texts.group_zoom(),
+            Self::Simulation => texts.group_simulation(),
+            Self::Tidy => texts.group_tidy(),
+            Self::Show => texts.group_show(),
+            Self::Sheet => texts.group_sheet(),
         }
     }
 
@@ -144,6 +177,12 @@ impl Group {
             Self::Photoelectric => &["detector.photo."],
             Self::Magnetic => &["detector.magnetic."],
             Self::Physical => &["detector.thermostat.", "detector.pressure.", "detector.vacuum."],
+            Self::Modify
+            | Self::Zoom
+            | Self::Simulation
+            | Self::Tidy
+            | Self::Show
+            | Self::Sheet => &[],
         }
     }
 }
