@@ -4,13 +4,11 @@ A [ADR-016](ADR.md#adr-016--verificação-e-instalação-de-atualizações) desc
 
 ## Preparar a distribuição
 
-Publicar em [`felipedsvit/argio-releases`](https://github.com/felipedsvit/argio-releases), o repositório público separado do código privado. As [releases imutáveis](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/establish-provenance-and-integrity/prevent-release-changes) estão habilitadas. Criar cada release como rascunho, anexar todos os arquivos e só então publicar, porque depois da publicação não é possível acrescentar nem trocar arquivos. O título e as notas na página do GitHub continuam editáveis, por isso o aplicativo usa as notas autenticadas no catálogo.
+Publicar em [`felipedsvit/argio`](https://github.com/felipedsvit/argio), o próprio repositório do código. Antes da primeira entrega do canal, habilitar as [releases imutáveis](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/establish-provenance-and-integrity/prevent-release-changes). Criar cada release como rascunho, anexar todos os arquivos e só então publicar, porque depois da publicação não é possível acrescentar nem trocar arquivos. O título e as notas na página do GitHub continuam editáveis, por isso o aplicativo usa as notas autenticadas no catálogo.
 
-O repositório de código compila a tag assinada com `--locked` conforme a ADR-012. Guardar o commit, identificação do fluxo, SBOM, avisos e hashes dos arquivos finais. Quando o plano do repositório de origem permitir, atestar esses arquivos pelo fluxo que os gerou e conferir o [atestado de procedência](https://docs.github.com/en/enterprise-cloud%40latest/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations) antes de promover a entrega. O commit do repositório de distribuição não identifica o código que originou o binário.
+A tag `v*` é compilada com `--locked` conforme a ADR-012. Guardar o commit, identificação do fluxo, SBOM, avisos e hashes dos arquivos finais. Atestar esses arquivos pelo fluxo que os gerou e conferir o [atestado de procedência](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations) antes de promover a entrega.
 
-Compilar no repositório de código e publicar no de distribuição. Uma tag criada no repositório público não compila nada: os pacotes saem da tag `v*` do repositório de código.
-
-Em 17/12/2026 o repositório de distribuição está vazio. O aplicativo lê os metadados em `main/stable/`, então o canal só funciona depois que a branch `main` existir nele com os metadados TUF.
+O aplicativo lê os metadados em `main/stable/`, então o canal só funciona depois que essa pasta existir na branch `main` com os metadados TUF.
 
 Usar uma raiz TUF com três chaves offline e quórum de duas, validade de um ano e instantâneos consistentes. Preparar e testar a raiz com as ferramentas do [TUF](https://theupdateframework.github.io/specification/latest/). Usar chaves diferentes para `targets`, `snapshot`, `timestamp` e aprovação Minisign. Guardar as privadas fora da árvore do projeto. Reservar ao serviço de renovação apenas a chave de `timestamp`. Conservar cópias protegidas em locais separados.
 
@@ -20,8 +18,8 @@ Usar uma raiz TUF com três chaves offline e quórum de duas, validade de um ano
 | --- | --- |
 | `ARGIO_TUF_ROOT` | JSON da raiz pública assinada, obtido de fonte independente e conferido antes da compilação. |
 | `ARGIO_MINISIGN_PUBLIC` | Linha em base64 da chave pública aprovada, sem o comentário. |
-| `ARGIO_TUF_BASE` | URL HTTPS com barra final para homologação. O padrão é `https://raw.githubusercontent.com/felipedsvit/argio-releases/main/stable/`. |
-| `ARGIO_RELEASE_BASE` | URL HTTPS com barra final. O padrão é `https://github.com/felipedsvit/argio-releases/releases/download/`. |
+| `ARGIO_TUF_BASE` | URL HTTPS com barra final para homologação. O padrão é `https://raw.githubusercontent.com/felipedsvit/argio/main/stable/`. |
+| `ARGIO_RELEASE_BASE` | URL HTTPS com barra final. O padrão é `https://github.com/felipedsvit/argio/releases/download/`. |
 | `ARGIO_INSTALL_FORMATS` | Extensões validadas, separadas por vírgula, sem espaços. Exemplo de homologação Linux com `deb,rpm,AppImage`. Omitir para permitir apenas consulta. |
 | `ARGIO_PUBLISHER` | SHA-256 hexadecimal do certificado Authenticode em DER ou identificador da equipe Apple. Obrigatório para instalar nesses sistemas. |
 
@@ -55,7 +53,7 @@ cargo run --locked -p argio-update --example channel -- \
   --targets-key "$CHAVE_TARGETS" --snapshot-key "$CHAVE_SNAPSHOT" --serial "$SERIE"
 ```
 
-O comando confere a assinatura da lista, o comentário, os nomes, os tamanhos e cada hash. Assina os metadados e prepara o alvo `stable.json`. Não cria tags nem faz publicação externa. Publicar os arquivos da versão em `vX.Y.Z` no repositório de entregas, confirmar os downloads anônimos e só então promover a árvore `stable/metadata/` e `stable/targets/` em um único commit. A mesma versão não admite mudança de catálogo. Corrigir com uma versão superior.
+O comando confere a assinatura da lista, o comentário, os nomes, os tamanhos e cada hash. Assina os metadados e prepara o alvo `stable.json`. Não cria tags nem faz publicação externa. Publicar os arquivos da versão em `vX.Y.Z` no repositório, confirmar os downloads anônimos e só então promover a árvore `stable/metadata/` e `stable/targets/` em um único commit. A mesma versão não admite mudança de catálogo. Corrigir com uma versão superior.
 
 ## Renovar e recuperar
 

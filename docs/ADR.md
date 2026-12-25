@@ -538,12 +538,12 @@ O `minisign` não evita os alertas do SmartScreen nem do Gatekeeper, que desconh
 3. Gerar SBOM, avisos e `SHA256SUMS`. Mostrar os hashes no registro da execução e anexar tudo a um rascunho de publicação.
 4. Quem aprova baixa o rascunho, compara os hashes com o registro da execução, confere o commit da tag e executa o exercício de referência.
 5. Assinar no próprio computador: `minisign -S -s argio.key -m SHA256SUMS -t 'argio 0.2.0'`.
-6. Executar a verificação abaixo em outro computador. No repositório de entregas, criar um rascunho, anexar todos os arquivos, incluindo `SHA256SUMS.minisig`, e só então publicar. As publicações imutáveis do GitHub, habilitadas nele, bloqueiam a troca de arquivos e da tag.
+6. Executar a verificação abaixo em outro computador. No GitHub, criar um rascunho, anexar todos os arquivos, incluindo `SHA256SUMS.minisig`, e só então publicar. Com as publicações imutáveis do GitHub habilitadas no repositório, os arquivos e a tag não podem ser trocados depois.
 
-**Onde publicar** — Em 17/12/2026, ficou decidido que os pacotes podem ter um canal público, mesmo com o código privado. O canal é um segundo repositório no GitHub, público, [`felipedsvit/argio-releases`](https://github.com/felipedsvit/argio-releases). Nele ficam as tags, as entregas, as instruções de verificação e a wiki.
+**Onde publicar** — Em 25/12/2026, com o código público, ficou decidido que as entregas saem do próprio repositório do código, [`felipedsvit/argio`](https://github.com/felipedsvit/argio). Nele ficam as tags, as entregas, as instruções de verificação e a wiki. O repositório separado de entregas, criado quando o código era privado, deixou de ser usado.
 
-- A compilação acontece no repositório do código, a partir da tag dele. Uma tag no repositório público não compila nada.
-- O rascunho da etapa 3 continua no repositório do código. Quem aprova publica a partir do próprio computador. Assim, a integração contínua não recebe credencial para o canal público.
+- A compilação parte da tag `v*` do mesmo repositório.
+- O rascunho da etapa 3 só é publicado por quem aprova, a partir do próprio computador.
 - Baixar não exige conta. O GitHub aceita arquivos de até 2 GiB, [sem limite de tráfego](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases#storage-and-bandwidth-quotas).
 - A confiança vem da assinatura, não do lugar. Outro canal pode ser acrescentado sem mudar a verificação.
 
@@ -572,7 +572,7 @@ A consulta e a instalação de atualizações seguem a [ADR-016](#adr-016--verif
 - **Windows** — Serviço ou certificado a definir. Preços, restrições e perguntas em aberto estão na [questão sobre o certificado](issues/certificado-windows.md), discutida na [issue nº 1](https://github.com/felipedsvit/argio/issues/1). Um certificado em token USB mudaria a etapa 2, pois não pode ser usado nas máquinas do GitHub Actions.
 - **macOS** — Conta Apple Developer.
 - **Integração contínua** — O `ci.yml` só testa. Falta gerar nele os pacotes e o rascunho das etapas 1 a 3.
-- **Atestado de procedência** — Com o código privado, o atestado do GitHub só estará disponível com GitHub Enterprise Cloud.
+- **Atestado de procedência** — Disponível com o código público. Falta gerá-lo no `ci.yml`, junto com os pacotes.
 
 **Verificação** — Executar [CA-29](PRD.md#cenários-de-aceite) em cada entrega. Em Linux, com `minisign` 0.12 e chave descartável, os comandos acima aceitaram o pacote íntegro e recusaram pacote alterado, lista alterada, versão antiga renomeada e assinatura ausente. Windows, macOS, as assinaturas do sistema e o fluxo no GitHub não foram testados.
 
@@ -719,7 +719,7 @@ Na rodada HTTPS de laboratório, a janela da 0.1.0 baixou e verificou a 0.1.1 no
 
 - **Windows e macOS** — Executar o aplicativo, a conferência Authenticode, a montagem e a avaliação do DMG e a instalação em cada formato. Gerar os pacotes `.msi`, `.zip` e `.dmg`, com as assinaturas da [ADR-012](#adr-012--assinatura-e-publicação-dos-pacotes); o código `#[cfg(macos)]` ainda não foi compilado nesta máquina porque o `aws-lc-sys` exige compilador cruzado.
 - **Alvos cruzados** — A análise para Windows MSVC e macOS exige um compilador de C apropriado para cada alvo e continua pendente. A análise de Windows GNU foi feita com MinGW no Linux.
-- **Canal real** — O repositório público de entregas existe com publicações imutáveis habilitadas, mas está vazio. O cliente lê os metadados de `main/stable/`, então o canal só funciona depois que essa branch existir com os metadados TUF. Ainda faltam a raiz de produção e as chaves de `targets`, `snapshot`, `timestamp` e `minisign`, a primeira entrega aprovada, a renovação diária e os alertas de expiração. Só habilitar `ARGIO_INSTALL_FORMATS` em cada sistema depois de registrar o resultado dos CA-41 a CA-49, conforme o [PRD](PRD.md#rastreabilidade).
+- **Canal real** — O cliente lê os metadados de `main/stable/` do repositório, então o canal só funciona depois que essa pasta existir na branch `main` com os metadados TUF. Falta habilitar as publicações imutáveis. Ainda faltam a raiz de produção e as chaves de `targets`, `snapshot`, `timestamp` e `minisign`, a primeira entrega aprovada, a renovação diária e os alertas de expiração. Só habilitar `ARGIO_INSTALL_FORMATS` em cada sistema depois de registrar o resultado dos CA-41 a CA-49, conforme o [PRD](PRD.md#rastreabilidade).
 - **Registro local** — As falhas do atualizador ainda não passam por `log::problem`; isso exige códigos próprios em `argio-tools::Code` e a atualização de `docs/CODIGOS.md`.
 - **Thread da janela** — `Updater::new` lê o estado local e identifica o pacote com `rpm -qf` na thread da interface; a lista de licenças lê até 8 MiB em `notices()` ao abrir o diálogo. Medir em disco lento e, se bloquear, levar as duas leituras para a thread de entrada e saída.
 

@@ -37,11 +37,10 @@ impl Channel<'static> {
         Some(Self {
             root: option_env!("ARGIO_TUF_ROOT")?,
             key: option_env!("ARGIO_MINISIGN_PUBLIC")?,
-            base: option_env!("ARGIO_TUF_BASE").unwrap_or(
-                "https://raw.githubusercontent.com/felipedsvit/argio-releases/main/stable/",
-            ),
+            base: option_env!("ARGIO_TUF_BASE")
+                .unwrap_or("https://raw.githubusercontent.com/felipedsvit/argio/main/stable/"),
             releases: option_env!("ARGIO_RELEASE_BASE")
-                .unwrap_or("https://github.com/felipedsvit/argio-releases/releases/download/"),
+                .unwrap_or("https://github.com/felipedsvit/argio/releases/download/"),
         })
     }
 }
