@@ -84,6 +84,8 @@ impl Screen {
     fn empty() -> Self {
         let folder = std::env::temp_dir().join(format!("argio-window-{}", Uuid::new_v4()));
         fs::create_dir(&folder).unwrap();
+        // A janela guarda o caminho canônico, que difere em macOS e Windows.
+        let folder = folder.canonicalize().unwrap();
         let disk = TestDisk::default();
         Self { harness: window(&folder, disk.clone()), folder, disk }
     }

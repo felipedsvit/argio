@@ -46,6 +46,8 @@ struct Seat {
 
 struct State {
     accepting: bool,
+    /// A janela fechou. Em Windows o pipe ainda atende depois disso.
+    closed: bool,
     seat: Option<Seat>,
     last: u64,
 }
@@ -81,7 +83,7 @@ impl Host {
         address.remove_abandoned()?;
         let listener = address.listen()?;
         address.announce()?;
-        let state = Mutex::new(State { accepting: true, seat: None, last: 0 });
+        let state = Mutex::new(State { accepting: true, closed: false, seat: None, last: 0 });
         let shared = Arc::new(Shared { state, changed: Condvar::new(), notify });
         let welcome = Arc::clone(&shared);
         thread::Builder::new().name("assistentes".to_owned()).spawn(move || {
@@ -161,6 +163,7 @@ impl Host {
 
 impl Drop for Host {
     fn drop(&mut self) {
+        self.shared.lock().closed = true;
         self.set_accepting(false);
         self.address.remove();
     }
@@ -189,6 +192,10 @@ impl Shared {
             return Err(incompatible());
         }
         let mut state = self.lock();
+        if state.closed {
+            let message = "no ArgIO window was found; ask the person to open ArgIO";
+            return Err(Problem::new(Code::WindowNotOpen, message));
+        }
         if !state.accepting {
             return Err(Problem::new(
                 Code::NotAccepting,

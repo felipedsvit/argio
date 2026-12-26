@@ -23,6 +23,8 @@ impl Folder {
     fn new() -> Self {
         let path = std::env::temp_dir().join(format!("argio-workspace-{}", Uuid::new_v4()));
         fs::create_dir(&path).unwrap();
+        // Os eventos trazem o caminho canônico, que difere em macOS e Windows.
+        let path = path.canonicalize().unwrap();
         fs::write(path.join("selo.aio"), SEAL).unwrap();
         Self(path)
     }
