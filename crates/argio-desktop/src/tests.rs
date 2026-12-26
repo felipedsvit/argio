@@ -82,7 +82,9 @@ fn window_in(
 impl Screen {
     /// Uma janela com um projeto vazio.
     fn empty() -> Self {
-        let folder = std::env::temp_dir().join(format!("argio-window-{}", Uuid::new_v4()));
+        // O caminho de um socket tem um limite curto, e a pasta temporária do macOS já é longa.
+        let base = if cfg!(unix) { "/tmp".into() } else { std::env::temp_dir() };
+        let folder = base.join(format!("argio-window-{}", Uuid::new_v4()));
         fs::create_dir(&folder).unwrap();
         // A janela guarda o caminho canônico, que difere em macOS e Windows.
         let folder = folder.canonicalize().unwrap();

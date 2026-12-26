@@ -26,9 +26,10 @@ struct Home(PathBuf);
 
 impl Home {
     fn new() -> Self {
-        // O caminho de um socket tem um limite curto.
+        // O caminho de um socket tem um limite curto, e a pasta temporária do macOS já é longa.
+        let base = if cfg!(unix) { "/tmp".into() } else { std::env::temp_dir() };
         let name = Uuid::new_v4().simple().to_string();
-        let path = std::env::temp_dir().join(format!("argio-{}", &name[..8]));
+        let path = base.join(format!("argio-{}", &name[..8]));
         fs::create_dir(&path).unwrap();
         Self(path)
     }
