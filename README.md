@@ -33,10 +33,10 @@ Os pacotes de Linux (`.deb`, `.rpm` e AppImage) são gerados em contêineres Doc
 
 ## Conferir um download
 
-As entregas são assinadas com [`minisign`](https://jedisct1.github.io/minisign/). Chave pública, ID `16ADB23A41D5C933`, também em [`packaging/minisign.pub`](packaging/minisign.pub):
+As entregas são assinadas com [`minisign`](https://jedisct1.github.io/minisign/). Chave pública, ID `5C6DBE2763B436E7`, também em [`packaging/minisign.pub`](packaging/minisign.pub):
 
 ```text
-RWQzydVBOrKtFonzFOV+7+CXGlhGfRXqunriNhXElvQCdPw9wU8bElBC
+RWTnNrRjJ75tXA495P+zGpEqjlUZIc9ITeXUN2ytYuiAM5AWMpm4Ra5p
 ```
 
 Passos em [`packaging/CONFERIR.md`](packaging/CONFERIR.md).
