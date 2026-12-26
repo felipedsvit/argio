@@ -6,9 +6,11 @@ A [ADR-016](ADR.md#adr-016--verificação-e-instalação-de-atualizações) desc
 
 Publicar em [`felipedsvit/argio`](https://github.com/felipedsvit/argio), o próprio repositório do código. Antes da primeira entrega do canal, habilitar as [releases imutáveis](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/establish-provenance-and-integrity/prevent-release-changes). Criar cada release como rascunho, anexar todos os arquivos e só então publicar, porque depois da publicação não é possível acrescentar nem trocar arquivos. O título e as notas na página do GitHub continuam editáveis, por isso o aplicativo usa as notas autenticadas no catálogo.
 
-A tag `v*` é compilada com `--locked` conforme a ADR-012. Guardar o commit, identificação do fluxo, SBOM, avisos e hashes dos arquivos finais. Atestar esses arquivos pelo fluxo que os gerou e conferir o [atestado de procedência](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations) antes de promover a entrega.
+A tag `v*` é compilada com `--locked` conforme a ADR-012. Guardar o commit, identificação do fluxo, SBOM, avisos e hashes dos arquivos finais. A CI ainda não gera os pacotes nem o [atestado de procedência](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations) (pendência da ADR-012). Quando gerar, atestar os arquivos pelo fluxo que os produziu e conferir o atestado antes de promover a entrega.
 
-O aplicativo lê os metadados em `main/stable/`, então o canal só funciona depois que essa pasta existir na branch `main` com os metadados TUF.
+O aplicativo lê os metadados em `pub/stable/`, então o canal só funciona depois que essa pasta existir na branch `pub` com os metadados TUF. A branch `pub` é só do canal: recebe os commits de `stable/`, e `dev` não é enviado para ela. Assim a renovação diária não faz `main` divergir de `dev`.
+
+A credencial que grava em `pub` alcança o repositório do código. Antes de ligar a renovação, proteger `main`, `dev` e as tags `v*` contra essa credencial, e habilitar as releases imutáveis.
 
 Usar uma raiz TUF com três chaves offline e quórum de duas, validade de um ano e instantâneos consistentes. Preparar e testar a raiz com as ferramentas do [TUF](https://theupdateframework.github.io/specification/latest/). Usar chaves diferentes para `targets`, `snapshot`, `timestamp` e aprovação Minisign. Guardar as privadas fora da árvore do projeto. Reservar ao serviço de renovação apenas a chave de `timestamp`. Conservar cópias protegidas em locais separados.
 
@@ -18,7 +20,7 @@ Usar uma raiz TUF com três chaves offline e quórum de duas, validade de um ano
 | --- | --- |
 | `ARGIO_TUF_ROOT` | JSON da raiz pública assinada, obtido de fonte independente e conferido antes da compilação. |
 | `ARGIO_MINISIGN_PUBLIC` | Linha em base64 da chave pública aprovada, sem o comentário. |
-| `ARGIO_TUF_BASE` | URL HTTPS com barra final para homologação. O padrão é `https://raw.githubusercontent.com/felipedsvit/argio/main/stable/`. |
+| `ARGIO_TUF_BASE` | URL HTTPS com barra final para homologação. O padrão é `https://raw.githubusercontent.com/felipedsvit/argio/pub/stable/`. |
 | `ARGIO_RELEASE_BASE` | URL HTTPS com barra final. O padrão é `https://github.com/felipedsvit/argio/releases/download/`. |
 | `ARGIO_INSTALL_FORMATS` | Extensões validadas, separadas por vírgula, sem espaços. Exemplo de homologação Linux com `deb,rpm,AppImage`. Omitir para permitir apenas consulta. |
 | `ARGIO_PUBLISHER` | SHA-256 hexadecimal do certificado Authenticode em DER ou identificador da equipe Apple. Obrigatório para instalar nesses sistemas. |
@@ -53,7 +55,7 @@ cargo run --locked -p argio-update --example channel -- \
   --targets-key "$CHAVE_TARGETS" --snapshot-key "$CHAVE_SNAPSHOT" --serial "$SERIE"
 ```
 
-O comando confere a assinatura da lista, o comentário, os nomes, os tamanhos e cada hash. Assina os metadados e prepara o alvo `stable.json`. Não cria tags nem faz publicação externa. Publicar os arquivos da versão em `vX.Y.Z` no repositório, confirmar os downloads anônimos e só então promover a árvore `stable/metadata/` e `stable/targets/` em um único commit. A mesma versão não admite mudança de catálogo. Corrigir com uma versão superior.
+O comando confere a assinatura da lista, o comentário, os nomes, os tamanhos e cada hash. Assina os metadados e prepara o alvo `stable.json`. Não cria tags nem faz publicação externa. Publicar os arquivos da versão em `vX.Y.Z` no repositório, confirmar os downloads anônimos e só então promover a árvore `stable/metadata/` e `stable/targets/` em um único commit na branch `pub`. A mesma versão não admite mudança de catálogo. Corrigir com uma versão superior.
 
 ## Renovar e recuperar
 
@@ -65,7 +67,7 @@ cargo run --locked -p argio-update --example channel -- \
   --timestamp-key "$CHAVE_TIMESTAMP" renew
 ```
 
-Publicar somente o novo `metadata/timestamp.json` após conferir a execução. A validade é de sete dias. Alertar se a renovação falhar, se faltarem menos de três dias para expirar o timestamp ou menos de 14 dias para expirar os demais metadados. Renovar `targets` e `snapshot` offline antes de 90 dias com o mesmo catálogo, nova série e o comando `release`. A renovação diária recusa um snapshot que já não cobre a próxima semana.
+Publicar somente o novo `stable/metadata/timestamp.json`, na branch `pub`, após conferir a execução. A validade é de sete dias. Alertar se a renovação falhar, se faltarem menos de três dias para expirar o timestamp ou menos de 14 dias para expirar os demais metadados. Renovar `targets` e `snapshot` offline antes de 90 dias com o mesmo catálogo, nova série e o comando `release`. A renovação diária recusa um snapshot que já não cobre a próxima semana.
 
 Monitorar uma cópia fiel da árvore publicada com o comando abaixo. Ele verifica a cadeia TUF com a raiz pública, lista as expirações e sai com erro se a cadeia for inválida ou se algum prazo estiver abaixo do limite. Encaminhar a saída de erro ao alerta da tarefa agendada. A checagem usa somente a raiz pública e a cópia do canal.
 

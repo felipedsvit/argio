@@ -151,7 +151,7 @@ assistente -> argio mcp -> live::Guest -> socket ou pipe local -> live::Host -> 
 
 ## Branches
 
-Existem somente `dev`, `main` e `pub`. Trabalhar em `dev`, sem criar branches de tarefa. A pasta pode estar em uso por outra sessão de agente: incluir no commit apenas os próprios arquivos, por caminho.
+Existem somente `dev`, `main` e `pub`. Trabalhar em `dev`, sem criar branches de tarefa. `pub` é o canal de atualização (`stable/`, ADR-016): não enviar `dev` para ela. A pasta pode estar em uso por outra sessão de agente: incluir no commit apenas os próprios arquivos, por caminho.
 
 ## Convenções
 
