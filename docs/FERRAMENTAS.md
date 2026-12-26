@@ -32,11 +32,11 @@ O `cargo deny` confere vulnerabilidades, licenças, origem e crates proibidos. P
 
 ### Integração contínua
 
-Os comandos acima são executados no computador de quem faz a mudança. O fluxo [`ci.yml`](../.github/workflows/ci.yml) os repete no GitHub **somente ao enviar uma tag de versão**, como `v0.2.0`: `clippy` e testes em Windows, Linux e macOS, formatação em Linux e `cargo deny` com as regras de [`deny.toml`](../deny.toml). As ações são fixadas por hash de commit, e o fluxo só pode ler o repositório.
+Os comandos acima são executados no computador de quem faz a mudança. O fluxo [`ci.yml`](../.github/workflows/ci.yml) os repete no GitHub **a cada envio para `dev` e `main`, a cada tag de versão e à mão**, pelo site: `clippy` e testes em Windows, Linux e macOS, formatação em Linux e `cargo deny` com as regras de [`deny.toml`](../deny.toml). As ações são fixadas por hash de commit, e o fluxo só pode ler o repositório.
 
-- A execução a cada envio está comentada no arquivo, por causa do custo. Cada execução completa custa por volta de US$ 0,24 depois da franquia.
-- Uma falha que só ocorra em Windows ou macOS aparece apenas na tag. Nesse caso, corrigir e criar uma tag nova, sem publicar a anterior.
-- Em repositório privado, os minutos consomem a franquia da conta e depois são cobrados. O minuto custa US$ 0,006 em Linux, US$ 0,010 em Windows e US$ 0,062 em macOS ([preços do GitHub](https://docs.github.com/en/billing/reference/actions-runner-pricing), consultados em 17/12/2026).
+- Um envio que só mude `.md`, `.claude/` ou `LICENSES/` não dispara. `pub`, o canal de atualização, também não.
+- Antes de uma tag, conferir que a execução do mesmo commit passou.
+- O repositório é público, e os [runners padrão não são cobrados](https://docs.github.com/en/billing/concepts/product-billing/github-actions).
 
 ### Espera de 7 dias
 

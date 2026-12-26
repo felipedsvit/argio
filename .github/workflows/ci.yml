@@ -1,17 +1,16 @@
 # Verificações de uma entrega em Windows, Linux e macOS (ADR-009 e ADR-011).
 #
-# Executa somente ao enviar uma tag de versão, porque os minutos de um repositório privado são
-# cobrados. Nas outras mudanças, executar os mesmos comandos no próprio computador.
+# Executa a cada envio de código para `dev` e `main`, a cada tag de versão e pelo site do GitHub.
+# Em repositório público os runners padrão não são cobrados. `pub` fica de fora: é o canal de
+# atualização (ADR-016).
 name: CI
 
 on:
   push:
+    branches: [dev, main]
     tags: ["v*"]
-    # Desativado pelo custo. Retirar os comentários para executar a cada envio de código.
-    # branches: ["**"]
-    # paths-ignore: ["**.md", ".claude/**", "LICENSES/**"]
-  # Desativado pelo custo. Retirar o comentário para poder executar pelo site do GitHub.
-  # workflow_dispatch:
+    paths-ignore: ["**.md", ".claude/**", "LICENSES/**"]
+  workflow_dispatch:
 
 permissions:
   contents: read
