@@ -20,6 +20,8 @@ ignore = [
     { id = "RUSTSEC-2026-0370", reason = "zvariant sem manutenção, sem falha conhecida" },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names sem manutenção, sem falha conhecida" },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive sem manutenção, sem falha conhecida" },
+    # Temporária: o zbus 5.19.1 corrige, mas saiu em 28/12/2026 e espera os 7 dias da ADR-011.
+    { id = "RUSTSEC-2026-0724", reason = "negação de serviço local pelo D-Bus; atualizar para zbus 5.19.1 em 04/01/2027" },
 ]
 
 [licenses]
