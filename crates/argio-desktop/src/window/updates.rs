@@ -14,6 +14,11 @@ pub(super) fn wake(context: &Context) -> Wake {
 }
 
 impl<D: Disk + Send + Sync + 'static> Window<D> {
+    #[cfg(test)]
+    pub(crate) fn pretend_update_ready(&mut self) {
+        self.updates.pretend_ready();
+    }
+
     pub(super) fn advance_updates(&mut self, context: &Context) {
         if let Some(path) = self.package_destination.take()
             && !self.closing

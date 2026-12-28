@@ -75,6 +75,27 @@ impl VerifiedPackage {
         Ok(Self { folder, offer, expires })
     }
 
+    /// Pacote sem arquivo, que só serve para mostrar a confirmação.
+    #[cfg(feature = "test-support")]
+    pub(crate) fn pretend() -> Result<Self> {
+        let package = crate::Package {
+            os: std::env::consts::OS.into(),
+            arch: std::env::consts::ARCH.into(),
+            format: InstalledPackage::AppImage,
+            minimum: semver::Version::new(1, 0, 0),
+            name: "argio-9.9.9-x86_64.AppImage".into(),
+            size: 1,
+            sha256: String::new(),
+        };
+        let offer = UpdateOffer {
+            version: semver::Version::new(9, 9, 9),
+            notes: Default::default(),
+            package,
+            sums_sha256: String::new(),
+        };
+        Ok(Self { folder: TempDir::new()?, offer, expires: jiff::Timestamp::MAX })
+    }
+
     pub(crate) fn needs_manual_installation(&self) -> bool {
         #[cfg(target_os = "linux")]
         {

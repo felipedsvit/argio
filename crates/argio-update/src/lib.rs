@@ -294,6 +294,16 @@ impl Manifest {
     }
 }
 
+/// Diz se o catálogo pode suceder o publicado: versão maior, ou os mesmos bytes.
+///
+/// O cliente guarda o hash do catálogo aceito e recusa outro para a mesma versão.
+pub fn validate_successor(previous: &[u8], next: &[u8]) -> bool {
+    match (Manifest::parse(previous), Manifest::parse(next)) {
+        (Ok(old), Ok(new)) => new.version > old.version || previous == next,
+        _ => false,
+    }
+}
+
 /// Confere o contrato do alvo antes da publicação. A autenticidade é conferida à parte.
 pub fn validate_manifest(bytes: &[u8]) -> bool {
     Manifest::parse(bytes).is_ok()
@@ -335,4 +345,21 @@ pub fn verify_delivery(bytes: &[u8], folder: &Path, key: &str) -> Result<()> {
         install::recheck(&path, &offer)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod successor_tests {
+    use super::validate_successor;
+
+    #[test]
+    fn successor_should_raise_the_version_or_repeat_the_bytes() {
+        let published = include_str!("../../../fuzz/seeds/update.json");
+        let notes = published.replace("\"New\"", "\"Other\"");
+        let newer = published.replace("1.0.0", "1.0.1");
+        let older = published.replace("1.0.0", "0.9.0");
+        assert!(notes != published && newer != published && older != published);
+        let accepts = |next: &str| validate_successor(published.as_bytes(), next.as_bytes());
+        assert!(accepts(published) && accepts(&newer));
+        assert!(!accepts(&notes) && !accepts(&older));
+    }
 }

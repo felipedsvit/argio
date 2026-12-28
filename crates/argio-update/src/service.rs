@@ -331,6 +331,21 @@ impl Updater {
         }
     }
 
+    /// A confirmação foi fechada sem resposta: descarta o pacote, como Cancelar.
+    pub fn dismiss(&mut self) {
+        if matches!(self.state, UpdateState::Ready(_)) {
+            self.cancel();
+        }
+    }
+
+    /// Põe um pacote de mentira à espera da confirmação, para os testes da janela.
+    #[cfg(feature = "test-support")]
+    pub fn pretend_ready(&mut self) {
+        if let Ok(package) = crate::install::VerifiedPackage::pretend() {
+            self.state = UpdateState::Ready(Box::new(package));
+        }
+    }
+
     /// Processa as respostas e devolve o tempo até a próxima consulta.
     pub fn advance(&mut self, wake: Wake, closing: bool) -> Option<Duration> {
         let now = jiff::Timestamp::now().as_second();

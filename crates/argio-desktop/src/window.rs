@@ -1445,6 +1445,10 @@ impl<D: Disk + Send + Sync + 'static> Window<D> {
             return Some(dialog);
         }
         if response.inner.is_some() || response.should_close() {
+            // Esc ou clique fora não respondem, e não podem deixar o pacote à espera.
+            if response.inner.is_none() && matches!(dialog, Dialog::Updates) {
+                self.updates.dismiss();
+            }
             // A resposta pode ter aberto outro diálogo.
             return self.dialog.take();
         }

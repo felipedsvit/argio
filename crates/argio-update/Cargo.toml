@@ -10,6 +10,10 @@ license.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Só para os testes de outros crates.
+test-support = []
+
 [dependencies]
 async-trait = "0.1"
 futures = "0.3"

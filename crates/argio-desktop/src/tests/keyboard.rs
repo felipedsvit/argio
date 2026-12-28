@@ -1005,3 +1005,25 @@ fn ca_81_layers_should_be_hidden_with_the_keyboard_and_still_be_reached_and_anno
     keys.key(Key::Escape);
     assert_eq!(keys.0.harness.state().canvas().layers.count(), 0);
 }
+
+#[test]
+fn ca_47_esc_on_the_install_confirmation_should_release_the_updater() {
+    let mut keys = Keyboard::new(Screen::seal());
+    let t = keys.0.harness.state().texts();
+    keys.reach(t.menu_help());
+    keys.key(Key::Enter);
+    keys.tab_to(t.menu_update());
+    keys.key(Key::Enter);
+    keys.0.harness.state_mut().pretend_update_ready();
+    keys.0.harness.run();
+    assert!(keys.0.shows(t.install_ready()));
+    keys.key(Key::Escape);
+    assert!(!keys.0.shows(t.install_ready()));
+    keys.reach(t.menu_help());
+    keys.key(Key::Enter);
+    keys.tab_to(t.menu_update());
+    keys.key(Key::Enter);
+    // Sem o descarte, a consulta manual voltaria à confirmação.
+    assert!(!keys.0.shows(t.install_ready()));
+    assert!(keys.0.shows(t.check_update()));
+}

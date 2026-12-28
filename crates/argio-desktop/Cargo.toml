@@ -23,5 +23,6 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
+argio-update = { workspace = true, features = ["test-support"] }
 egui_kittest.workspace = true
 uuid.workspace = true

@@ -96,6 +96,14 @@ async fn run(args: Arguments) -> Result<()> {
             }
             let bytes = fs::read(catalog)?;
             argio_update::verify_delivery(&bytes, &assets, &public_key)?;
+            if timestamp.try_exists()?
+                && !argio_update::validate_successor(
+                    &published(&args.output, &root_bytes).await?,
+                    &bytes,
+                )
+            {
+                return Err("catalog must raise the version or repeat the published bytes".into());
+            }
             let temp = tempfile::tempdir()?;
             let stable = temp.path().join("stable.json");
             fs::write(&stable, bytes)?;
@@ -147,6 +155,21 @@ async fn run(args: Arguments) -> Result<()> {
         Action::Status => {}
     }
     Ok(())
+}
+
+/// Catálogo da árvore anterior, com as assinaturas conferidas. O prazo vencido não impede a
+/// próxima entrega, que substitui os metadados.
+async fn published(output: &Path, root: &[u8]) -> Result<Vec<u8>> {
+    let output = output.canonicalize()?;
+    let url = |directory| {
+        url::Url::from_directory_path(output.join(directory)).map_err(|()| "invalid channel path")
+    };
+    let repo = tough::RepositoryLoader::new(&root, url("metadata")?, url("targets")?)
+        .expiration_enforcement(tough::ExpirationEnforcement::Unsafe)
+        .load()
+        .await?;
+    let name = TargetName::new("stable.json")?;
+    Ok(repo.read_target(&name).await?.ok_or("missing catalog")?.into_vec().await?)
 }
 
 async fn status(output: &Path, root: &[u8], now: Timestamp) -> Result<()> {
@@ -277,5 +300,21 @@ mod tests {
             repo.read_target(&name).await.unwrap().unwrap().into_vec().await.unwrap()
         });
         assert_eq!(bytes, catalog);
+        let release = |path: &str, serial| {
+            execute(Action::Release {
+                assets: folder.to_owned(),
+                catalog: folder.join(path),
+                public_key: pair.pk.to_base64(),
+                targets_key: folder.join("targets"),
+                snapshot_key: folder.join("snapshot"),
+                serial: NonZeroU64::new(serial).unwrap(),
+            })
+        };
+        let mut other: serde_json::Value = serde_json::from_slice(catalog).unwrap();
+        other["notes"]["en"] = json!("Other notes");
+        fs::write(folder.join("changed"), other.to_string()).unwrap();
+        let refused = release("changed", 3).unwrap_err().to_string();
+        assert!(refused.contains("raise the version"), "{refused}");
+        release("catalog", 3).unwrap();
     }
 }
